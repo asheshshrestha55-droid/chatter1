@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: chatter
+    runtime: node
+    plan: starter          # persistent disks need a paid plan (~$7/mo)
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.20.0
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ADMIN_PASSCODE
+        sync: false        # you type this in the Render dashboard
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+    disk:
+      name: chatter-data
+      mountPath: /opt/render/project/src/data
+      sizeGB: 1

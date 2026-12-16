@@ -1,0 +1,2125 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import express from 'express';
+import { WebSocket, WebSocketServer } from 'ws';
+import {
+  checkSlidingWindowLimit,
+  EMAIL_PATTERN,
+  extractMentions,
+  MAX_COMMENT_LENGTH,
+  MAX_MESSAGE_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  toggleReaction,
+  toggleStringMembership,
+  validateFeedPostPayload,
+  validateMessagePayload,
+  validateProfileInput,
+  validateRegistrationInput,
+} from './src/shared/chatLogic.ts';
+import type {
+  AdminOverview,
+  AdminProductionStatus,
+  AuditLogEntry,
+  ChatThemeColor,
+  Conversation,
+  FeedComment,
+  FeedPost,
+  Message,
+  ModerationReport,
+  NotificationItem,
+  NotificationType,
+  PostAudience,
+  ReportReason,
+  WsClientEvent,
+  WsServerEvent,
+} from './src/shared/types.ts';
+import {
+  extractBearerToken,
+  hashSecret,
+  sanitizeUser,
+  signSessionToken,
+  verifySecret,
+  verifySessionToken,
+  type SessionClaims,
+} from './server/auth.ts';
+import { sendVerificationOrResetEmail } from './server/mailer.ts';
+import {
+  getUploadStorageStats,
+  isObjectStorageS3Enabled,
+  loadUploadedImage,
+  saveUploadedImage,
+} from './server/objectStorage.ts';
+import {
+  dispatchWebPushNotification,
+  getVapidConfig,
+  isVapidEnvConfigured,
+  validatePushSubscriptionInput,
+} from './server/push.ts';
+import type { StoredUserRecord } from './server/seedData.ts';
+import { MessengerStore } from './server/store.ts';
+
+const PORT = Number(process.env.PORT ?? 3000);
+const VALID_THEME_COLORS = new Set<ChatThemeColor>([
+  '#0084FF',
+  '#7C3AED',
+  '#0D9488',
+  '#E11D48',
+  '#EA580C',
+]);
+const VALID_REPORT_REASONS = new Set<ReportReason>([
+  'spam',
+  'harassment',
+  'inappropriate',
+  'other',
+]);
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+      res.setHeader(
+        'Strict-Transport-Security',
+        'max-age=31536000; includeSubDomains'
+      );
+    }
+    next();
+  });
+  app.use(express.json({ limit: '12mb' }));
+
+  const store = new MessengerStore();
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (request, socket, head) => {
+    try {
+      const url = new URL(request.url ?? '/', `http://${request.headers.host || 'localhost'}`);
+      if (url.pathname === '/ws') {
+        wss.handleUpgrade(request, socket, head, (ws) => {
+          wss.emit('connection', ws, request);
+        });
+      }
+    } catch {
+      socket.destroy();
+    }
+  });
+
+  const socketToUser = new Map<WebSocket, string>();
+  const rateLimitBuckets = new Map<string, number[]>();
+
+  const enforceRateLimit = (
+    req: express.Request,
+    res: express.Response,
+    bucket: string,
+    maxAttempts = 15,
+    windowMs = 5 * 60_000
+  ): boolean => {
+    const key = `${bucket}:${req.ip || 'unknown'}`;
+    const now = Date.now();
+    const existing = rateLimitBuckets.get(key) ?? [];
+    const check = checkSlidingWindowLimit(existing, now, windowMs, maxAttempts);
+    rateLimitBuckets.set(key, check.recentTimestamps);
+    if (!check.allowed) {
+      res.setHeader('Retry-After', String(check.retryAfterSec));
+      res.status(429).json({
+        error: `Too many attempts. Please wait ${check.retryAfterSec}s and try again.`,
+      });
+      return false;
+    }
+    return true;
+  };
+
+  const getOnlineUserIds = (): string[] => {
+    const data = store.getSnapshot();
+    const visibleOnline = new Set<string>();
+    for (const userId of socketToUser.values()) {
+      const user = data.users.find((u) => u.id === userId);
+      if (user && user.showActiveStatus && !user.isSuspended) {
+        visibleOnline.add(userId);
+      }
+    }
+    return Array.from(visibleOnline);
+  };
+
+  const broadcast = (event: WsServerEvent, excludeSocket?: WebSocket) => {
+    const encoded = JSON.stringify(event);
+    for (const client of wss.clients) {
+      if (client !== excludeSocket && client.readyState === WebSocket.OPEN) {
+        client.send(encoded);
+      }
+    }
+  };
+
+  const sendToUser = (userId: string, event: WsServerEvent) => {
+    const encoded = JSON.stringify(event);
+    for (const [client, mappedUserId] of socketToUser.entries()) {
+      if (mappedUserId === userId && client.readyState === WebSocket.OPEN) {
+        client.send(encoded);
+      }
+    }
+  };
+
+  const broadcastPresence = () => {
+    broadcast({
+      type: 'presence:update',
+      payload: { onlineUserIds: getOnlineUserIds() },
+    });
+  };
+
+  const authenticateRequest = (req: express.Request): SessionClaims | null => {
+    const token = extractBearerToken(req.headers.authorization);
+    if (!token) return null;
+    const claims = verifySessionToken(token);
+    if (!claims) return null;
+    const user = store.getSnapshot().users.find((u) => u.id === claims.userId);
+    if (!user || user.isSuspended || user.tokenVersion !== claims.tokenVersion) {
+      return null;
+    }
+    return claims;
+  };
+
+  const isAdminPasscodeConfigured = (): boolean => {
+    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+    if (envPasscode && envPasscode.length > 0) return true;
+    return Boolean(store.getSnapshot().adminPasscodeHash);
+  };
+
+  const recordAuditLog = (
+    actorId: string,
+    action: string,
+    targetLabel: string,
+    details: string
+  ) => {
+    const data = store.getSnapshot();
+    const entry: AuditLogEntry = {
+      id: `log_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      actorId,
+      action,
+      targetLabel,
+      details,
+      createdAt: Date.now(),
+    };
+    data.auditLogs.unshift(entry);
+    if (data.auditLogs.length > 500) {
+      data.auditLogs.length = 500;
+    }
+  };
+
+  const emitNotification = (params: {
+    recipientId: string;
+    actorId: string;
+    type: NotificationType;
+    targetType: 'conversation' | 'post' | 'admin';
+    targetId: string;
+    previewText: string;
+  }) => {
+    if (params.recipientId === params.actorId) return;
+    const data = store.getSnapshot();
+    const recipient = data.users.find((u) => u.id === params.recipientId);
+    if (!recipient || recipient.isSuspended) return;
+    if ((recipient.blockedUserIds ?? []).includes(params.actorId)) return;
+
+    const notification: NotificationItem = {
+      id: `notif_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      recipientId: params.recipientId,
+      actorId: params.actorId,
+      type: params.type,
+      targetType: params.targetType,
+      targetId: params.targetId,
+      previewText: params.previewText.slice(0, 140),
+      createdAt: Date.now(),
+      read: false,
+    };
+    data.notifications.unshift(notification);
+    if (data.notifications.length > 400) {
+      data.notifications.length = 400;
+    }
+    sendToUser(params.recipientId, {
+      type: 'notification:created',
+      payload: { notification },
+    });
+    void dispatchWebPushNotification(store, params.recipientId, {
+      title: 'Chatter',
+      body: notification.previewText,
+      tag: `${params.targetType}:${params.targetId}`,
+      url: '/',
+    });
+  };
+
+  const notifyMentionedUsers = (params: {
+    text: string;
+    actorId: string;
+    targetType: 'conversation' | 'post';
+    targetId: string;
+    previewText: string;
+    allowedUserIds?: Set<string>;
+  }): Set<string> => {
+    const data = store.getSnapshot();
+    const usernames = extractMentions(params.text);
+    const notifiedIds = new Set<string>();
+    for (const handle of usernames) {
+      const targetUser = data.users.find(
+        (u) => u.username.toLowerCase() === handle
+      );
+      if (!targetUser || targetUser.id === params.actorId) continue;
+      if (params.allowedUserIds && !params.allowedUserIds.has(targetUser.id)) {
+        continue;
+      }
+      notifiedIds.add(targetUser.id);
+      emitNotification({
+        recipientId: targetUser.id,
+        actorId: params.actorId,
+        type: 'mention',
+        targetType: params.targetType,
+        targetId: params.targetId,
+        previewText: params.previewText,
+      });
+    }
+    return notifiedIds;
+  };
+
+  // Health & readiness probes for Cloud Run / container orchestrators
+  app.get(['/api/health', '/api/ready'], (_req, res) => {
+    res.json({
+      status: 'ok',
+      uptimeSec: Math.round(process.uptime()),
+      storage: 'sqlite-wal',
+      objectStorage: isObjectStorageS3Enabled() ? 's3' : 'local',
+      emailProvider: process.env.RESEND_API_KEY?.trim() ? 'resend' : 'preview',
+      vapidConfigured: isVapidEnvConfigured(),
+      activeSockets: wss.clients.size,
+    });
+  });
+
+  // Web Push VAPID public key & subscription lifecycle
+  app.get('/api/push/vapid-public-key', (_req, res) => {
+    const vapid = getVapidConfig();
+    res.json({
+      publicKey: vapid.publicKey,
+      configuredFromEnv: vapid.source === 'env',
+    });
+  });
+
+  app.post('/api/push/subscribe', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const check = validatePushSubscriptionInput(req.body);
+    if (check.valid === false) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+    store.upsertPushSubscription({
+      ...check.subscription,
+      userId: claims.userId,
+      createdAt: Date.now(),
+    });
+    res.status(201).json({ subscribed: true });
+  });
+
+  app.delete('/api/push/subscribe', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const body = req.body as { endpoint?: unknown };
+    const endpoint = typeof body?.endpoint === 'string' ? body.endpoint : '';
+    if (!endpoint) {
+      res.status(400).json({ error: 'Endpoint is required.' });
+      return;
+    }
+    store.removePushSubscription(endpoint, claims.userId);
+    res.json({ unsubscribed: true });
+  });
+
+  // Serve uploaded images safely (local disk or S3-compatible proxy) with immutable caching
+  app.get('/api/uploads/:filename', async (req, res) => {
+    const loaded = await loadUploadedImage(req.params.filename);
+    if (!loaded) {
+      res.status(404).json({ error: 'Image not found.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('Content-Type', loaded.contentType);
+    if (loaded.kind === 'file') {
+      res.sendFile(loaded.filePath);
+      return;
+    }
+    res.send(loaded.buffer);
+  });
+
+  // Upload image as base64 dataUrl (persists to S3/R2 when configured, or local disk fallback)
+  app.post('/api/uploads', async (req, res) => {
+    const body = req.body as { dataUrl?: unknown };
+    if (typeof body.dataUrl !== 'string') {
+      res.status(400).json({ error: 'Image dataUrl is required.' });
+      return;
+    }
+    const match = body.dataUrl.match(
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/
+    );
+    if (!match) {
+      res
+        .status(400)
+        .json({ error: 'Only PNG, JPEG, WEBP, or GIF images are supported.' });
+      return;
+    }
+    const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.byteLength > 8 * 1024 * 1024) {
+      res.status(413).json({ error: 'Image exceeds the 8MB size limit.' });
+      return;
+    }
+    try {
+      const saved = await saveUploadedImage({ buffer, ext });
+      res.status(201).json({ url: saved.url, driver: saved.driver });
+    } catch {
+      res.status(500).json({ error: 'Unable to store uploaded image.' });
+    }
+  });
+
+  // Bootstrap sanitized state
+  app.get('/api/bootstrap', (_req, res) => {
+    const data = store.getSnapshot();
+    res.json({
+      users: data.users.map(sanitizeUser),
+      conversations: data.conversations,
+      messages: data.messages,
+      feedPosts: data.feedPosts,
+      onlineUserIds: getOnlineUserIds(),
+    });
+  });
+
+  // --- Authentication, Email Verification, Rate Limiting & Session Revocation ---
+
+  app.post('/api/auth/demo-session', (req, res) => {
+    const body = req.body as { userId?: unknown };
+    const userId = typeof body.userId === 'string' ? body.userId : '';
+    const data = store.getSnapshot();
+    const user = data.users.find((u) => u.id === userId) ?? data.users[0];
+    if (!user) {
+      res.status(404).json({ error: 'No accounts available.' });
+      return;
+    }
+    if (user.isSuspended) {
+      res.status(403).json({ error: 'This account has been suspended.' });
+      return;
+    }
+    if (user.passwordHash) {
+      res.status(401).json({
+        error: 'This account is password-protected. Please sign in with your password.',
+        requiresPassword: true,
+      });
+      return;
+    }
+    const token = signSessionToken({
+      userId: user.id,
+      tokenVersion: user.tokenVersion,
+    });
+    res.json({ token, user: sanitizeUser(user) });
+  });
+
+  app.post('/api/auth/register', async (req, res) => {
+    if (!enforceRateLimit(req, res, 'auth:register', 10, 5 * 60_000)) return;
+    const body = req.body as {
+      name?: unknown;
+      username?: unknown;
+      email?: unknown;
+      password?: unknown;
+      role?: unknown;
+      location?: unknown;
+      avatarUrl?: unknown;
+    };
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const username =
+      typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
+    const email =
+      typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    const role = typeof body.role === 'string' ? body.role.trim().slice(0, 50) : '';
+    const location =
+      typeof body.location === 'string' ? body.location.trim().slice(0, 60) : '';
+    const avatarUrl =
+      typeof body.avatarUrl === 'string' ? body.avatarUrl.trim() : '';
+
+    const validation = validateRegistrationInput({
+      name,
+      username,
+      email,
+      password,
+    });
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const data = store.getSnapshot();
+    if (data.users.some((u) => u.username.toLowerCase() === username)) {
+      res.status(409).json({ error: 'That username is already taken.' });
+      return;
+    }
+    if (data.users.some((u) => u.email.toLowerCase() === email)) {
+      res.status(409).json({ error: 'An account with that email already exists.' });
+      return;
+    }
+
+    const verifyCode = String(crypto.randomInt(100000, 999999));
+    const accentPalette = ['#0084FF', '#7C3AED', '#0D9488', '#E11D48', '#EA580C'];
+    const newUser: StoredUserRecord = {
+      id: `u_${crypto.randomBytes(4).toString('hex')}`,
+      name,
+      username,
+      email,
+      emailVerified: false,
+      tokenVersion: 1,
+      blockedUserIds: [],
+      bio: '',
+      statusText: 'New on Chatter',
+      role: role || 'Member',
+      appRole: 'member',
+      isSuspended: false,
+      location: location || 'Remote',
+      avatarUrl,
+      accentColor: accentPalette[data.users.length % accentPalette.length],
+      showActiveStatus: true,
+      lastSeenAt: Date.now(),
+      passwordHash: hashSecret(password),
+      verifyCodeHash: hashSecret(verifyCode),
+      verifyCodeExpiresAt: Date.now() + 15 * 60_000,
+    };
+
+    data.users.push(newUser);
+    store.persist();
+
+    const delivery = await sendVerificationOrResetEmail({
+      to: newUser.email,
+      subject: 'Verify your Chatter email address',
+      purpose: 'verify',
+      code: verifyCode,
+      recipientName: newUser.name,
+    });
+
+    const sanitized = sanitizeUser(newUser);
+    const token = signSessionToken({
+      userId: newUser.id,
+      tokenVersion: newUser.tokenVersion,
+    });
+    broadcast({ type: 'user:updated', payload: { user: sanitized } });
+    res.status(201).json({
+      token,
+      user: sanitized,
+      verificationPreviewCode: delivery.previewCode,
+    });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    if (!enforceRateLimit(req, res, 'auth:login', 12, 5 * 60_000)) return;
+    const body = req.body as { identifier?: unknown; password?: unknown };
+    const identifier =
+      typeof body.identifier === 'string'
+        ? body.identifier.trim().toLowerCase()
+        : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+
+    if (!identifier || !password) {
+      res.status(400).json({ error: 'Email/username and password are required.' });
+      return;
+    }
+
+    const data = store.getSnapshot();
+    const user = data.users.find(
+      (u) =>
+        u.email.toLowerCase() === identifier ||
+        u.username.toLowerCase() === identifier
+    );
+
+    if (!user || !user.passwordHash || !verifySecret(password, user.passwordHash)) {
+      res.status(401).json({ error: 'Invalid credentials. Please try again.' });
+      return;
+    }
+    if (user.isSuspended) {
+      res
+        .status(403)
+        .json({ error: 'This account has been suspended by an administrator.' });
+      return;
+    }
+
+    user.lastSeenAt = Date.now();
+    store.persist();
+    const token = signSessionToken({
+      userId: user.id,
+      tokenVersion: user.tokenVersion,
+    });
+    res.json({ token, user: sanitizeUser(user) });
+  });
+
+  // Email verification request & confirm
+  app.post('/api/auth/verify-request', async (req, res) => {
+    if (!enforceRateLimit(req, res, 'auth:verify-req', 8, 5 * 60_000)) return;
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const user = data.users.find((u) => u.id === claims.userId);
+    if (!user) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+    if (user.emailVerified) {
+      res.json({ message: 'Email is already verified.', alreadyVerified: true });
+      return;
+    }
+
+    const code = String(crypto.randomInt(100000, 999999));
+    user.verifyCodeHash = hashSecret(code);
+    user.verifyCodeExpiresAt = Date.now() + 15 * 60_000;
+    store.persist();
+
+    const delivery = await sendVerificationOrResetEmail({
+      to: user.email,
+      subject: 'Verify your Chatter email address',
+      purpose: 'verify',
+      code,
+      recipientName: user.name,
+    });
+
+    res.json({
+      message: delivery.delivered
+        ? `Verification code sent to ${user.email}.`
+        : '6-digit email verification code generated (expires in 15 minutes).',
+      previewCode: delivery.previewCode,
+    });
+  });
+
+  app.post('/api/auth/verify-confirm', (req, res) => {
+    if (!enforceRateLimit(req, res, 'auth:verify-confirm', 10, 5 * 60_000)) return;
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const body = req.body as { code?: unknown };
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    if (!/^\d{6}$/.test(code)) {
+      res.status(400).json({ error: 'Enter the 6-digit verification code.' });
+      return;
+    }
+
+    const data = store.getSnapshot();
+    const user = data.users.find((u) => u.id === claims.userId);
+    if (
+      !user ||
+      !user.verifyCodeHash ||
+      !user.verifyCodeExpiresAt ||
+      Date.now() > user.verifyCodeExpiresAt ||
+      !verifySecret(code, user.verifyCodeHash)
+    ) {
+      res.status(400).json({ error: 'Invalid or expired verification code.' });
+      return;
+    }
+
+    user.emailVerified = true;
+    user.verifyCodeHash = undefined;
+    user.verifyCodeExpiresAt = undefined;
+    store.persist();
+
+    const sanitized = sanitizeUser(user);
+    broadcast({ type: 'user:updated', payload: { user: sanitized } });
+    res.json({ user: sanitized });
+  });
+
+  app.post('/api/auth/reset-request', async (req, res) => {
+    if (!enforceRateLimit(req, res, 'auth:reset-req', 8, 5 * 60_000)) return;
+    const body = req.body as { email?: unknown };
+    const email =
+      typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+
+    if (!EMAIL_PATTERN.test(email)) {
+      res.status(400).json({ error: 'Please enter a valid account email.' });
+      return;
+    }
+
+    const data = store.getSnapshot();
+    const user = data.users.find((u) => u.email.toLowerCase() === email);
+    if (!user) {
+      res.status(404).json({ error: 'No account found with that email address.' });
+      return;
+    }
+
+    const code = String(crypto.randomInt(100000, 999999));
+    user.resetCodeHash = hashSecret(code);
+    user.resetCodeExpiresAt = Date.now() + 15 * 60_000;
+    store.persist();
+
+    const delivery = await sendVerificationOrResetEmail({
+      to: user.email,
+      subject: 'Your Chatter password reset code',
+      purpose: 'reset',
+      code,
+      recipientName: user.name,
+    });
+
+    res.json({
+      message: delivery.delivered
+        ? `Password reset code sent to ${user.email}.`
+        : 'A 6-digit reset code has been generated (expires in 15 minutes).',
+      previewCode: delivery.previewCode,
+    });
+  });
+
+  app.post('/api/auth/reset-confirm', (req, res) => {
+    if (!enforceRateLimit(req, res, 'auth:reset-confirm', 10, 5 * 60_000)) return;
+    const body = req.body as {
+      email?: unknown;
+      code?: unknown;
+      newPassword?: unknown;
+    };
+    const email =
+      typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    const newPassword =
+      typeof body.newPassword === 'string' ? body.newPassword : '';
+
+    if (!EMAIL_PATTERN.test(email)) {
+      res.status(400).json({ error: 'Valid email address is required.' });
+      return;
+    }
+    if (!/^\d{6}$/.test(code)) {
+      res.status(400).json({ error: 'Enter the 6-digit verification code.' });
+      return;
+    }
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      res.status(400).json({
+        error: `New password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
+      });
+      return;
+    }
+
+    const data = store.getSnapshot();
+    const user = data.users.find((u) => u.email.toLowerCase() === email);
+    if (
+      !user ||
+      !user.resetCodeHash ||
+      !user.resetCodeExpiresAt ||
+      Date.now() > user.resetCodeExpiresAt ||
+      !verifySecret(code, user.resetCodeHash)
+    ) {
+      res.status(400).json({ error: 'Invalid or expired reset code.' });
+      return;
+    }
+
+    user.passwordHash = hashSecret(newPassword);
+    user.resetCodeHash = undefined;
+    user.resetCodeExpiresAt = undefined;
+    user.tokenVersion += 1;
+    user.lastSeenAt = Date.now();
+    store.persist();
+
+    const sanitized = sanitizeUser(user);
+    const token = signSessionToken({
+      userId: user.id,
+      tokenVersion: user.tokenVersion,
+    });
+    broadcast({ type: 'user:updated', payload: { user: sanitized } });
+    res.json({ token, user: sanitized });
+  });
+
+  app.post('/api/auth/change-password', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const body = req.body as {
+      currentPassword?: unknown;
+      newPassword?: unknown;
+    };
+    const currentPassword =
+      typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword =
+      typeof body.newPassword === 'string' ? body.newPassword : '';
+
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      res.status(400).json({
+        error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
+      });
+      return;
+    }
+
+    const data = store.getSnapshot();
+    const user = data.users.find((u) => u.id === claims.userId);
+    if (!user) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+
+    if (user.passwordHash) {
+      if (!currentPassword || !verifySecret(currentPassword, user.passwordHash)) {
+        res.status(401).json({ error: 'Current password is incorrect.' });
+        return;
+      }
+    }
+
+    user.passwordHash = hashSecret(newPassword);
+    user.tokenVersion += 1;
+    store.persist();
+
+    const sanitized = sanitizeUser(user);
+    const token = signSessionToken({
+      userId: user.id,
+      tokenVersion: user.tokenVersion,
+      admin: claims.admin,
+    });
+    broadcast({ type: 'user:updated', payload: { user: sanitized } });
+    res.json({ token, user: sanitized });
+  });
+
+  // Revoke all other sessions for the authenticated user
+  app.post('/api/auth/logout-all', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const user = data.users.find((u) => u.id === claims.userId);
+    if (!user) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+
+    user.tokenVersion += 1;
+    store.persist();
+
+    // Disconnect other active sockets belonging to this user
+    for (const [client, uid] of socketToUser.entries()) {
+      if (uid === user.id) {
+        client.close(4001, 'Session rotated');
+        socketToUser.delete(client);
+      }
+    }
+
+    const token = signSessionToken({
+      userId: user.id,
+      tokenVersion: user.tokenVersion,
+    });
+    res.json({
+      token,
+      user: sanitizeUser(user),
+      message: 'Signed out all other sessions and rotated active token.',
+    });
+  });
+
+  // --- User Profiles & Blocking ---
+
+  app.patch('/api/users/:id', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    if (claims.userId !== req.params.id && !claims.admin) {
+      res.status(403).json({ error: 'You can only edit your own profile.' });
+      return;
+    }
+
+    const data = store.getSnapshot();
+    const user = data.users.find((u) => u.id === req.params.id);
+    if (!user) {
+      res.status(404).json({ error: 'User profile not found.' });
+      return;
+    }
+
+    const body = req.body as Partial<StoredUserRecord>;
+    const nextName = typeof body.name === 'string' ? body.name.trim() : user.name;
+    const nextUsername =
+      typeof body.username === 'string'
+        ? body.username.trim().toLowerCase()
+        : user.username;
+    const nextEmail =
+      typeof body.email === 'string'
+        ? body.email.trim().toLowerCase()
+        : user.email;
+    const nextBio = typeof body.bio === 'string' ? body.bio.trim() : user.bio;
+    const nextStatusText =
+      typeof body.statusText === 'string'
+        ? body.statusText.trim()
+        : user.statusText;
+
+    const validation = validateProfileInput({
+      name: nextName,
+      username: nextUsername,
+      email: nextEmail,
+      bio: nextBio,
+      statusText: nextStatusText,
+    });
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    if (
+      data.users.some(
+        (u) => u.id !== user.id && u.username.toLowerCase() === nextUsername
+      )
+    ) {
+      res.status(409).json({ error: 'That username is already taken.' });
+      return;
+    }
+    if (
+      data.users.some(
+        (u) => u.id !== user.id && u.email.toLowerCase() === nextEmail
+      )
+    ) {
+      res.status(409).json({ error: 'That email is already in use.' });
+      return;
+    }
+
+    const emailChanged = nextEmail !== user.email;
+    user.name = nextName;
+    user.username = nextUsername;
+    user.email = nextEmail;
+    if (emailChanged) {
+      user.emailVerified = false;
+    }
+    user.bio = nextBio;
+    user.statusText = nextStatusText;
+    if (typeof body.role === 'string') user.role = body.role.trim().slice(0, 50);
+    if (typeof body.location === 'string') {
+      user.location = body.location.trim().slice(0, 60);
+    }
+    if (typeof body.avatarUrl === 'string') {
+      user.avatarUrl = body.avatarUrl.trim();
+    }
+    if (typeof body.showActiveStatus === 'boolean') {
+      user.showActiveStatus = body.showActiveStatus;
+    }
+    user.lastSeenAt = Date.now();
+
+    store.persist();
+    const sanitized = sanitizeUser(user);
+    broadcast({ type: 'user:updated', payload: { user: sanitized } });
+    broadcastPresence();
+    res.json({ user: sanitized });
+  });
+
+  app.post('/api/users/:id/block', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    if (req.params.id === claims.userId) {
+      res.status(400).json({ error: 'You cannot block your own account.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const caller = data.users.find((u) => u.id === claims.userId);
+    const target = data.users.find((u) => u.id === req.params.id);
+    if (!caller || !target) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+
+    caller.blockedUserIds = toggleStringMembership(
+      caller.blockedUserIds ?? [],
+      target.id
+    );
+    store.persist();
+
+    const sanitized = sanitizeUser(caller);
+    broadcast({ type: 'user:updated', payload: { user: sanitized } });
+    res.json({
+      user: sanitized,
+      blocked: caller.blockedUserIds.includes(target.id),
+    });
+  });
+
+  // --- Notifications ---
+
+  app.get('/api/notifications', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const items = data.notifications
+      .filter((n) => n.recipientId === claims.userId)
+      .sort((a, b) => b.createdAt - a.createdAt);
+    res.json({ notifications: items });
+  });
+
+  app.post('/api/notifications/read', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const body = req.body as { notificationId?: unknown };
+    const targetId =
+      typeof body.notificationId === 'string' ? body.notificationId : null;
+    const data = store.getSnapshot();
+    let changed = false;
+    for (const notif of data.notifications) {
+      if (
+        notif.recipientId === claims.userId &&
+        (!targetId || notif.id === targetId) &&
+        !notif.read
+      ) {
+        notif.read = true;
+        changed = true;
+      }
+    }
+    if (changed) store.persist();
+    res.json({ ok: true });
+  });
+
+  // --- Conversations & Messages ---
+
+  app.post('/api/conversations', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const body = req.body as {
+      participantIds?: unknown;
+      title?: unknown;
+      type?: unknown;
+    };
+    const rawIds = Array.isArray(body.participantIds)
+      ? body.participantIds.filter((id): id is string => typeof id === 'string')
+      : [];
+    const uniqueIds = Array.from(new Set(rawIds));
+
+    if (!uniqueIds.includes(claims.userId)) {
+      res.status(403).json({ error: 'You must be a participant in the conversation.' });
+      return;
+    }
+    if (uniqueIds.length < 2) {
+      res.status(400).json({ error: 'At least 2 participants are required.' });
+      return;
+    }
+
+    const data = store.getSnapshot();
+    const validUsers = uniqueIds.every((id) =>
+      data.users.some((u) => u.id === id)
+    );
+    if (!validUsers) {
+      res.status(400).json({ error: 'One or more participants do not exist.' });
+      return;
+    }
+
+    const convType: 'direct' | 'group' =
+      uniqueIds.length === 2 && body.type !== 'group' ? 'direct' : 'group';
+
+    if (convType === 'direct') {
+      const existing = data.conversations.find(
+        (c) =>
+          c.type === 'direct' &&
+          c.participantIds.length === 2 &&
+          uniqueIds.every((id) => c.participantIds.includes(id))
+      );
+      if (existing) {
+        res.json({ conversation: existing, existing: true });
+        return;
+      }
+    }
+
+    const title =
+      convType === 'group' && typeof body.title === 'string'
+        ? body.title.trim().slice(0, 60)
+        : undefined;
+
+    const conversation: Conversation = {
+      id: `c_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      type: convType,
+      title,
+      participantIds: uniqueIds,
+      themeColor: '#0084FF',
+      mutedBy: [],
+      updatedAt: Date.now(),
+    };
+
+    data.conversations.push(conversation);
+    store.persist();
+    broadcast({ type: 'conversation:created', payload: { conversation } });
+    res.status(201).json({ conversation, existing: false });
+  });
+
+  app.patch('/api/conversations/:id', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const conversation = data.conversations.find((c) => c.id === req.params.id);
+    if (!conversation) {
+      res.status(404).json({ error: 'Conversation not found.' });
+      return;
+    }
+    if (!conversation.participantIds.includes(claims.userId)) {
+      res.status(403).json({ error: 'Not a participant in this conversation.' });
+      return;
+    }
+
+    const body = req.body as {
+      themeColor?: unknown;
+      title?: unknown;
+      toggleMuteForUserId?: unknown;
+    };
+
+    if (
+      typeof body.themeColor === 'string' &&
+      VALID_THEME_COLORS.has(body.themeColor as ChatThemeColor)
+    ) {
+      conversation.themeColor = body.themeColor as ChatThemeColor;
+    }
+    if (conversation.type === 'group' && typeof body.title === 'string') {
+      const nextTitle = body.title.trim().slice(0, 60);
+      if (nextTitle.length >= 1) {
+        conversation.title = nextTitle;
+      }
+    }
+    if (body.toggleMuteForUserId === claims.userId) {
+      conversation.mutedBy = toggleStringMembership(
+        conversation.mutedBy,
+        claims.userId
+      );
+    }
+
+    store.persist();
+    broadcast({ type: 'conversation:updated', payload: { conversation } });
+    res.json({ conversation });
+  });
+
+  // Edit own message text
+  app.patch('/api/messages/:id', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const msg = data.messages.find((m) => m.id === req.params.id);
+    if (!msg) {
+      res.status(404).json({ error: 'Message not found.' });
+      return;
+    }
+    if (msg.senderId !== claims.userId) {
+      res.status(403).json({ error: 'You can only edit your own messages.' });
+      return;
+    }
+    if (msg.isDeleted) {
+      res.status(400).json({ error: 'Deleted messages cannot be edited.' });
+      return;
+    }
+    const body = req.body as { text?: unknown };
+    const nextText = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!nextText || nextText.length > MAX_MESSAGE_LENGTH) {
+      res.status(400).json({
+        error: `Message text must be between 1 and ${MAX_MESSAGE_LENGTH} characters.`,
+      });
+      return;
+    }
+    msg.text = nextText;
+    msg.editedAt = Date.now();
+    store.persist();
+    broadcast({ type: 'message:updated', payload: { message: msg } });
+    res.json({ message: msg });
+  });
+
+  // Unsend / delete own message (or admin remove)
+  app.delete('/api/messages/:id', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const msg = data.messages.find((m) => m.id === req.params.id);
+    if (!msg) {
+      res.status(404).json({ error: 'Message not found.' });
+      return;
+    }
+    if (msg.senderId !== claims.userId && !claims.admin) {
+      res.status(403).json({ error: 'Not authorized to remove this message.' });
+      return;
+    }
+    msg.text = '';
+    msg.imageUrl = undefined;
+    msg.imageCaption = undefined;
+    msg.isDeleted = true;
+    msg.editedAt = Date.now();
+    if (claims.admin && msg.senderId !== claims.userId) {
+      recordAuditLog(
+        claims.userId,
+        'message:removed',
+        msg.id,
+        `Removed message sent by ${msg.senderId}`
+      );
+    }
+    store.persist();
+    broadcast({ type: 'message:updated', payload: { message: msg } });
+    res.json({ message: msg });
+  });
+
+  // --- News Feed Routes ---
+
+  app.post('/api/feed', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Sign in to publish to the News Feed.' });
+      return;
+    }
+    const body = req.body as {
+      text?: unknown;
+      imageUrl?: unknown;
+      locationTag?: unknown;
+      audience?: unknown;
+    };
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    const imageUrl =
+      typeof body.imageUrl === 'string' ? body.imageUrl.trim() : undefined;
+    const locationTag =
+      typeof body.locationTag === 'string'
+        ? body.locationTag.trim().slice(0, 60)
+        : undefined;
+    const audience: PostAudience =
+      body.audience === 'contacts' ? 'contacts' : 'public';
+
+    const validation = validateFeedPostPayload(text, imageUrl);
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const post: FeedPost = {
+      id: `p_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      authorId: claims.userId,
+      text,
+      imageUrl: imageUrl || undefined,
+      locationTag: locationTag || undefined,
+      audience,
+      createdAt: Date.now(),
+      likes: [],
+      comments: [],
+    };
+
+    const data = store.getSnapshot();
+    const author = data.users.find((u) => u.id === claims.userId);
+    data.feedPosts.unshift(post);
+
+    notifyMentionedUsers({
+      text,
+      actorId: claims.userId,
+      targetType: 'post',
+      targetId: post.id,
+      previewText: `${author?.name ?? 'Someone'} mentioned you in a post: "${text}"`,
+    });
+
+    store.persist();
+    broadcast({ type: 'feed:post:created', payload: { post } });
+    res.status(201).json({ post });
+  });
+
+  app.patch('/api/feed/:id', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const post = data.feedPosts.find((p) => p.id === req.params.id);
+    if (!post) {
+      res.status(404).json({ error: 'Post not found.' });
+      return;
+    }
+    if (post.authorId !== claims.userId) {
+      res.status(403).json({ error: 'You can only edit your own posts.' });
+      return;
+    }
+
+    const body = req.body as {
+      text?: unknown;
+      locationTag?: unknown;
+      audience?: unknown;
+    };
+    const nextText = typeof body.text === 'string' ? body.text.trim() : post.text;
+    const validation = validateFeedPostPayload(nextText, post.imageUrl);
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    post.text = nextText;
+    if (typeof body.locationTag === 'string') {
+      post.locationTag = body.locationTag.trim().slice(0, 60) || undefined;
+    }
+    if (body.audience === 'contacts' || body.audience === 'public') {
+      post.audience = body.audience;
+    }
+    post.editedAt = Date.now();
+    store.persist();
+    broadcast({ type: 'feed:post:updated', payload: { post } });
+    res.json({ post });
+  });
+
+  app.post('/api/feed/:id/like', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const post = data.feedPosts.find((p) => p.id === req.params.id);
+    if (!post) {
+      res.status(404).json({ error: 'Post not found.' });
+      return;
+    }
+    const wasLiked = post.likes.includes(claims.userId);
+    post.likes = toggleStringMembership(post.likes, claims.userId);
+    if (!wasLiked) {
+      const actor = data.users.find((u) => u.id === claims.userId);
+      emitNotification({
+        recipientId: post.authorId,
+        actorId: claims.userId,
+        type: 'like',
+        targetType: 'post',
+        targetId: post.id,
+        previewText: `${actor?.name ?? 'Someone'} liked your News Feed post.`,
+      });
+    }
+    store.persist();
+    broadcast({ type: 'feed:post:updated', payload: { post } });
+    res.json({ post });
+  });
+
+  app.post('/api/feed/:id/comments', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const body = req.body as { text?: unknown };
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!text || text.length > MAX_COMMENT_LENGTH) {
+      res.status(400).json({
+        error: `Comment must be between 1 and ${MAX_COMMENT_LENGTH} characters.`,
+      });
+      return;
+    }
+
+    const data = store.getSnapshot();
+    const post = data.feedPosts.find((p) => p.id === req.params.id);
+    if (!post) {
+      res.status(404).json({ error: 'Post not found.' });
+      return;
+    }
+
+    const comment: FeedComment = {
+      id: `fc_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      authorId: claims.userId,
+      text,
+      createdAt: Date.now(),
+    };
+    post.comments.push(comment);
+
+    const actor = data.users.find((u) => u.id === claims.userId);
+    const mentioned = notifyMentionedUsers({
+      text,
+      actorId: claims.userId,
+      targetType: 'post',
+      targetId: post.id,
+      previewText: `${actor?.name ?? 'Someone'} mentioned you in a comment: "${text}"`,
+    });
+    if (!mentioned.has(post.authorId)) {
+      emitNotification({
+        recipientId: post.authorId,
+        actorId: claims.userId,
+        type: 'comment',
+        targetType: 'post',
+        targetId: post.id,
+        previewText: `${actor?.name ?? 'Someone'} commented: "${text}"`,
+      });
+    }
+
+    store.persist();
+    broadcast({ type: 'feed:post:updated', payload: { post } });
+    res.status(201).json({ post });
+  });
+
+  app.delete('/api/feed/:id', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const index = data.feedPosts.findIndex((p) => p.id === req.params.id);
+    if (index === -1) {
+      res.status(404).json({ error: 'Post not found.' });
+      return;
+    }
+    const post = data.feedPosts[index];
+    if (post.authorId !== claims.userId && !claims.admin) {
+      res.status(403).json({ error: 'Not authorized to remove this post.' });
+      return;
+    }
+    data.feedPosts.splice(index, 1);
+    if (claims.admin && post.authorId !== claims.userId) {
+      recordAuditLog(
+        claims.userId,
+        'post:deleted',
+        post.id,
+        `Removed post by ${post.authorId}`
+      );
+    }
+    store.persist();
+    broadcast({ type: 'feed:post:deleted', payload: { postId: post.id } });
+    res.json({ deleted: true, postId: post.id });
+  });
+
+  // --- Content & User Reporting ---
+
+  app.post('/api/reports', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const body = req.body as {
+      targetType?: unknown;
+      targetId?: unknown;
+      reason?: unknown;
+      details?: unknown;
+    };
+    const targetType =
+      body.targetType === 'post' ||
+      body.targetType === 'message' ||
+      body.targetType === 'user'
+        ? body.targetType
+        : null;
+    const targetId = typeof body.targetId === 'string' ? body.targetId : '';
+    const reason = VALID_REPORT_REASONS.has(body.reason as ReportReason)
+      ? (body.reason as ReportReason)
+      : 'other';
+    const details =
+      typeof body.details === 'string' ? body.details.trim().slice(0, 300) : '';
+
+    if (!targetType || !targetId) {
+      res.status(400).json({ error: 'Valid report target is required.' });
+      return;
+    }
+
+    const data = store.getSnapshot();
+    let targetOwnerId: string | undefined;
+    let targetPreview = '';
+
+    if (targetType === 'post') {
+      const post = data.feedPosts.find((p) => p.id === targetId);
+      if (!post) {
+        res.status(404).json({ error: 'Post not found.' });
+        return;
+      }
+      targetOwnerId = post.authorId;
+      targetPreview = post.text || 'Photo post';
+    } else if (targetType === 'message') {
+      const msg = data.messages.find((m) => m.id === targetId);
+      if (!msg) {
+        res.status(404).json({ error: 'Message not found.' });
+        return;
+      }
+      targetOwnerId = msg.senderId;
+      targetPreview = msg.text || (msg.imageUrl ? 'Photo message' : 'Message');
+    } else {
+      const user = data.users.find((u) => u.id === targetId);
+      if (!user) {
+        res.status(404).json({ error: 'User not found.' });
+        return;
+      }
+      targetOwnerId = user.id;
+      targetPreview = `${user.name} (@${user.username})`;
+    }
+
+    const report: ModerationReport = {
+      id: `rep_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      reporterId: claims.userId,
+      targetType,
+      targetId,
+      targetOwnerId,
+      targetPreview: targetPreview.slice(0, 140),
+      reason,
+      details: details || undefined,
+      status: 'pending',
+      createdAt: Date.now(),
+    };
+
+    data.reports.unshift(report);
+    const reporter = data.users.find((u) => u.id === claims.userId);
+    for (const adminUser of data.users) {
+      if (adminUser.appRole === 'admin') {
+        emitNotification({
+          recipientId: adminUser.id,
+          actorId: claims.userId,
+          type: 'report',
+          targetType: 'admin',
+          targetId: report.id,
+          previewText: `${reporter?.name ?? 'Member'} reported a ${targetType} (${reason}).`,
+        });
+      }
+    }
+    store.persist();
+    res.status(201).json({ report });
+  });
+
+  // --- Admin Console, Moderation Queue, Audit Logs & Export ---
+
+  app.get('/api/admin/status', (req, res) => {
+    const claims = authenticateRequest(req);
+    const envPasscodeSet = Boolean(
+      process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0
+    );
+    res.json({
+      configured: isAdminPasscodeConfigured(),
+      envOverride: envPasscodeSet,
+      unlocked: Boolean(claims?.admin),
+    });
+  });
+
+  app.post('/api/admin/claim-passcode', (req, res) => {
+    if (!enforceRateLimit(req, res, 'admin:claim', 8, 5 * 60_000)) return;
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Sign in first before claiming Admin access.' });
+      return;
+    }
+    if (isAdminPasscodeConfigured()) {
+      res.status(409).json({
+        error: 'Admin passcode is already configured. Enter it to unlock.',
+      });
+      return;
+    }
+    const body = req.body as { passcode?: unknown };
+    const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
+    if (passcode.length < 6) {
+      res
+        .status(400)
+        .json({ error: 'Admin passcode must be at least 6 characters.' });
+      return;
+    }
+
+    const data = store.getSnapshot();
+    data.adminPasscodeHash = hashSecret(passcode);
+    const currentUser = data.users.find((u) => u.id === claims.userId);
+    if (currentUser) {
+      currentUser.appRole = 'admin';
+      broadcast({
+        type: 'user:updated',
+        payload: { user: sanitizeUser(currentUser) },
+      });
+    }
+    recordAuditLog(
+      claims.userId,
+      'admin:passcode_claimed',
+      'Admin Console',
+      'First-run admin passcode claimed and enabled.'
+    );
+    store.persist();
+
+    const adminToken = signSessionToken({
+      userId: claims.userId,
+      tokenVersion: currentUser?.tokenVersion ?? claims.tokenVersion,
+      admin: true,
+    });
+    res.status(201).json({ adminToken });
+  });
+
+  app.post('/api/admin/unlock', (req, res) => {
+    if (!enforceRateLimit(req, res, 'admin:unlock', 10, 5 * 60_000)) return;
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const body = req.body as { passcode?: unknown };
+    const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
+    if (!passcode) {
+      res.status(400).json({ error: 'Admin passcode is required.' });
+      return;
+    }
+
+    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+    const data = store.getSnapshot();
+
+    let valid = false;
+    if (envPasscode && envPasscode.length > 0) {
+      const a = Buffer.from(passcode, 'utf-8');
+      const b = Buffer.from(envPasscode, 'utf-8');
+      valid = a.length === b.length && crypto.timingSafeEqual(a, b);
+    } else if (data.adminPasscodeHash) {
+      valid = verifySecret(passcode, data.adminPasscodeHash);
+    }
+
+    if (!valid) {
+      res.status(401).json({ error: 'Incorrect admin passcode.' });
+      return;
+    }
+
+    const adminToken = signSessionToken({
+      userId: claims.userId,
+      tokenVersion: claims.tokenVersion,
+      admin: true,
+    });
+    res.json({ adminToken });
+  });
+
+  app.get('/api/admin/overview', async (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims || !claims.admin) {
+      res.status(403).json({ error: 'Admin authorization required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const disk = await getUploadStorageStats();
+    const envPasscodeSet = Boolean(
+      process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0
+    );
+    const productionStatus: AdminProductionStatus = {
+      dbEngine: 'sqlite-wal',
+      objectStorageDriver: disk.driver,
+      emailProvider: process.env.RESEND_API_KEY?.trim() ? 'resend' : 'preview',
+      vapidConfigured: isVapidEnvConfigured(),
+      adminPasscodeSource: envPasscodeSet
+        ? 'env'
+        : data.adminPasscodeHash
+          ? 'claimed'
+          : 'unset',
+    };
+    const overview: AdminOverview = {
+      activeSocketCount: wss.clients.size,
+      pendingReportCount: data.reports.filter((r) => r.status === 'pending').length,
+      verifiedUserCount: data.users.filter((u) => Boolean(u.emailVerified)).length,
+      uploadCount: disk.uploadCount,
+      uploadBytes: disk.uploadBytes,
+      pushSubscriptionCount: store.countPushSubscriptions(),
+      productionStatus,
+    };
+    res.json({
+      overview,
+      reports: data.reports,
+      auditLogs: data.auditLogs,
+    });
+  });
+
+  app.patch('/api/admin/reports/:id', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims || !claims.admin) {
+      res.status(403).json({ error: 'Admin authorization required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const report = data.reports.find((r) => r.id === req.params.id);
+    if (!report) {
+      res.status(404).json({ error: 'Report not found.' });
+      return;
+    }
+
+    const body = req.body as { action?: unknown; note?: unknown };
+    const action =
+      body.action === 'dismiss' ||
+      body.action === 'remove_content' ||
+      body.action === 'suspend_user'
+        ? body.action
+        : 'dismiss';
+    const note =
+      typeof body.note === 'string' ? body.note.trim().slice(0, 160) : '';
+
+    if (action === 'remove_content') {
+      if (report.targetType === 'post') {
+        const idx = data.feedPosts.findIndex((p) => p.id === report.targetId);
+        if (idx !== -1) {
+          data.feedPosts.splice(idx, 1);
+          broadcast({
+            type: 'feed:post:deleted',
+            payload: { postId: report.targetId },
+          });
+        }
+      } else if (report.targetType === 'message') {
+        const msg = data.messages.find((m) => m.id === report.targetId);
+        if (msg) {
+          msg.text = '';
+          msg.imageUrl = undefined;
+          msg.imageCaption = undefined;
+          msg.isDeleted = true;
+          msg.editedAt = Date.now();
+          broadcast({ type: 'message:updated', payload: { message: msg } });
+        }
+      }
+      report.status = 'resolved';
+      report.resolutionNote = note || 'Reported content removed.';
+    } else if (action === 'suspend_user' && report.targetOwnerId) {
+      if (report.targetOwnerId === claims.userId) {
+        res.status(400).json({ error: 'Cannot suspend your own account.' });
+        return;
+      }
+      const targetUser = data.users.find((u) => u.id === report.targetOwnerId);
+      if (targetUser) {
+        targetUser.isSuspended = true;
+        targetUser.tokenVersion += 1;
+        broadcast({
+          type: 'user:updated',
+          payload: { user: sanitizeUser(targetUser) },
+        });
+        broadcastPresence();
+      }
+      report.status = 'resolved';
+      report.resolutionNote = note || 'Reported user suspended.';
+    } else {
+      report.status = 'dismissed';
+      report.resolutionNote = note || 'Report dismissed.';
+    }
+
+    report.resolvedBy = claims.userId;
+    report.resolvedAt = Date.now();
+
+    recordAuditLog(
+      claims.userId,
+      `report:${action}`,
+      `${report.targetType}:${report.targetId}`,
+      report.resolutionNote
+    );
+    store.persist();
+    res.json({ report });
+  });
+
+  app.patch('/api/admin/users/:id', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims || !claims.admin) {
+      res.status(403).json({ error: 'Admin authorization required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const target = data.users.find((u) => u.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+
+    const body = req.body as {
+      appRole?: unknown;
+      isSuspended?: unknown;
+    };
+
+    const changes: string[] = [];
+    if (
+      (body.appRole === 'admin' || body.appRole === 'member') &&
+      body.appRole !== target.appRole
+    ) {
+      target.appRole = body.appRole;
+      changes.push(`role -> ${body.appRole}`);
+    }
+    if (
+      typeof body.isSuspended === 'boolean' &&
+      body.isSuspended !== Boolean(target.isSuspended)
+    ) {
+      if (target.id === claims.userId && body.isSuspended) {
+        res.status(400).json({ error: 'You cannot suspend your own active account.' });
+        return;
+      }
+      target.isSuspended = body.isSuspended;
+      if (body.isSuspended) {
+        target.tokenVersion += 1;
+      }
+      changes.push(body.isSuspended ? 'account suspended' : 'account restored');
+    }
+
+    if (changes.length > 0) {
+      recordAuditLog(
+        claims.userId,
+        'user:updated',
+        `${target.name} (@${target.username})`,
+        changes.join(', ')
+      );
+    }
+
+    store.persist();
+    const sanitized = sanitizeUser(target);
+    broadcast({ type: 'user:updated', payload: { user: sanitized } });
+    broadcastPresence();
+    res.json({ user: sanitized });
+  });
+
+  app.post('/api/admin/users/:id/reset-code', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims || !claims.admin) {
+      res.status(403).json({ error: 'Admin authorization required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const target = data.users.find((u) => u.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+
+    const code = String(crypto.randomInt(100000, 999999));
+    target.resetCodeHash = hashSecret(code);
+    target.resetCodeExpiresAt = Date.now() + 15 * 60_000;
+    recordAuditLog(
+      claims.userId,
+      'user:reset_code_issued',
+      `${target.name} (@${target.username})`,
+      `Issued 15-minute password reset code for ${target.email}`
+    );
+    store.persist();
+
+    res.json({
+      email: target.email,
+      code,
+      expiresAt: target.resetCodeExpiresAt,
+    });
+  });
+
+  app.delete('/api/admin/posts/:id', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims || !claims.admin) {
+      res.status(403).json({ error: 'Admin authorization required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const index = data.feedPosts.findIndex((p) => p.id === req.params.id);
+    if (index === -1) {
+      res.status(404).json({ error: 'Post not found.' });
+      return;
+    }
+    const [removed] = data.feedPosts.splice(index, 1);
+    recordAuditLog(
+      claims.userId,
+      'post:deleted',
+      removed.id,
+      `Deleted feed post by ${removed.authorId}`
+    );
+    store.persist();
+    broadcast({ type: 'feed:post:deleted', payload: { postId: removed.id } });
+    res.json({ deleted: true, postId: removed.id });
+  });
+
+  app.get('/api/admin/export', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims || !claims.admin) {
+      res.status(403).json({ error: 'Admin authorization required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    recordAuditLog(
+      claims.userId,
+      'workspace:exported',
+      'Backup Snapshot',
+      'Downloaded sanitized workspace JSON backup.'
+    );
+    store.persist();
+
+    res.json({
+      exportedAt: new Date().toISOString(),
+      users: data.users.map(sanitizeUser),
+      conversations: data.conversations,
+      messages: data.messages,
+      feedPosts: data.feedPosts,
+      reports: data.reports,
+      auditLogs: data.auditLogs,
+    });
+  });
+
+  // WebSocket real-time handlers with token & tokenVersion verification
+  wss.on('connection', (ws) => {
+    ws.on('message', (raw) => {
+      let event: WsClientEvent;
+      try {
+        event = JSON.parse(raw.toString()) as WsClientEvent;
+      } catch {
+        return;
+      }
+
+      const data = store.getSnapshot();
+
+      if (event.type === 'auth:identify') {
+        const claims = verifySessionToken(event.token);
+        if (!claims) return;
+        const user = data.users.find((u) => u.id === claims.userId);
+        if (
+          user &&
+          !user.isSuspended &&
+          user.tokenVersion === claims.tokenVersion
+        ) {
+          socketToUser.set(ws, user.id);
+          user.lastSeenAt = Date.now();
+          broadcastPresence();
+        }
+        return;
+      }
+
+      const authedUserId = socketToUser.get(ws);
+      if (!authedUserId) {
+        ws.send(
+          JSON.stringify({
+            type: 'error',
+            payload: { message: 'Socket session not authenticated.' },
+          } satisfies WsServerEvent)
+        );
+        return;
+      }
+
+      if (event.type === 'message:send') {
+        const {
+          clientTempId,
+          conversationId,
+          text,
+          imageUrl,
+          imageCaption,
+          replyToId,
+        } = event.payload;
+
+        const conv = data.conversations.find((c) => c.id === conversationId);
+        const sender = data.users.find((u) => u.id === authedUserId);
+        if (
+          !conv ||
+          !sender ||
+          sender.isSuspended ||
+          !conv.participantIds.includes(authedUserId)
+        ) {
+          ws.send(
+            JSON.stringify({
+              type: 'error',
+              payload: { message: 'Conversation or sender not authorized.' },
+            } satisfies WsServerEvent)
+          );
+          return;
+        }
+
+        if (conv.type === 'direct') {
+          const peerId = conv.participantIds.find((id) => id !== authedUserId);
+          const peer = peerId
+            ? data.users.find((u) => u.id === peerId)
+            : undefined;
+          const isBlocked =
+            (sender.blockedUserIds ?? []).includes(peerId ?? '') ||
+            (peer?.blockedUserIds ?? []).includes(authedUserId);
+          if (isBlocked) {
+            ws.send(
+              JSON.stringify({
+                type: 'error',
+                payload: {
+                  message:
+                    'Messaging is unavailable because one participant has blocked the other.',
+                },
+              } satisfies WsServerEvent)
+            );
+            return;
+          }
+        }
+
+        const validation = validateMessagePayload(text ?? '', imageUrl);
+        if (!validation.valid) {
+          ws.send(
+            JSON.stringify({
+              type: 'error',
+              payload: { message: validation.error ?? 'Invalid message.' },
+            } satisfies WsServerEvent)
+          );
+          return;
+        }
+
+        const now = Date.now();
+        const trimmedText = (text ?? '').trim();
+        const message: Message = {
+          id: `m_${now}_${crypto.randomBytes(3).toString('hex')}`,
+          conversationId,
+          senderId: authedUserId,
+          text: trimmedText,
+          imageUrl: imageUrl?.trim() || undefined,
+          imageCaption: imageCaption?.trim().slice(0, 240) || undefined,
+          replyToId: replyToId || undefined,
+          createdAt: now,
+          reactions: [],
+          readBy: [authedUserId],
+        };
+
+        data.messages.push(message);
+        conv.updatedAt = now;
+        sender.lastSeenAt = now;
+
+        const convParticipants = new Set(conv.participantIds);
+        const mentionedIds = notifyMentionedUsers({
+          text: trimmedText,
+          actorId: authedUserId,
+          targetType: 'conversation',
+          targetId: conv.id,
+          previewText: `${sender.name} mentioned you: "${trimmedText}"`,
+          allowedUserIds: convParticipants,
+        });
+
+        for (const recipientId of conv.participantIds) {
+          if (
+            recipientId === authedUserId ||
+            mentionedIds.has(recipientId) ||
+            conv.mutedBy.includes(recipientId)
+          ) {
+            continue;
+          }
+          emitNotification({
+            recipientId,
+            actorId: authedUserId,
+            type: 'message',
+            targetType: 'conversation',
+            targetId: conv.id,
+            previewText: trimmedText
+              ? `${sender.name}: ${trimmedText}`
+              : `${sender.name} sent a photo`,
+          });
+        }
+
+        store.persist();
+
+        broadcast({
+          type: 'message:created',
+          payload: { message, clientTempId },
+        });
+        broadcast({
+          type: 'conversation:updated',
+          payload: { conversation: conv },
+        });
+        return;
+      }
+
+      if (event.type === 'message:react') {
+        const { messageId, emoji } = event.payload;
+        const msg = data.messages.find((m) => m.id === messageId);
+        if (!msg || typeof emoji !== 'string' || emoji.trim().length === 0) {
+          return;
+        }
+        msg.reactions = toggleReaction(msg.reactions, authedUserId, emoji.trim());
+        store.persist();
+        broadcast({ type: 'message:updated', payload: { message: msg } });
+        return;
+      }
+
+      if (event.type === 'conversation:read') {
+        const { conversationId } = event.payload;
+        const updatedIds: string[] = [];
+        for (const msg of data.messages) {
+          if (
+            msg.conversationId === conversationId &&
+            msg.senderId !== authedUserId &&
+            !msg.readBy.includes(authedUserId)
+          ) {
+            msg.readBy.push(authedUserId);
+            updatedIds.push(msg.id);
+          }
+        }
+        if (updatedIds.length > 0) {
+          store.persist();
+          broadcast({
+            type: 'conversation:read',
+            payload: { conversationId, userId: authedUserId, messageIds: updatedIds },
+          });
+        }
+        return;
+      }
+
+      if (event.type === 'typing:start' || event.type === 'typing:stop') {
+        const { conversationId } = event.payload;
+        broadcast(
+          {
+            type: 'typing:update',
+            payload: {
+              conversationId,
+              userId: authedUserId,
+              isTyping: event.type === 'typing:start',
+            },
+          },
+          ws
+        );
+      }
+    });
+
+    ws.on('close', () => {
+      const userId = socketToUser.get(ws);
+      socketToUser.delete(ws);
+      if (userId) {
+        const user = store.getSnapshot().users.find((u) => u.id === userId);
+        if (user) {
+          user.lastSeenAt = Date.now();
+        }
+        broadcastPresence();
+      }
+    });
+  });
+
+  if (process.env.NODE_ENV === 'production') {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  } else {
+    if (!process.env.DISABLE_HMR) {
+      process.env.DISABLE_HMR = 'true';
+    }
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        allowedHosts: true,
+        ws: {
+          server,
+          path: '/vite-hmr',
+        },
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Chatter server listening on http://0.0.0.0:${PORT}`);
+  });
+
+  const gracefulShutdown = (signal: string) => {
+    console.log(`Received ${signal}, shutting down Chatter gracefully...`);
+    for (const client of wss.clients) {
+      client.close(1001, 'Server shutting down');
+    }
+    wss.close();
+    server.close(() => {
+      store.close();
+      process.exit(0);
+    });
+    setTimeout(() => {
+      store.close();
+      process.exit(0);
+    }, 5000).unref();
+  };
+
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

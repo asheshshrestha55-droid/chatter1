@@ -1,0 +1,662 @@
+import {
+  Bell,
+  BellOff,
+  Image as ImageIcon,
+  KeyRound,
+  MessageCircle,
+  Moon,
+  Newspaper,
+  Search,
+  ShieldCheck,
+  SquarePen,
+  Sun,
+  Users,
+  X,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  filterConversations,
+  formatShortTimestamp,
+  getConversationDisplay,
+  getLatestMessageForConversation,
+  getUnreadCount,
+} from '../shared/chatLogic';
+import type { Conversation, Message, UserProfile } from '../shared/types';
+import { Avatar, GroupAvatar } from './Avatar';
+import type { NavTab } from './NavRail';
+import { PWAInstallButton } from './PWAInstallButton';
+
+interface ConversationSidebarProps {
+  activeTab: NavTab;
+  onSelectTab: (tab: NavTab) => void;
+  users: UserProfile[];
+  usersById: Record<string, UserProfile>;
+  conversations: Conversation[];
+  messages: Message[];
+  onlineUserIds: Set<string>;
+  typingByConv: Record<string, string[]>;
+  currentUser: UserProfile;
+  selectedConversationId: string | null;
+  onSelectConversation: (conversationId: string) => void;
+  onStartDirectChat: (userId: string) => void;
+  onOpenNewConversation: () => void;
+  onOpenUserProfile: (user: UserProfile) => void;
+  onOpenMyProfile: () => void;
+  onOpenAuthModal: () => void;
+  onOpenImageLightbox: (msg: Message) => void;
+  isDark: boolean;
+  onToggleTheme: () => void;
+  totalUnread: number;
+  unreadNotifications: number;
+  onOpenNotifications: () => void;
+}
+
+export function ConversationSidebar({
+  activeTab,
+  onSelectTab,
+  users,
+  usersById,
+  conversations,
+  messages,
+  onlineUserIds,
+  typingByConv,
+  currentUser,
+  selectedConversationId,
+  onSelectConversation,
+  onStartDirectChat,
+  onOpenNewConversation,
+  onOpenUserProfile,
+  onOpenMyProfile,
+  onOpenAuthModal,
+  onOpenImageLightbox,
+  isDark,
+  onToggleTheme,
+  totalUnread,
+  unreadNotifications,
+  onOpenNotifications,
+}: ConversationSidebarProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterMode, setFilterMode] = useState<'all' | 'unread'>('all');
+
+  const filteredConversations = useMemo(
+    () =>
+      filterConversations(
+        conversations,
+        messages,
+        usersById,
+        onlineUserIds,
+        currentUser.id,
+        searchQuery,
+        filterMode
+      ),
+    [
+      conversations,
+      messages,
+      usersById,
+      onlineUserIds,
+      currentUser.id,
+      searchQuery,
+      filterMode,
+    ]
+  );
+
+  const otherUsers = useMemo(
+    () => users.filter((u) => u.id !== currentUser.id),
+    [users, currentUser.id]
+  );
+
+  const filteredPeople = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = q
+      ? otherUsers.filter(
+          (u) =>
+            u.name.toLowerCase().includes(q) ||
+            u.username.toLowerCase().includes(q) ||
+            u.role.toLowerCase().includes(q) ||
+            u.location.toLowerCase().includes(q)
+        )
+      : otherUsers;
+    return [...list].sort((a, b) => {
+      const aOnline = a.showActiveStatus && onlineUserIds.has(a.id) ? 1 : 0;
+      const bOnline = b.showActiveStatus && onlineUserIds.has(b.id) ? 1 : 0;
+      if (aOnline !== bOnline) return bOnline - aOnline;
+      return b.lastSeenAt - a.lastSeenAt;
+    });
+  }, [otherUsers, searchQuery, onlineUserIds]);
+
+  const sharedMediaMessages = useMemo(() => {
+    const allowedConvIds = new Set(
+      conversations
+        .filter((c) => c.participantIds.includes(currentUser.id))
+        .map((c) => c.id)
+    );
+    return messages
+      .filter((m) => m.imageUrl && allowedConvIds.has(m.conversationId))
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }, [conversations, messages, currentUser.id]);
+
+  const headerTitle =
+    activeTab === 'chats'
+      ? 'Chatter'
+      : activeTab === 'people'
+        ? 'People'
+        : activeTab === 'media'
+          ? 'Shared media'
+          : activeTab === 'feed'
+            ? 'News Feed'
+            : 'Admin';
+
+  return (
+    <aside
+      aria-label="Conversations and directory"
+      className="flex h-full w-full md:w-[348px] lg:w-[360px] shrink-0 flex-col border-r border-slate-200 bg-white dark:border-[#3A3B3C] dark:bg-[#242526]"
+    >
+      {/* Top Header */}
+      <div className="flex items-center justify-between px-4 pt-4 pb-2">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onOpenMyProfile}
+            aria-label={`Edit profile for ${currentUser.name}`}
+            className="md:hidden rounded-full focus-visible:outline-2 focus-visible:outline-[#0084FF]"
+          >
+            <Avatar
+              name={currentUser.name}
+              src={currentUser.avatarUrl}
+              accentColor={currentUser.accentColor}
+              size="sm"
+              isOnline={currentUser.showActiveStatus}
+            />
+          </button>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[#050505] dark:text-[#E4E6EB] truncate">
+            {headerTitle}
+          </h1>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <PWAInstallButton variant="compact" />
+          <button
+            type="button"
+            onClick={onOpenNotifications}
+            aria-label={`Open notifications${unreadNotifications > 0 ? ` (${unreadNotifications} unread)` : ''}`}
+            className="md:hidden relative flex h-9 w-9 items-center justify-center rounded-full bg-[#F0F2F5] text-[#050505] transition-colors hover:bg-slate-200 dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+          >
+            <Bell className="h-4 w-4" />
+            {unreadNotifications > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#DC2626] px-1 text-[10px] font-bold text-white tabular-nums">
+                {unreadNotifications > 9 ? '9+' : unreadNotifications}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenAuthModal}
+            aria-label="Sign in, create account, or reset password"
+            className="md:hidden flex h-9 w-9 items-center justify-center rounded-full bg-[#F0F2F5] text-[#050505] transition-colors hover:bg-slate-200 dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+          >
+            <KeyRound className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="md:hidden flex h-9 w-9 items-center justify-center rounded-full bg-[#F0F2F5] text-[#050505] transition-colors hover:bg-slate-200 dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+          >
+            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenNewConversation}
+            aria-label="New message"
+            title="New message"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F0F2F5] text-[#050505] transition-colors hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-[#0084FF] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:hover:bg-[#4E4F50]"
+          >
+            <SquarePen className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Search Bar */}
+      {(activeTab === 'chats' || activeTab === 'people') && (
+        <div className="px-4 py-2">
+          <div className="relative flex items-center">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 h-4 w-4 text-[#65676B] dark:text-[#B0B3B8]"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={
+                activeTab === 'chats' ? 'Search Chatter' : 'Search people'
+              }
+              aria-label={
+                activeTab === 'chats' ? 'Search conversations' : 'Search people'
+              }
+              className="w-full rounded-full bg-[#F0F2F5] py-2 pr-9 pl-10 text-base sm:text-sm text-[#050505] placeholder-[#65676B] transition-colors focus:bg-white focus:ring-2 focus:ring-[#0084FF] focus:outline-none dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:placeholder-[#B0B3B8] dark:focus:bg-[#242526]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 flex h-6 w-6 items-center justify-center rounded-full text-[#65676B] hover:bg-slate-200 dark:text-[#B0B3B8] dark:hover:bg-[#4E4F50]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Segmented Filter Tabs (Chats) */}
+      {activeTab === 'chats' && (
+        <div className="flex items-center gap-1.5 px-4 pt-1 pb-2">
+          <button
+            type="button"
+            onClick={() => setFilterMode('all')}
+            aria-pressed={filterMode === 'all'}
+            className={`whitespace-nowrap shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#0084FF] ${
+              filterMode === 'all'
+                ? 'bg-[#E7F3FF] text-[#0084FF] dark:bg-[#0084FF]/20 dark:text-[#4599FF]'
+                : 'text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]'
+            }`}
+          >
+            Inbox
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilterMode('unread')}
+            aria-pressed={filterMode === 'unread'}
+            className={`whitespace-nowrap shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors tabular-nums focus-visible:outline-2 focus-visible:outline-[#0084FF] ${
+              filterMode === 'unread'
+                ? 'bg-[#E7F3FF] text-[#0084FF] dark:bg-[#0084FF]/20 dark:text-[#4599FF]'
+                : 'text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]'
+            }`}
+          >
+            Unread{totalUnread > 0 ? ` (${totalUnread})` : ''}
+          </button>
+        </div>
+      )}
+
+      {/* Main Scrollable Content */}
+      <div className="chat-scroll flex-1 overflow-y-auto px-2 pb-2">
+        {activeTab === 'chats' && (
+          <>
+            {!searchQuery && filterMode === 'all' && otherUsers.length > 0 && (
+              <div className="flex items-center gap-2 overflow-x-auto px-2 pt-1 pb-3">
+                {otherUsers.slice(0, 6).map((person) => {
+                  const isOnline =
+                    person.showActiveStatus && onlineUserIds.has(person.id);
+                  return (
+                    <button
+                      key={person.id}
+                      type="button"
+                      onClick={() => onStartDirectChat(person.id)}
+                      aria-label={`Chat with ${person.name}`}
+                      className="flex w-14 shrink-0 flex-col items-center gap-1 rounded-xl p-1 transition-colors hover:bg-[#F0F2F5] focus-visible:outline-2 focus-visible:outline-[#0084FF] dark:hover:bg-[#3A3B3C]"
+                    >
+                      <Avatar
+                        name={person.name}
+                        src={person.avatarUrl}
+                        accentColor={person.accentColor}
+                        size="md"
+                        isOnline={isOnline}
+                      />
+                      <span className="w-full truncate text-center text-[11px] font-medium text-[#050505] dark:text-[#E4E6EB]">
+                        {person.name.split(' ')[0]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {filteredConversations.length === 0 ? (
+              <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
+                <p className="text-sm font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                  {filterMode === 'unread'
+                    ? 'All caught up'
+                    : searchQuery
+                      ? 'No matching conversations'
+                      : 'No conversations yet'}
+                </p>
+                <p className="mt-1 text-xs text-[#65676B] dark:text-[#B0B3B8]">
+                  {filterMode === 'unread'
+                    ? 'You have read all incoming messages.'
+                    : 'Start a new conversation to message someone in real time.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (filterMode === 'unread') {
+                      setFilterMode('all');
+                    } else if (searchQuery) {
+                      setSearchQuery('');
+                    } else {
+                      onOpenNewConversation();
+                    }
+                  }}
+                  className="mt-4 rounded-lg bg-[#0084FF] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0073E6] focus-visible:outline-2 focus-visible:outline-[#0084FF]"
+                >
+                  {filterMode === 'unread'
+                    ? 'Show all chats'
+                    : searchQuery
+                      ? 'Clear search'
+                      : 'New message'}
+                </button>
+              </div>
+            ) : (
+              <ul className="space-y-0.5" role="list">
+                {filteredConversations.map((conv) => {
+                  const display = getConversationDisplay(
+                    conv,
+                    currentUser.id,
+                    usersById,
+                    onlineUserIds
+                  );
+                  const latest = getLatestMessageForConversation(conv.id, messages);
+                  const unreadCount = getUnreadCount(
+                    conv.id,
+                    messages,
+                    currentUser.id
+                  );
+                  const isSelected = conv.id === selectedConversationId;
+                  const isMuted = conv.mutedBy.includes(currentUser.id);
+                  const typingUsers = (typingByConv[conv.id] ?? []).filter(
+                    (id) => id !== currentUser.id
+                  );
+
+                  let snippet = 'No messages yet';
+                  if (typingUsers.length > 0) {
+                    const typerName =
+                      usersById[typingUsers[0]]?.name.split(' ')[0] ?? 'Someone';
+                    snippet = `${typerName} is typing...`;
+                  } else if (latest) {
+                    const prefix =
+                      latest.senderId === currentUser.id
+                        ? 'You: '
+                        : conv.type === 'group'
+                          ? `${usersById[latest.senderId]?.name.split(' ')[0] ?? 'Member'}: `
+                          : '';
+                    if (latest.isDeleted) {
+                      snippet = `${prefix}Message unsent`;
+                    } else if (latest.imageUrl && !latest.text) {
+                      snippet = `${prefix}Sent a photo`;
+                    } else if (latest.imageUrl && latest.text) {
+                      snippet = `${prefix}📷 ${latest.text}`;
+                    } else {
+                      snippet = `${prefix}${latest.text}`;
+                    }
+                  }
+
+                  const groupParticipants = conv.participantIds
+                    .filter((id) => id !== currentUser.id)
+                    .map((id) => usersById[id])
+                    .filter((u): u is UserProfile => Boolean(u));
+
+                  return (
+                    <li key={conv.id}>
+                      <button
+                        type="button"
+                        onClick={() => onSelectConversation(conv.id)}
+                        aria-label={`Open conversation with ${display.title}${unreadCount > 0 ? `, ${unreadCount} unread` : ''}`}
+                        aria-current={isSelected ? 'true' : undefined}
+                        className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#0084FF] ${
+                          isSelected
+                            ? 'bg-[#E7F3FF] dark:bg-[#0084FF]/15'
+                            : 'hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]/70'
+                        }`}
+                      >
+                        {conv.type === 'group' ? (
+                          <GroupAvatar
+                            participants={groupParticipants}
+                            size="md"
+                            isOnline={display.isOnline}
+                          />
+                        ) : (
+                          <Avatar
+                            name={display.title}
+                            src={display.primaryUser?.avatarUrl}
+                            accentColor={display.primaryUser?.accentColor}
+                            size="md"
+                            isOnline={display.isOnline}
+                          />
+                        )}
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`truncate text-[15px] leading-snug ${
+                                unreadCount > 0
+                                  ? 'font-bold text-[#050505] dark:text-white'
+                                  : 'font-medium text-[#050505] dark:text-[#E4E6EB]'
+                              }`}
+                            >
+                              {display.title}
+                            </span>
+                            <span className="shrink-0 text-xs text-[#65676B] tabular-nums dark:text-[#B0B3B8]">
+                              {latest
+                                ? formatShortTimestamp(latest.createdAt)
+                                : formatShortTimestamp(conv.updatedAt)}
+                            </span>
+                          </div>
+
+                          <div className="mt-0.5 flex items-center justify-between gap-2">
+                            <span
+                              className={`truncate text-[13px] ${
+                                typingUsers.length > 0
+                                  ? 'font-medium text-[#0084FF] dark:text-[#4599FF]'
+                                  : unreadCount > 0
+                                    ? 'font-semibold text-[#050505] dark:text-[#E4E6EB]'
+                                    : 'text-[#65676B] dark:text-[#B0B3B8]'
+                              }`}
+                            >
+                              {snippet}
+                            </span>
+
+                            <span className="flex shrink-0 items-center gap-1.5">
+                              {isMuted && (
+                                <BellOff
+                                  aria-label="Muted"
+                                  className="h-3.5 w-3.5 text-[#65676B] dark:text-[#B0B3B8]"
+                                />
+                              )}
+                              {unreadCount > 0 && (
+                                <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#0084FF] px-1.5 text-[11px] font-semibold text-white tabular-nums">
+                                  {unreadCount}
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </>
+        )}
+
+        {/* People Directory Tab */}
+        {activeTab === 'people' && (
+          <div className="space-y-1 px-1 pt-1">
+            <p className="px-2 pb-1 text-xs font-medium text-[#65676B] dark:text-[#B0B3B8]">
+              {filteredPeople.length} contacts · Click to view profile or message
+            </p>
+            {filteredPeople.length === 0 ? (
+              <div className="px-4 py-10 text-center">
+                <p className="text-sm font-medium text-[#050505] dark:text-[#E4E6EB]">
+                  No matching contacts
+                </p>
+              </div>
+            ) : (
+              filteredPeople.map((person) => {
+                const isOnline =
+                  person.showActiveStatus && onlineUserIds.has(person.id);
+                return (
+                  <div
+                    key={person.id}
+                    className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2.5 transition-colors hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]/70"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onOpenUserProfile(person)}
+                      aria-label={`View profile for ${person.name}`}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-[#0084FF]"
+                    >
+                      <Avatar
+                        name={person.name}
+                        src={person.avatarUrl}
+                        accentColor={person.accentColor}
+                        size="md"
+                        isOnline={isOnline}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[15px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                          {person.name}
+                        </p>
+                        <p className="truncate text-xs text-[#65676B] dark:text-[#B0B3B8]">
+                          {person.role} · {person.location}
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onStartDirectChat(person.id)}
+                      aria-label={`Message ${person.name}`}
+                      className="shrink-0 rounded-lg bg-[#E7F3FF] px-3 py-1.5 text-xs font-semibold text-[#0084FF] transition-colors hover:bg-[#D5E9FF] focus-visible:outline-2 focus-visible:outline-[#0084FF] dark:bg-[#0084FF]/20 dark:text-[#4599FF] dark:hover:bg-[#0084FF]/30"
+                    >
+                      Message
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* Shared Media Tab */}
+        {activeTab === 'media' && (
+          <div className="px-2 pt-2">
+            <p className="pb-3 text-xs font-medium text-[#65676B] tabular-nums dark:text-[#B0B3B8]">
+              {sharedMediaMessages.length} shared{' '}
+              {sharedMediaMessages.length === 1 ? 'photo' : 'photos'} across your
+              chats
+            </p>
+            {sharedMediaMessages.length === 0 ? (
+              <div className="px-4 py-12 text-center">
+                <p className="text-sm font-medium text-[#050505] dark:text-[#E4E6EB]">
+                  No shared photos yet
+                </p>
+                <p className="mt-1 text-xs text-[#65676B] dark:text-[#B0B3B8]">
+                  Photos shared in any conversation will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                {sharedMediaMessages.map((msg) => {
+                  const sender = usersById[msg.senderId];
+                  return (
+                    <button
+                      key={msg.id}
+                      type="button"
+                      onClick={() => onOpenImageLightbox(msg)}
+                      aria-label={`View photo from ${sender?.name ?? 'member'}${msg.imageCaption ? `: ${msg.imageCaption}` : ''}`}
+                      className="group relative aspect-square overflow-hidden rounded-xl bg-slate-100 focus-visible:outline-2 focus-visible:outline-[#0084FF] dark:bg-[#3A3B3C]"
+                    >
+                      <img
+                        src={msg.imageUrl}
+                        alt={msg.imageCaption || `Shared by ${sender?.name ?? 'user'}`}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                      />
+                      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent p-2 text-left text-[11px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100">
+                        {sender?.name ?? 'Member'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Mobile Bottom Tab Bar (<= 768px) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="flex md:hidden items-center justify-around border-t border-slate-200 bg-white px-1 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]"
+      >
+        <button
+          type="button"
+          onClick={() => onSelectTab('chats')}
+          aria-current={activeTab === 'chats' ? 'page' : undefined}
+          className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-semibold ${
+            activeTab === 'chats'
+              ? 'text-[#0084FF]'
+              : 'text-[#65676B] dark:text-[#B0B3B8]'
+          }`}
+        >
+          <MessageCircle className="h-4.5 w-4.5" />
+          <span>Chats</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onSelectTab('feed')}
+          aria-current={activeTab === 'feed' ? 'page' : undefined}
+          className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-semibold ${
+            activeTab === 'feed'
+              ? 'text-[#0084FF]'
+              : 'text-[#65676B] dark:text-[#B0B3B8]'
+          }`}
+        >
+          <Newspaper className="h-4.5 w-4.5" />
+          <span>Feed</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onSelectTab('people')}
+          aria-current={activeTab === 'people' ? 'page' : undefined}
+          className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-semibold ${
+            activeTab === 'people'
+              ? 'text-[#0084FF]'
+              : 'text-[#65676B] dark:text-[#B0B3B8]'
+          }`}
+        >
+          <Users className="h-4.5 w-4.5" />
+          <span>People</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onSelectTab('media')}
+          aria-current={activeTab === 'media' ? 'page' : undefined}
+          className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-semibold ${
+            activeTab === 'media'
+              ? 'text-[#0084FF]'
+              : 'text-[#65676B] dark:text-[#B0B3B8]'
+          }`}
+        >
+          <ImageIcon className="h-4.5 w-4.5" />
+          <span>Media</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onSelectTab('admin')}
+          aria-current={activeTab === 'admin' ? 'page' : undefined}
+          className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-semibold ${
+            activeTab === 'admin'
+              ? 'text-[#0084FF]'
+              : 'text-[#65676B] dark:text-[#B0B3B8]'
+          }`}
+        >
+          <ShieldCheck className="h-4.5 w-4.5" />
+          <span>Admin</span>
+        </button>
+      </nav>
+    </aside>
+  );
+}

@@ -1,0 +1,1328 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AdminDashboard } from './components/AdminDashboard';
+import { AuthModal, type AuthModalTab } from './components/AuthModal';
+import { ChatThread } from './components/ChatThread';
+import { ConversationSidebar } from './components/ConversationSidebar';
+import { ImageLightbox } from './components/ImageLightbox';
+import { InfoDrawer } from './components/InfoDrawer';
+import { NavRail, type NavTab } from './components/NavRail';
+import { NewConversationModal } from './components/NewConversationModal';
+import { NewsFeed } from './components/NewsFeed';
+import { NotificationsDrawer } from './components/NotificationsDrawer';
+import { OfflineBanner } from './components/OfflineBanner';
+import { ProfileModal } from './components/ProfileModal';
+import { ReportModal } from './components/ReportModal';
+import { useMessengerSocket } from './hooks/useMessengerSocket';
+import { usePushNotifications } from './hooks/usePushNotifications';
+import { getUnreadCount, sortConversationsByRecent } from './shared/chatLogic';
+import type {
+  BootstrapPayload,
+  ChatThemeColor,
+  Conversation,
+  FeedPost,
+  Message,
+  NotificationItem,
+  PostAudience,
+  ReportReason,
+  UserProfile,
+  WsServerEvent,
+} from './shared/types';
+import { playNotificationChime } from './utils/soundAlert';
+
+const STORAGE_USER_KEY = 'chatter_active_user_id';
+const STORAGE_THEME_KEY = 'chatter_theme';
+
+export default function App() {
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [feedPosts, setFeedPosts] = useState<FeedPost[]>([]);
+  const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
+  const [typingByConv, setTypingByConv] = useState<Record<string, string[]>>({});
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Session tokens are kept strictly in React memory (never persisted in localStorage)
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const authTokenRef = useRef<string | null>(null);
+  authTokenRef.current = authToken;
+
+  const [currentUserId, setCurrentUserId] = useState<string>(() => {
+    try {
+      return (
+        localStorage.getItem(STORAGE_USER_KEY) ||
+        localStorage.getItem('messenger_active_user_id') ||
+        'u_maya'
+      );
+    } catch {
+      return 'u_maya';
+    }
+  });
+  const currentUserIdRef = useRef<string>(currentUserId);
+  currentUserIdRef.current = currentUserId;
+
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    try {
+      return (
+        localStorage.getItem(STORAGE_THEME_KEY) === 'dark' ||
+        localStorage.getItem('messenger_theme') === 'dark'
+      );
+    } catch {
+      return false;
+    }
+  });
+
+  const [activeTab, setActiveTab] = useState<NavTab>('chats');
+  const [selectedConversationId, setSelectedConversationId] = useState<
+    string | null
+  >(null);
+  const [mobileShowThread, setMobileShowThread] = useState(false);
+  const [showInfoDrawer, setShowInfoDrawer] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+  const [profileModalUserId, setProfileModalUserId] = useState<string | null>(
+    null
+  );
+  const [showNewConversationModal, setShowNewConversationModal] =
+    useState(false);
+  const [authModalState, setAuthModalState] = useState<{
+    open: boolean;
+    tab: AuthModalTab;
+    prefill?: string;
+  }>({ open: false, tab: 'register' });
+  const [lightboxMessage, setLightboxMessage] = useState<Message | null>(null);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [showNotificationsDrawer, setShowNotificationsDrawer] = useState(false);
+  const [soundAlertsEnabled, setSoundAlertsEnabled] = useState(true);
+  const [desktopAlertsEnabled, setDesktopAlertsEnabled] = useState(false);
+  const {
+    isSupported: pushSupported,
+    isSubscribed: pushSubscribed,
+    isBusy: pushBusy,
+    error: pushError,
+    togglePush,
+  } = usePushNotifications(authToken);
+  const soundAlertsRef = useRef(soundAlertsEnabled);
+  soundAlertsRef.current = soundAlertsEnabled;
+  const desktopAlertsRef = useRef(desktopAlertsEnabled);
+  desktopAlertsRef.current = desktopAlertsEnabled;
+
+  const [reportTarget, setReportTarget] = useState<{
+    targetType: 'post' | 'message' | 'user';
+    targetId: string;
+    targetLabel: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const handleChange = (e: MediaQueryListEvent) => {
+      setShowInfoDrawer(e.matches);
+    };
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+    try {
+      localStorage.setItem(STORAGE_THEME_KEY, isDark ? 'dark' : 'light');
+    } catch {
+      // Ignore storage failure
+    }
+  }, [isDark]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_USER_KEY, currentUserId);
+    } catch {
+      // Ignore storage failure
+    }
+  }, [currentUserId]);
+
+  const establishDemoSession = useCallback(async (userId: string) => {
+    const res = await fetch('/api/auth/demo-session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { token: string; user: UserProfile };
+      setAuthToken(data.token);
+      setCurrentUserId(data.user.id);
+      return true;
+    }
+    const err = (await res.json()) as { requiresPassword?: boolean };
+    if (err.requiresPassword) {
+      return false;
+    }
+    return false;
+  }, []);
+
+  const fetchBootstrap = useCallback(async () => {
+    try {
+      const response = await fetch('/api/bootstrap');
+      if (!response.ok) {
+        throw new Error('Failed to load Chatter data.');
+      }
+      const data = (await response.json()) as BootstrapPayload;
+      setUsers(data.users);
+      setConversations(data.conversations);
+      setMessages(data.messages);
+      setFeedPosts(data.feedPosts ?? []);
+      setOnlineUserIds(new Set(data.onlineUserIds));
+      setLoadError(null);
+
+      // Ensure we hold an active in-memory session token
+      const preferred =
+        data.users.find((u) => u.id === currentUserIdRef.current) ??
+        data.users[0];
+      if (preferred && !authTokenRef.current) {
+        const ok = await establishDemoSession(preferred.id);
+        if (!ok) {
+          // Fall back to first unprotected demo user or open sign-in modal
+          const fallbackDemo = data.users.find(
+            (u) => !u.hasPassword && !u.isSuspended
+          );
+          if (fallbackDemo) {
+            await establishDemoSession(fallbackDemo.id);
+          } else {
+            setAuthModalState({
+              open: true,
+              tab: 'signin',
+              prefill: preferred.email,
+            });
+          }
+        }
+      }
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : 'Could not connect to server.'
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, [establishDemoSession]);
+
+  useEffect(() => {
+    void fetchBootstrap();
+  }, [fetchBootstrap]);
+
+  useEffect(() => {
+    if (!authToken) {
+      setNotifications([]);
+      return;
+    }
+    let active = true;
+    const loadNotifications = async () => {
+      try {
+        const res = await fetch('/api/notifications', {
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        if (res.ok && active) {
+          const data = (await res.json()) as {
+            notifications: NotificationItem[];
+          };
+          setNotifications(data.notifications ?? []);
+        }
+      } catch {
+        // Ignore transient network failure
+      }
+    };
+    void loadNotifications();
+    return () => {
+      active = false;
+    };
+  }, [authToken]);
+
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (lightboxMessage) {
+        setLightboxMessage(null);
+      } else if (reportTarget) {
+        setReportTarget(null);
+      } else if (showNotificationsDrawer) {
+        setShowNotificationsDrawer(false);
+      } else if (authModalState.open) {
+        setAuthModalState((prev) => ({ ...prev, open: false }));
+      } else if (showNewConversationModal) {
+        setShowNewConversationModal(false);
+      } else if (profileModalUserId) {
+        setProfileModalUserId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    lightboxMessage,
+    reportTarget,
+    showNotificationsDrawer,
+    authModalState.open,
+    showNewConversationModal,
+    profileModalUserId,
+  ]);
+
+  const handleServerEvent = useCallback((event: WsServerEvent) => {
+    switch (event.type) {
+      case 'presence:update': {
+        setOnlineUserIds(new Set(event.payload.onlineUserIds));
+        break;
+      }
+      case 'message:created': {
+        const { message, clientTempId } = event.payload;
+        setMessages((prev) => {
+          const withoutTemp = clientTempId
+            ? prev.filter((m) => m.id !== clientTempId)
+            : prev;
+          if (withoutTemp.some((m) => m.id === message.id)) {
+            return withoutTemp;
+          }
+          return [...withoutTemp, message];
+        });
+        setTypingByConv((prev) => {
+          const current = prev[message.conversationId];
+          if (!current || !current.includes(message.senderId)) return prev;
+          return {
+            ...prev,
+            [message.conversationId]: current.filter(
+              (id) => id !== message.senderId
+            ),
+          };
+        });
+        break;
+      }
+      case 'message:updated': {
+        const updated = event.payload.message;
+        setMessages((prev) =>
+          prev.map((m) => (m.id === updated.id ? updated : m))
+        );
+        break;
+      }
+      case 'message:deleted': {
+        const { messageId } = event.payload;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === messageId
+              ? {
+                  ...m,
+                  text: '',
+                  imageUrl: undefined,
+                  imageCaption: undefined,
+                  isDeleted: true,
+                  editedAt: Date.now(),
+                }
+              : m
+          )
+        );
+        break;
+      }
+      case 'conversation:created': {
+        const created = event.payload.conversation;
+        setConversations((prev) => {
+          if (prev.some((c) => c.id === created.id)) return prev;
+          return [created, ...prev];
+        });
+        break;
+      }
+      case 'conversation:updated': {
+        const updated = event.payload.conversation;
+        setConversations((prev) => {
+          const exists = prev.some((c) => c.id === updated.id);
+          if (!exists) return [updated, ...prev];
+          return prev.map((c) => (c.id === updated.id ? updated : c));
+        });
+        break;
+      }
+      case 'conversation:read': {
+        const { conversationId, userId, messageIds } = event.payload;
+        const idSet = new Set(messageIds);
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (
+              m.conversationId === conversationId &&
+              idSet.has(m.id) &&
+              !m.readBy.includes(userId)
+            ) {
+              return { ...m, readBy: [...m.readBy, userId] };
+            }
+            return m;
+          })
+        );
+        break;
+      }
+      case 'user:updated': {
+        const updatedUser = event.payload.user;
+        setUsers((prev) => {
+          const exists = prev.some((u) => u.id === updatedUser.id);
+          if (!exists) return [...prev, updatedUser];
+          return prev.map((u) => (u.id === updatedUser.id ? updatedUser : u));
+        });
+        break;
+      }
+      case 'feed:post:created': {
+        const post = event.payload.post;
+        setFeedPosts((prev) =>
+          prev.some((p) => p.id === post.id) ? prev : [post, ...prev]
+        );
+        break;
+      }
+      case 'feed:post:updated': {
+        const updated = event.payload.post;
+        setFeedPosts((prev) =>
+          prev.map((p) => (p.id === updated.id ? updated : p))
+        );
+        break;
+      }
+      case 'feed:post:deleted': {
+        const { postId } = event.payload;
+        setFeedPosts((prev) => prev.filter((p) => p.id !== postId));
+        break;
+      }
+      case 'notification:created': {
+        const notif = event.payload.notification;
+        setNotifications((prev) =>
+          prev.some((n) => n.id === notif.id) ? prev : [notif, ...prev]
+        );
+        if (soundAlertsRef.current) {
+          playNotificationChime();
+        }
+        if (
+          desktopAlertsRef.current &&
+          typeof Notification !== 'undefined' &&
+          Notification.permission === 'granted'
+        ) {
+          try {
+            new Notification('Chatter', { body: notif.previewText });
+          } catch {
+            // Ignore browser Notification restrictions inside sandboxed frames
+          }
+        }
+        break;
+      }
+      case 'typing:update': {
+        const { conversationId, userId, isTyping } = event.payload;
+        setTypingByConv((prev) => {
+          const list = prev[conversationId] ?? [];
+          if (isTyping) {
+            if (list.includes(userId)) return prev;
+            return { ...prev, [conversationId]: [...list, userId] };
+          }
+          if (!list.includes(userId)) return prev;
+          return {
+            ...prev,
+            [conversationId]: list.filter((id) => id !== userId),
+          };
+        });
+        break;
+      }
+      default:
+        break;
+    }
+  }, []);
+
+  const { sendEvent } = useMessengerSocket({
+    authToken,
+    onServerEvent: handleServerEvent,
+    onReconnectSync: fetchBootstrap,
+  });
+
+  const usersById = useMemo(() => {
+    const map: Record<string, UserProfile> = {};
+    for (const u of users) {
+      map[u.id] = u;
+    }
+    return map;
+  }, [users]);
+
+  const currentUser = usersById[currentUserId] ?? users[0] ?? null;
+
+  const userConversations = useMemo(
+    () =>
+      sortConversationsByRecent(
+        conversations.filter((c) => c.participantIds.includes(currentUserId)),
+        messages
+      ),
+    [conversations, messages, currentUserId]
+  );
+
+  useEffect(() => {
+    if (userConversations.length === 0) {
+      setSelectedConversationId(null);
+      return;
+    }
+    if (
+      !selectedConversationId ||
+      !userConversations.some((c) => c.id === selectedConversationId)
+    ) {
+      setSelectedConversationId(userConversations[0].id);
+    }
+  }, [userConversations, selectedConversationId]);
+
+  const selectedConversation = useMemo(
+    () =>
+      conversations.find((c) => c.id === selectedConversationId) ?? null,
+    [conversations, selectedConversationId]
+  );
+
+  const selectedMessages = useMemo(
+    () =>
+      selectedConversation
+        ? messages.filter((m) => m.conversationId === selectedConversation.id)
+        : [],
+    [messages, selectedConversation]
+  );
+
+  useEffect(() => {
+    if (!selectedConversation || !currentUser || !authToken) return;
+    const unread = getUnreadCount(
+      selectedConversation.id,
+      messages,
+      currentUser.id
+    );
+    if (unread > 0) {
+      sendEvent({
+        type: 'conversation:read',
+        payload: {
+          conversationId: selectedConversation.id,
+          userId: currentUser.id,
+        },
+      });
+    }
+  }, [selectedConversation, messages, currentUser, authToken, sendEvent]);
+
+  const totalUnread = useMemo(() => {
+    if (!currentUser) return 0;
+    return userConversations.reduce(
+      (sum, conv) => sum + getUnreadCount(conv.id, messages, currentUser.id),
+      0
+    );
+  }, [userConversations, messages, currentUser]);
+
+  const unreadNotifications = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  const handleSelectConversation = (conversationId: string) => {
+    setSelectedConversationId(conversationId);
+    setMobileShowThread(true);
+    setActiveTab('chats');
+  };
+
+  const handleStartDirectChat = async (peerUserId: string) => {
+    if (!currentUser || !authToken) return;
+    const response = await fetch('/api/conversations', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        participantIds: [currentUser.id, peerUserId],
+        type: 'direct',
+      }),
+    });
+    const payload = (await response.json()) as {
+      conversation?: Conversation;
+    };
+    if (response.ok && payload.conversation) {
+      const conv = payload.conversation;
+      setConversations((prev) =>
+        prev.some((c) => c.id === conv.id) ? prev : [conv, ...prev]
+      );
+      setSelectedConversationId(conv.id);
+      setMobileShowThread(true);
+      setActiveTab('chats');
+    }
+  };
+
+  const handleCreateConversation = async (
+    participantIds: string[],
+    title?: string
+  ) => {
+    if (!authToken) throw new Error('Sign in required.');
+    const response = await fetch('/api/conversations', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        participantIds,
+        title,
+        type: participantIds.length > 2 ? 'group' : 'direct',
+      }),
+    });
+    const payload = (await response.json()) as {
+      conversation?: Conversation;
+      error?: string;
+    };
+    if (!response.ok || !payload.conversation) {
+      throw new Error(payload.error ?? 'Could not create conversation.');
+    }
+    const conv = payload.conversation;
+    setConversations((prev) =>
+      prev.some((c) => c.id === conv.id) ? prev : [conv, ...prev]
+    );
+    setSelectedConversationId(conv.id);
+    setMobileShowThread(true);
+    setActiveTab('chats');
+  };
+
+  const handleSendMessage = (payload: {
+    text: string;
+    imageUrl?: string;
+    imageCaption?: string;
+    replyToId?: string;
+  }) => {
+    if (!selectedConversation || !currentUser || !authToken) return;
+    const clientTempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const optimistic: Message = {
+      id: clientTempId,
+      conversationId: selectedConversation.id,
+      senderId: currentUser.id,
+      text: payload.text,
+      imageUrl: payload.imageUrl,
+      imageCaption: payload.imageCaption,
+      replyToId: payload.replyToId,
+      createdAt: Date.now(),
+      reactions: [],
+      readBy: [currentUser.id],
+    };
+
+    setMessages((prev) => [...prev, optimistic]);
+    sendEvent({
+      type: 'message:send',
+      payload: {
+        clientTempId,
+        conversationId: selectedConversation.id,
+        senderId: currentUser.id,
+        text: payload.text,
+        imageUrl: payload.imageUrl,
+        imageCaption: payload.imageCaption,
+        replyToId: payload.replyToId,
+      },
+    });
+  };
+
+  const handleReactMessage = (messageId: string, emoji: string) => {
+    if (!selectedConversation || !currentUser) return;
+    sendEvent({
+      type: 'message:react',
+      payload: {
+        conversationId: selectedConversation.id,
+        messageId,
+        userId: currentUser.id,
+        emoji,
+      },
+    });
+  };
+
+  const handleEditMessage = async (messageId: string, text: string) => {
+    if (!authToken) throw new Error('Authentication required.');
+    const response = await fetch(`/api/messages/${messageId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ text }),
+    });
+    const payload = (await response.json()) as {
+      message?: Message;
+      error?: string;
+    };
+    if (!response.ok || !payload.message) {
+      throw new Error(payload.error ?? 'Unable to edit message.');
+    }
+    const updated = payload.message;
+    setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+  };
+
+  const handleDeleteMessage = async (messageId: string) => {
+    if (!authToken) return;
+    const response = await fetch(`/api/messages/${messageId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (response.ok) {
+      const payload = (await response.json()) as { message?: Message };
+      if (payload.message) {
+        const updated = payload.message;
+        setMessages((prev) =>
+          prev.map((m) => (m.id === updated.id ? updated : m))
+        );
+      }
+    }
+  };
+
+  const handleTypingChange = (isTyping: boolean) => {
+    if (!selectedConversation || !currentUser) return;
+    sendEvent({
+      type: isTyping ? 'typing:start' : 'typing:stop',
+      payload: {
+        conversationId: selectedConversation.id,
+        userId: currentUser.id,
+      },
+    });
+  };
+
+  const handleUpdateThemeColor = async (color: ChatThemeColor) => {
+    if (!selectedConversation || !authToken) return;
+    const response = await fetch(
+      `/api/conversations/${selectedConversation.id}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ themeColor: color }),
+      }
+    );
+    if (response.ok) {
+      const { conversation } = (await response.json()) as {
+        conversation: Conversation;
+      };
+      setConversations((prev) =>
+        prev.map((c) => (c.id === conversation.id ? conversation : c))
+      );
+    }
+  };
+
+  const handleToggleMute = async () => {
+    if (!selectedConversation || !currentUser || !authToken) return;
+    const response = await fetch(
+      `/api/conversations/${selectedConversation.id}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ toggleMuteForUserId: currentUser.id }),
+      }
+    );
+    if (response.ok) {
+      const { conversation } = (await response.json()) as {
+        conversation: Conversation;
+      };
+      setConversations((prev) =>
+        prev.map((c) => (c.id === conversation.id ? conversation : c))
+      );
+    }
+  };
+
+  const handleSaveProfile = async (
+    userId: string,
+    updates: Partial<UserProfile>
+  ) => {
+    if (!authToken) throw new Error('Authentication required.');
+    const response = await fetch(`/api/users/${userId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify(updates),
+    });
+    const payload = (await response.json()) as {
+      user?: UserProfile;
+      error?: string;
+    };
+    if (!response.ok || !payload.user) {
+      throw new Error(payload.error ?? 'Unable to update profile.');
+    }
+    const updatedUser = payload.user;
+    setUsers((prev) =>
+      prev.map((u) => (u.id === updatedUser.id ? updatedUser : u))
+    );
+  };
+
+  const handleSwitchUser = async (targetUser: UserProfile) => {
+    const ok = await establishDemoSession(targetUser.id);
+    if (ok) {
+      setAdminToken(null);
+      setMobileShowThread(false);
+    } else {
+      setAuthModalState({
+        open: true,
+        tab: 'signin',
+        prefill: targetUser.email,
+      });
+    }
+  };
+
+  const handleAuthSuccess = (token: string, user: UserProfile) => {
+    setAuthToken(token);
+    setAdminToken(null);
+    setCurrentUserId(user.id);
+    setUsers((prev) => {
+      const exists = prev.some((u) => u.id === user.id);
+      if (!exists) return [...prev, user];
+      return prev.map((u) => (u.id === user.id ? user : u));
+    });
+    setMobileShowThread(false);
+  };
+
+  // News Feed API handlers
+  const handleCreateFeedPost = async (input: {
+    text: string;
+    imageUrl?: string;
+    locationTag?: string;
+    audience?: PostAudience;
+  }) => {
+    if (!authToken) throw new Error('Sign in required to publish.');
+    const response = await fetch('/api/feed', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify(input),
+    });
+    const payload = (await response.json()) as {
+      post?: FeedPost;
+      error?: string;
+    };
+    if (!response.ok || !payload.post) {
+      throw new Error(payload.error ?? 'Unable to publish post.');
+    }
+    const created = payload.post;
+    setFeedPosts((prev) =>
+      prev.some((p) => p.id === created.id) ? prev : [created, ...prev]
+    );
+  };
+
+  const handleEditFeedPost = async (
+    postId: string,
+    updates: { text: string; locationTag?: string; audience?: PostAudience }
+  ) => {
+    if (!authToken) throw new Error('Sign in required to edit post.');
+    const response = await fetch(`/api/feed/${postId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify(updates),
+    });
+    const payload = (await response.json()) as {
+      post?: FeedPost;
+      error?: string;
+    };
+    if (!response.ok || !payload.post) {
+      throw new Error(payload.error ?? 'Unable to update post.');
+    }
+    const updated = payload.post;
+    setFeedPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+  };
+
+  const handleToggleFeedLike = async (postId: string) => {
+    if (!authToken) return;
+    const response = await fetch(`/api/feed/${postId}/like`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (response.ok) {
+      const { post } = (await response.json()) as { post: FeedPost };
+      setFeedPosts((prev) => prev.map((p) => (p.id === post.id ? post : p)));
+    }
+  };
+
+  const handleAddFeedComment = async (postId: string, text: string) => {
+    if (!authToken) return;
+    const response = await fetch(`/api/feed/${postId}/comments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ text }),
+    });
+    if (response.ok) {
+      const { post } = (await response.json()) as { post: FeedPost };
+      setFeedPosts((prev) => prev.map((p) => (p.id === post.id ? post : p)));
+    }
+  };
+
+  const handleDeleteFeedPost = async (postId: string) => {
+    const token = adminToken || authToken;
+    if (!token) return;
+    const response = await fetch(`/api/feed/${postId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (response.ok) {
+      setFeedPosts((prev) => prev.filter((p) => p.id !== postId));
+    }
+  };
+
+  const handleToggleBlockUser = async (targetUserId: string) => {
+    if (!authToken) return;
+    const response = await fetch(`/api/users/${targetUserId}/block`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (response.ok) {
+      const { user } = (await response.json()) as { user: UserProfile };
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? user : u)));
+    }
+  };
+
+  const handleLogoutAllDevices = async (): Promise<string> => {
+    if (!authToken) throw new Error('Authentication required.');
+    const response = await fetch('/api/auth/logout-all', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    const payload = (await response.json()) as {
+      token?: string;
+      user?: UserProfile;
+      message?: string;
+      error?: string;
+    };
+    if (!response.ok || !payload.token || !payload.user) {
+      throw new Error(payload.error ?? 'Unable to revoke other sessions.');
+    }
+    setAuthToken(payload.token);
+    setAdminToken(null);
+    const updatedUser = payload.user;
+    setUsers((prev) =>
+      prev.map((u) => (u.id === updatedUser.id ? updatedUser : u))
+    );
+    return payload.message ?? 'Signed out all other devices.';
+  };
+
+  const handleSubmitReport = async (reason: ReportReason, details: string) => {
+    if (!authToken || !reportTarget) throw new Error('Authentication required.');
+    const response = await fetch('/api/reports', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        targetType: reportTarget.targetType,
+        targetId: reportTarget.targetId,
+        reason,
+        details,
+      }),
+    });
+    const payload = (await response.json()) as { error?: string };
+    if (!response.ok) {
+      throw new Error(payload.error ?? 'Unable to submit report.');
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    if (!authToken) return;
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    await fetch('/api/notifications/read', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({}),
+    });
+  };
+
+  const handleSelectNotification = async (notif: NotificationItem) => {
+    if (!notif.read && authToken) {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n))
+      );
+      void fetch('/api/notifications/read', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ notificationId: notif.id }),
+      });
+    }
+    setShowNotificationsDrawer(false);
+    if (notif.targetType === 'conversation') {
+      setActiveTab('chats');
+      setSelectedConversationId(notif.targetId);
+      setMobileShowThread(true);
+    } else if (notif.targetType === 'post') {
+      setActiveTab('feed');
+    } else if (notif.targetType === 'admin') {
+      setActiveTab('admin');
+    }
+  };
+
+  const handleToggleDesktopAlerts = async () => {
+    if (desktopAlertsEnabled) {
+      setDesktopAlertsEnabled(false);
+      return;
+    }
+    if (typeof Notification === 'undefined') return;
+    if (Notification.permission === 'granted') {
+      setDesktopAlertsEnabled(true);
+    } else if (Notification.permission === 'default') {
+      const result = await Notification.requestPermission();
+      if (result === 'granted') {
+        setDesktopAlertsEnabled(true);
+      }
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex h-full items-center justify-center bg-white dark:bg-[#18191A]">
+        <div className="text-center">
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-3 border-[#0084FF]/25 border-t-[#0084FF]" />
+          <p className="mt-3 text-sm font-medium text-[#65676B] dark:text-[#B0B3B8]">
+            Loading Chatter...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError || !currentUser) {
+    return (
+      <div className="flex h-full items-center justify-center bg-white p-6 dark:bg-[#18191A]">
+        <div className="max-w-sm text-center">
+          <h1 className="font-display text-lg font-bold text-[#050505] dark:text-[#E4E6EB]">
+            Unable to load Chatter
+          </h1>
+          <p className="mt-1 text-sm text-[#65676B] dark:text-[#B0B3B8]">
+            {loadError ?? 'No user accounts available.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => void fetchBootstrap()}
+            className="mt-4 rounded-xl bg-[#0084FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0073E6]"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const modalProfileUser = profileModalUserId
+    ? usersById[profileModalUserId] ?? null
+    : null;
+
+  const isSidebarTab =
+    activeTab === 'chats' || activeTab === 'people' || activeTab === 'media';
+
+  return (
+    <div className="flex h-full w-full overflow-hidden bg-white dark:bg-[#18191A]">
+      <OfflineBanner />
+      <NavRail
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          setActiveTab(tab);
+          setMobileShowThread(false);
+        }}
+        totalUnread={totalUnread}
+        unreadNotifications={unreadNotifications}
+        currentUser={currentUser}
+        isDark={isDark}
+        onToggleTheme={() => setIsDark((prev) => !prev)}
+        onOpenMyProfile={() => setProfileModalUserId(currentUser.id)}
+        onOpenAuthModal={() =>
+          setAuthModalState({ open: true, tab: 'register' })
+        }
+        onOpenNotifications={() => setShowNotificationsDrawer(true)}
+      />
+
+      {/* Full-width News Feed View */}
+      {activeTab === 'feed' && (
+        <div className="flex h-full min-w-0 flex-1 flex-col">
+          <NewsFeed
+            posts={feedPosts}
+            conversations={conversations}
+            usersById={usersById}
+            onlineUserIds={onlineUserIds}
+            currentUser={currentUser}
+            unreadNotifications={unreadNotifications}
+            onOpenNotifications={() => setShowNotificationsDrawer(true)}
+            onCreatePost={handleCreateFeedPost}
+            onEditPost={handleEditFeedPost}
+            onToggleLike={handleToggleFeedLike}
+            onAddComment={handleAddFeedComment}
+            onDeletePost={handleDeleteFeedPost}
+            onReportPost={(post) => {
+              const author = usersById[post.authorId];
+              setReportTarget({
+                targetType: 'post',
+                targetId: post.id,
+                targetLabel: `post by ${author?.name ?? 'member'}`,
+              });
+            }}
+            onOpenUserProfile={(user) => setProfileModalUserId(user.id)}
+            onOpenImageLightbox={(msg) => setLightboxMessage(msg)}
+          />
+          <div className="md:hidden flex items-center justify-around border-t border-slate-200 bg-white px-2 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
+            {(['chats', 'feed', 'people', 'media', 'admin'] as NavTab[]).map(
+              (t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setActiveTab(t)}
+                  className={`min-h-[40px] flex-1 rounded-lg text-[11px] font-semibold capitalize ${
+                    activeTab === t
+                      ? 'text-[#0084FF]'
+                      : 'text-[#65676B] dark:text-[#B0B3B8]'
+                  }`}
+                >
+                  {t}
+                </button>
+              )
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Full-width Admin Console View */}
+      {activeTab === 'admin' && (
+        <div className="flex h-full min-w-0 flex-1 flex-col">
+          <AdminDashboard
+            authToken={authToken}
+            adminToken={adminToken}
+            onAdminAuthenticated={(token) => setAdminToken(token)}
+            onLockAdmin={() => setAdminToken(null)}
+            users={users}
+            usersById={usersById}
+            onlineUserIds={onlineUserIds}
+            messages={messages}
+            feedPosts={feedPosts}
+            currentUser={currentUser}
+            onUserUpdated={(updated) =>
+              setUsers((prev) =>
+                prev.map((u) => (u.id === updated.id ? updated : u))
+              )
+            }
+            onPostDeleted={(postId) =>
+              setFeedPosts((prev) => prev.filter((p) => p.id !== postId))
+            }
+          />
+          <div className="md:hidden flex items-center justify-around border-t border-slate-200 bg-white px-2 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
+            {(['chats', 'feed', 'people', 'media', 'admin'] as NavTab[]).map(
+              (t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setActiveTab(t)}
+                  className={`min-h-[40px] flex-1 rounded-lg text-[11px] font-semibold capitalize ${
+                    activeTab === t
+                      ? 'text-[#0084FF]'
+                      : 'text-[#65676B] dark:text-[#B0B3B8]'
+                  }`}
+                >
+                  {t}
+                </button>
+              )
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Messaging 3-Pane Workspace (Chats / People / Media) */}
+      {isSidebarTab && (
+        <>
+          <div
+            className={`${
+              mobileShowThread ? 'hidden md:flex' : 'flex w-full md:w-auto'
+            } h-full shrink-0`}
+          >
+            <ConversationSidebar
+              activeTab={activeTab}
+              onSelectTab={setActiveTab}
+              users={users}
+              usersById={usersById}
+              conversations={conversations}
+              messages={messages}
+              onlineUserIds={onlineUserIds}
+              typingByConv={typingByConv}
+              currentUser={currentUser}
+              selectedConversationId={selectedConversationId}
+              onSelectConversation={handleSelectConversation}
+              onStartDirectChat={(uid) => void handleStartDirectChat(uid)}
+              onOpenNewConversation={() => setShowNewConversationModal(true)}
+              onOpenUserProfile={(user) => setProfileModalUserId(user.id)}
+              onOpenMyProfile={() => setProfileModalUserId(currentUser.id)}
+              onOpenAuthModal={() =>
+                setAuthModalState({ open: true, tab: 'register' })
+              }
+              onOpenImageLightbox={(msg) => setLightboxMessage(msg)}
+              isDark={isDark}
+              onToggleTheme={() => setIsDark((prev) => !prev)}
+              totalUnread={totalUnread}
+              unreadNotifications={unreadNotifications}
+              onOpenNotifications={() => setShowNotificationsDrawer(true)}
+            />
+          </div>
+
+          <div
+            className={`${
+              mobileShowThread ? 'flex' : 'hidden md:flex'
+            } h-full min-w-0 flex-1`}
+          >
+            <ChatThread
+              conversation={selectedConversation}
+              messages={selectedMessages}
+              usersById={usersById}
+              onlineUserIds={onlineUserIds}
+              typingUserIds={
+                selectedConversation
+                  ? typingByConv[selectedConversation.id] ?? []
+                  : []
+              }
+              currentUser={currentUser}
+              showInfoDrawer={showInfoDrawer}
+              onToggleInfoDrawer={() => setShowInfoDrawer((prev) => !prev)}
+              onBackMobile={() => setMobileShowThread(false)}
+              onOpenUserProfile={(user) => setProfileModalUserId(user.id)}
+              onSendMessage={handleSendMessage}
+              onEditMessage={handleEditMessage}
+              onDeleteMessage={handleDeleteMessage}
+              onReportMessage={(msg) => {
+                const sender = usersById[msg.senderId];
+                setReportTarget({
+                  targetType: 'message',
+                  targetId: msg.id,
+                  targetLabel: `message from ${sender?.name ?? 'member'}`,
+                });
+              }}
+              onReactMessage={handleReactMessage}
+              onTypingChange={handleTypingChange}
+              onOpenImageLightbox={(msg) => setLightboxMessage(msg)}
+            />
+          </div>
+
+          {showInfoDrawer && selectedConversation && (
+            <>
+              <div
+                aria-hidden="true"
+                onClick={() => setShowInfoDrawer(false)}
+                className="fixed inset-0 z-20 bg-black/40 lg:hidden"
+              />
+              <div className="fixed inset-y-0 right-0 z-30 flex lg:static">
+                <InfoDrawer
+                  conversation={selectedConversation}
+                  messages={selectedMessages}
+                  usersById={usersById}
+                  onlineUserIds={onlineUserIds}
+                  currentUser={currentUser}
+                  onClose={() => setShowInfoDrawer(false)}
+                  onOpenUserProfile={(user) => setProfileModalUserId(user.id)}
+                  onUpdateThemeColor={(color) =>
+                    void handleUpdateThemeColor(color)
+                  }
+                  onToggleMute={() => void handleToggleMute()}
+                  onOpenImageLightbox={(msg) => setLightboxMessage(msg)}
+                />
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      {/* User Profile & Password Management Modal */}
+      {modalProfileUser && (
+        <ProfileModal
+          profile={modalProfileUser}
+          currentUser={currentUser}
+          allUsers={users}
+          onlineUserIds={onlineUserIds}
+          authToken={authToken}
+          onClose={() => setProfileModalUserId(null)}
+          onSaveProfile={handleSaveProfile}
+          onSwitchUser={(user) => void handleSwitchUser(user)}
+          onStartDirectChat={(userId) => void handleStartDirectChat(userId)}
+          onOpenAuthModal={(tab, prefill) =>
+            setAuthModalState({ open: true, tab, prefill })
+          }
+          onProfileUpdated={(updated, newToken) => {
+            if (newToken) {
+              setAuthToken(newToken);
+            }
+            setUsers((prev) =>
+              prev.map((u) => (u.id === updated.id ? updated : u))
+            );
+          }}
+          onToggleBlockUser={handleToggleBlockUser}
+          onReportUser={(user) =>
+            setReportTarget({
+              targetType: 'user',
+              targetId: user.id,
+              targetLabel: `${user.name} (@${user.username})`,
+            })
+          }
+          onLogoutAllDevices={handleLogoutAllDevices}
+        />
+      )}
+
+      {/* Notifications Drawer */}
+      {showNotificationsDrawer && (
+        <NotificationsDrawer
+          notifications={notifications}
+          usersById={usersById}
+          soundEnabled={soundAlertsEnabled}
+          desktopEnabled={desktopAlertsEnabled}
+          pushSupported={pushSupported}
+          pushSubscribed={pushSubscribed}
+          pushBusy={pushBusy}
+          pushError={pushError}
+          onToggleSound={() => setSoundAlertsEnabled((prev) => !prev)}
+          onToggleDesktop={() => void handleToggleDesktopAlerts()}
+          onTogglePush={() => void togglePush()}
+          onMarkAllRead={() => void handleMarkAllNotificationsRead()}
+          onSelectNotification={(notif) => void handleSelectNotification(notif)}
+          onClose={() => setShowNotificationsDrawer(false)}
+        />
+      )}
+
+      {/* Report Content or User Modal */}
+      {reportTarget && (
+        <ReportModal
+          targetType={reportTarget.targetType}
+          targetLabel={reportTarget.targetLabel}
+          onSubmit={handleSubmitReport}
+          onClose={() => setReportTarget(null)}
+        />
+      )}
+
+      {/* Create Account / Sign In / Reset Password Modal */}
+      {authModalState.open && (
+        <AuthModal
+          initialTab={authModalState.tab}
+          prefillIdentifier={authModalState.prefill}
+          onClose={() =>
+            setAuthModalState((prev) => ({ ...prev, open: false }))
+          }
+          onAuthSuccess={handleAuthSuccess}
+        />
+      )}
+
+      {/* New Conversation Modal */}
+      {showNewConversationModal && (
+        <NewConversationModal
+          users={users}
+          onlineUserIds={onlineUserIds}
+          currentUserId={currentUser.id}
+          onClose={() => setShowNewConversationModal(false)}
+          onCreateConversation={handleCreateConversation}
+        />
+      )}
+
+      {/* Full-Resolution Image Lightbox */}
+      {lightboxMessage && (
+        <ImageLightbox
+          message={lightboxMessage}
+          sender={usersById[lightboxMessage.senderId]}
+          onClose={() => setLightboxMessage(null)}
+        />
+      )}
+    </div>
+  );
+}

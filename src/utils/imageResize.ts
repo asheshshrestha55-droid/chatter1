@@ -1,0 +1,64 @@
+export async function fileToUploadDataUrl(
+  file: File,
+  maxDimension = 1600
+): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please choose a PNG, JPEG, WEBP, or GIF image.');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Image file must be smaller than 15 MB.');
+  }
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+    reader.readAsDataURL(file);
+  });
+
+  // Preserve animated GIFs directly if within server size cap
+  if (file.type === 'image/gif') {
+    return rawDataUrl;
+  }
+
+  return new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const { width, height } = img;
+      if (width <= maxDimension && height <= maxDimension && file.size <= 1_500_000) {
+        resolve(rawDataUrl);
+        return;
+      }
+      const scale = Math.min(1, maxDimension / Math.max(width, height));
+      const targetW = Math.max(1, Math.round(width * scale));
+      const targetH = Math.max(1, Math.round(height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(rawDataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      const outputMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      resolve(canvas.toDataURL(outputMime, 0.86));
+    };
+    img.onerror = () => resolve(rawDataUrl);
+    img.src = rawDataUrl;
+  });
+}
+
+export async function uploadImageFile(file: File, maxDimension = 1600): Promise<string> {
+  const dataUrl = await fileToUploadDataUrl(file, maxDimension);
+  const response = await fetch('/api/uploads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dataUrl, filename: file.name }),
+  });
+  const payload = (await response.json()) as { url?: string; error?: string };
+  if (!response.ok || !payload.url) {
+    throw new Error(payload.error ?? 'Failed to upload image.');
+  }
+  return payload.url;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Messenger",
+  "description": "Real-time messaging web app with user profiles, group chats, reactions, and image sharing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

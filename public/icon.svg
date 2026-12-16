@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="chatterGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00B2FF" />
+      <stop offset="100%" stop-color="#006AFF" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#chatterGrad)" />
+  <path
+    d="M256 106c-86.156 0-156 64.597-156 144.28 0 45.424 22.681 85.99 58.14 112.523V416l53.118-29.156c14.196 3.931 29.234 6.053 44.742 6.053 86.156 0 156-64.597 156-144.28C412 170.597 342.156 106 256 106zm15.647 194.47l-39.749-42.401-77.532 42.401 85.285-90.511 40.716 42.401 76.565-42.401-85.285 90.511z"
+    fill="#FFFFFF"
+  />
+</svg>

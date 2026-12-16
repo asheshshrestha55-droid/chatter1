@@ -1,0 +1,203 @@
+export type ChatThemeColor = '#0084FF' | '#7C3AED' | '#0D9488' | '#E11D48' | '#EA580C';
+
+export const CHAT_THEME_COLORS: { color: ChatThemeColor; label: string }[] = [
+  { color: '#0084FF', label: 'Chatter Blue' },
+  { color: '#7C3AED', label: 'Iris Violet' },
+  { color: '#0D9488', label: 'Ocean Teal' },
+  { color: '#E11D48', label: 'Crimson Rose' },
+  { color: '#EA580C', label: 'Warm Tangerine' },
+];
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  emailVerified?: boolean;
+  bio: string;
+  statusText: string;
+  role: string;
+  appRole: 'admin' | 'member';
+  isSuspended?: boolean;
+  hasPassword?: boolean;
+  blockedUserIds?: string[];
+  location: string;
+  avatarUrl: string;
+  accentColor: string;
+  showActiveStatus: boolean;
+  lastSeenAt: number;
+}
+
+export interface MessageReaction {
+  emoji: string;
+  userId: string;
+}
+
+export interface Message {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  text: string;
+  imageUrl?: string;
+  imageCaption?: string;
+  replyToId?: string;
+  createdAt: number;
+  editedAt?: number;
+  isDeleted?: boolean;
+  reactions: MessageReaction[];
+  readBy: string[];
+}
+
+export interface Conversation {
+  id: string;
+  type: 'direct' | 'group';
+  title?: string;
+  participantIds: string[];
+  themeColor: ChatThemeColor;
+  mutedBy: string[];
+  updatedAt: number;
+}
+
+export interface FeedComment {
+  id: string;
+  authorId: string;
+  text: string;
+  createdAt: number;
+}
+
+export type PostAudience = 'public' | 'contacts';
+
+export interface FeedPost {
+  id: string;
+  authorId: string;
+  text: string;
+  imageUrl?: string;
+  locationTag?: string;
+  audience?: PostAudience;
+  createdAt: number;
+  editedAt?: number;
+  likes: string[];
+  comments: FeedComment[];
+}
+
+export type NotificationType = 'mention' | 'like' | 'comment' | 'message' | 'report';
+
+export interface NotificationItem {
+  id: string;
+  recipientId: string;
+  actorId: string;
+  type: NotificationType;
+  targetType: 'conversation' | 'post' | 'admin';
+  targetId: string;
+  previewText: string;
+  createdAt: number;
+  read: boolean;
+}
+
+export type ReportReason = 'spam' | 'harassment' | 'inappropriate' | 'other';
+export type ReportStatus = 'pending' | 'resolved' | 'dismissed';
+
+export interface ModerationReport {
+  id: string;
+  reporterId: string;
+  targetType: 'post' | 'message' | 'user';
+  targetId: string;
+  targetOwnerId?: string;
+  targetPreview: string;
+  reason: ReportReason;
+  details?: string;
+  status: ReportStatus;
+  createdAt: number;
+  resolvedBy?: string;
+  resolvedAt?: number;
+  resolutionNote?: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorId: string;
+  action: string;
+  targetLabel: string;
+  details: string;
+  createdAt: number;
+}
+
+export interface AdminProductionStatus {
+  dbEngine: 'sqlite-wal';
+  objectStorageDriver: 's3' | 'local';
+  emailProvider: 'resend' | 'preview';
+  vapidConfigured: boolean;
+  adminPasscodeSource: 'env' | 'claimed' | 'unset';
+}
+
+export interface AdminOverview {
+  activeSocketCount: number;
+  pendingReportCount: number;
+  verifiedUserCount: number;
+  uploadCount: number;
+  uploadBytes: number;
+  pushSubscriptionCount: number;
+  productionStatus?: AdminProductionStatus;
+}
+
+export interface BootstrapPayload {
+  users: UserProfile[];
+  conversations: Conversation[];
+  messages: Message[];
+  feedPosts: FeedPost[];
+  onlineUserIds: string[];
+}
+
+export type WsClientEvent =
+  | { type: 'auth:identify'; token: string }
+  | {
+      type: 'message:send';
+      payload: {
+        clientTempId?: string;
+        conversationId: string;
+        senderId: string;
+        text: string;
+        imageUrl?: string;
+        imageCaption?: string;
+        replyToId?: string;
+      };
+    }
+  | {
+      type: 'message:react';
+      payload: {
+        conversationId: string;
+        messageId: string;
+        userId: string;
+        emoji: string;
+      };
+    }
+  | {
+      type: 'conversation:read';
+      payload: {
+        conversationId: string;
+        userId: string;
+      };
+    }
+  | {
+      type: 'typing:start' | 'typing:stop';
+      payload: {
+        conversationId: string;
+        userId: string;
+      };
+    };
+
+export type WsServerEvent =
+  | { type: 'presence:update'; payload: { onlineUserIds: string[] } }
+  | { type: 'message:created'; payload: { message: Message; clientTempId?: string } }
+  | { type: 'message:updated'; payload: { message: Message } }
+  | { type: 'message:deleted'; payload: { messageId: string; conversationId: string } }
+  | { type: 'conversation:created'; payload: { conversation: Conversation } }
+  | { type: 'conversation:updated'; payload: { conversation: Conversation } }
+  | { type: 'conversation:read'; payload: { conversationId: string; userId: string; messageIds: string[] } }
+  | { type: 'user:updated'; payload: { user: UserProfile } }
+  | { type: 'feed:post:created'; payload: { post: FeedPost } }
+  | { type: 'feed:post:updated'; payload: { post: FeedPost } }
+  | { type: 'feed:post:deleted'; payload: { postId: string } }
+  | { type: 'notification:created'; payload: { notification: NotificationItem } }
+  | { type: 'typing:update'; payload: { conversationId: string; userId: string; isTyping: boolean } }
+  | { type: 'error'; payload: { message: string } };
