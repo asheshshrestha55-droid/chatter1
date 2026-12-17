@@ -7,21 +7,20 @@ import { sanitizeUploadFilename } from './objectStorage.ts';
 import { validatePushSubscriptionInput } from './push.ts';
 import { MessengerStore } from './store.ts';
 
-test('MessengerStore persists seed state, mutations, and push subscriptions to SQLite WAL', () => {
+test('MessengerStore starts empty and persists push subscriptions to SQLite WAL', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chatter-db-test-'));
   const dbPath = path.join(tmpDir, 'test-chatter.db');
 
   try {
     const store1 = new MessengerStore(dbPath);
     const snap1 = store1.getSnapshot();
-    assert.ok(snap1.users.length >= 4);
-
-    snap1.users[0].statusText = 'Production SQLite WAL active';
+    assert.equal(snap1.users.length, 0);
+    assert.equal(snap1.conversations.length, 0);
     store1.persist();
 
     store1.upsertPushSubscription({
       endpoint: 'https://fcm.googleapis.com/fcm/send/test-endpoint-123',
-      userId: snap1.users[0].id,
+      userId: 'u_test',
       p256dh: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8',
       auth: 'tBHItJI5svbpez7KI4CCXg',
       createdAt: Date.now(),
@@ -32,8 +31,8 @@ test('MessengerStore persists seed state, mutations, and push subscriptions to S
     // Reopen fresh instance from disk to verify durable persistence
     const store2 = new MessengerStore(dbPath);
     const snap2 = store2.getSnapshot();
-    assert.equal(snap2.users[0].statusText, 'Production SQLite WAL active');
-    const subs = store2.getPushSubscriptionsForUser(snap2.users[0].id);
+    assert.equal(snap2.users.length, 0);
+    const subs = store2.getPushSubscriptionsForUser('u_test');
     assert.equal(subs.length, 1);
     assert.equal(
       subs[0].endpoint,
