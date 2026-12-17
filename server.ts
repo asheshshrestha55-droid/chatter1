@@ -1984,7 +1984,8 @@ async function startServer() {
           !conv ||
           !sender ||
           sender.isSuspended ||
-          !conv.participantIds.includes(authedUserId)
+          !conv.participantIds.includes(authedUserId) ||
+          !conv.participantIds.filter((id) => id !== authedUserId).every((id) => areContacts(authedUserId, id))
         ) {
           ws.send(
             JSON.stringify({
