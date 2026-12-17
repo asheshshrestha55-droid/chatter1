@@ -193,7 +193,12 @@ async function startServer() {
     const claims = verifySessionToken(token);
     if (!claims) return null;
     const user = store.getSnapshot().users.find((u) => u.id === claims.userId);
-    if (!user || user.isSuspended || user.tokenVersion !== claims.tokenVersion) {
+    if (
+      !user ||
+      user.isSuspended ||
+      user.tokenVersion !== claims.tokenVersion ||
+      (claims.admin && user.appRole !== 'admin')
+    ) {
       return null;
     }
     return claims;
