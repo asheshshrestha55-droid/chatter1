@@ -374,6 +374,11 @@ async function startServer() {
 
   // Upload image as base64 dataUrl (persists to S3/R2 when configured, or local disk fallback)
   app.post('/api/uploads', async (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
     const body = req.body as { dataUrl?: unknown };
     if (typeof body.dataUrl !== 'string') {
       res.status(400).json({ error: 'Image dataUrl is required.' });
