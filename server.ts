@@ -26,6 +26,7 @@ import type {
   Conversation,
   FeedComment,
   FeedPost,
+  FriendRequest,
   Message,
   ModerationReport,
   NotificationItem,
@@ -439,6 +440,7 @@ async function startServer() {
       messages: visible.messages,
       feedPosts: data.feedPosts.filter((post) => post.audience !== 'contacts' || post.authorId === claims.userId),
       onlineUserIds: getOnlineUserIds(),
+      friendRequests: data.friendRequests.filter((request) => request.senderId === claims.userId || request.recipientId === claims.userId),
     });
   });
 
@@ -1000,6 +1002,56 @@ async function startServer() {
     }
     if (changed) store.persist();
     res.json({ ok: true });
+  });
+
+  // --- Friend / contact requests ---
+
+  app.get('/api/friend-requests', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) { res.status(401).json({ error: 'Authentication required.' }); return; }
+    const requests = store.getSnapshot().friendRequests.filter((item) => item.senderId === claims.userId || item.recipientId === claims.userId);
+    res.json({ friendRequests: requests });
+  });
+
+  app.post('/api/friend-requests/:userId', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) { res.status(401).json({ error: 'Authentication required.' }); return; }
+    const data = store.getSnapshot();
+    const target = data.users.find((item) => item.id === req.params.userId);
+    const sender = data.users.find((item) => item.id === claims.userId);
+    if (!target || !sender || target.id === sender.id || target.isSuspended || sender.isSuspended) { res.status(400).json({ error: 'Invalid contact request.' }); return; }
+    if ((sender.blockedUserIds ?? []).includes(target.id) || (target.blockedUserIds ?? []).includes(sender.id)) { res.status(403).json({ error: 'A blocked user cannot receive this request.' }); return; }
+    const existing = data.friendRequests.find((item) => (item.senderId === sender.id && item.recipientId === target.id) || (item.senderId === target.id && item.recipientId === sender.id));
+    if (existing?.status === 'accepted') { res.status(409).json({ error: 'You are already contacts.' }); return; }
+    if (existing?.status === 'pending') { res.status(409).json({ error: existing.senderId === sender.id ? 'Request already sent.' : 'This person has already sent you a request.' }); return; }
+    const request: FriendRequest = { id: `fr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`, senderId: sender.id, recipientId: target.id, status: 'pending', createdAt: Date.now(), updatedAt: Date.now() };
+    data.friendRequests.push(request);
+    store.persist();
+    sendToUser(target.id, { type: 'notification:created', payload: { notification: { id: `notif_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`, recipientId: target.id, actorId: sender.id, type: 'mention', targetType: 'admin', targetId: request.id, previewText: `${sender.name} sent you a contact request.`, createdAt: Date.now(), read: false } } });
+    res.status(201).json({ friendRequest: request });
+  });
+
+  app.post('/api/friend-requests/:id/respond', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) { res.status(401).json({ error: 'Authentication required.' }); return; }
+    const action = req.body?.action;
+    if (action !== 'accept' && action !== 'reject') { res.status(400).json({ error: 'Choose accept or reject.' }); return; }
+    const data = store.getSnapshot();
+    const request = data.friendRequests.find((item) => item.id === req.params.id && item.recipientId === claims.userId && item.status === 'pending');
+    if (!request) { res.status(404).json({ error: 'Pending request not found.' }); return; }
+    request.status = action === 'accept' ? 'accepted' : 'rejected';
+    request.updatedAt = Date.now();
+    store.persist();
+    if (action === 'accept') {
+      const existing = data.conversations.find((item) => item.type === 'direct' && item.participantIds.length === 2 && request.senderId && item.participantIds.includes(request.senderId) && item.participantIds.includes(request.recipientId));
+      if (!existing) {
+        const conversation: Conversation = { id: `c_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`, type: 'direct', participantIds: [request.senderId, request.recipientId], themeColor: '#0084FF', mutedBy: [], updatedAt: Date.now() };
+        data.conversations.push(conversation);
+        store.persist();
+        broadcastToConversation(conversation.id, { type: 'conversation:created', payload: { conversation } });
+      }
+    }
+    res.json({ friendRequest: request });
   });
 
   // --- Conversations & Messages ---
