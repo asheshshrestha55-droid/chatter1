@@ -20,6 +20,7 @@ import type {
   ChatThemeColor,
   Conversation,
   FeedPost,
+  FriendRequest,
   Message,
   NotificationItem,
   PostAudience,
@@ -36,6 +37,7 @@ export default function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [feedPosts, setFeedPosts] = useState<FeedPost[]>([]);
+  const [friendRequests, setFriendRequests] = useState<FriendRequest[]>([]);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [typingByConv, setTypingByConv] = useState<Record<string, string[]>>({});
   const [isLoading, setIsLoading] = useState(true);
@@ -125,6 +127,7 @@ export default function App() {
       setConversations([]);
       setMessages([]);
       setFeedPosts([]);
+      setFriendRequests([]);
       setOnlineUserIds(new Set());
       setCurrentUserId('');
       setLoadError(null);
@@ -149,6 +152,7 @@ export default function App() {
       setConversations(data.conversations);
       setMessages(data.messages);
       setFeedPosts(data.feedPosts ?? []);
+      setFriendRequests(data.friendRequests ?? []);
       setOnlineUserIds(new Set(data.onlineUserIds));
       setLoadError(null);
     } catch (err) {
@@ -462,6 +466,23 @@ export default function App() {
     setSelectedConversationId(conversationId);
     setMobileShowThread(true);
     setActiveTab('chats');
+  };
+
+  const handleSendFriendRequest = async (userId: string) => {
+    if (!authToken) return;
+    const response = await fetch(`/api/friend-requests/${userId}`, { method: 'POST', headers: { Authorization: `Bearer ${authToken}` } });
+    const payload = await response.json() as { friendRequest?: FriendRequest; error?: string };
+    if (!response.ok || !payload.friendRequest) throw new Error(payload.error ?? 'Could not send contact request.');
+    setFriendRequests((prev) => [...prev.filter((item) => item.id !== payload.friendRequest!.id), payload.friendRequest!]);
+  };
+
+  const handleRespondFriendRequest = async (requestId: string, action: 'accept' | 'reject') => {
+    if (!authToken) return;
+    const response = await fetch(`/api/friend-requests/${requestId}/respond`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` }, body: JSON.stringify({ action }) });
+    const payload = await response.json() as { friendRequest?: FriendRequest; error?: string };
+    if (!response.ok || !payload.friendRequest) throw new Error(payload.error ?? 'Could not update request.');
+    setFriendRequests((prev) => prev.map((item) => item.id === requestId ? payload.friendRequest! : item));
+    if (action === 'accept') await fetchBootstrap();
   };
 
   const handleStartDirectChat = async (peerUserId: string) => {
@@ -1100,6 +1121,9 @@ export default function App() {
               activeTab={activeTab}
               onSelectTab={setActiveTab}
               users={users}
+              friendRequests={friendRequests}
+              onSendFriendRequest={handleSendFriendRequest}
+              onRespondFriendRequest={handleRespondFriendRequest}
               usersById={usersById}
               conversations={conversations}
               messages={messages}
