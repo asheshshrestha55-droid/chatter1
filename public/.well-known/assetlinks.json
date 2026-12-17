@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.onrender.chatter_133o.twa",
+    "sha256_cert_fingerprints": ["89:F8:4E:31:AB:74:B5:2F:8D:9F:49:23:26:65:9E:C1:4A:9C:F6:E0:B2:1A:AE:CE:9E:CC:B0:96:46:D9:4F:9B"]
+  }
+}]
