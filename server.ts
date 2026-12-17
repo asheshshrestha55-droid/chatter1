@@ -154,7 +154,12 @@ async function startServer() {
       if (client === excludeSocket || !recipientId || client.readyState !== WebSocket.OPEN) continue;
       let outgoing = event;
       if (event.type === 'user:updated' && event.payload.user.id !== recipientId) {
-        outgoing = { ...event, payload: { user: { ...event.payload.user, email: '' } } };
+        outgoing = {
+          ...event,
+          payload: {
+            user: { ...event.payload.user, email: '', blockedUserIds: [] },
+          },
+        };
       }
       if ((event.type === 'feed:post:created' || event.type === 'feed:post:updated') &&
           event.payload.post.audience === 'contacts' && event.payload.post.authorId !== recipientId) continue;
@@ -424,7 +429,10 @@ async function startServer() {
     res.json({
       users: data.users.map((record) => {
         const user = sanitizeUser(record);
-        if (record.id !== claims.userId) user.email = '';
+        if (record.id !== claims.userId) {
+          user.email = '';
+          user.blockedUserIds = [];
+        }
         return user;
       }),
       conversations: visible.conversations,
