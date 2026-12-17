@@ -1293,7 +1293,7 @@ export default function App() {
       {/* New Conversation Modal */}
       {showNewConversationModal && (
         <NewConversationModal
-          users={users}
+          users={users.filter((user) => friendRequests.some((request) => request.status === 'accepted' && ((request.senderId === currentUser.id && request.recipientId === user.id) || (request.recipientId === currentUser.id && request.senderId === user.id))))}
           onlineUserIds={onlineUserIds}
           currentUserId={currentUser.id}
           onClose={() => setShowNewConversationModal(false)}
