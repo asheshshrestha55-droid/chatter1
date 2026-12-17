@@ -210,6 +210,9 @@ async function startServer() {
     return claims;
   };
 
+  const areContacts = (firstId: string, secondId: string): boolean =>
+    store.getSnapshot().friendRequests.some((item) => item.status === 'accepted' && ((item.senderId === firstId && item.recipientId === secondId) || (item.senderId === secondId && item.recipientId === firstId)));
+
   const isAdminPasscodeConfigured = (): boolean => {
     const envPasscode = process.env.ADMIN_PASSCODE?.trim();
     if (envPasscode && envPasscode.length > 0) return true;
@@ -427,6 +430,9 @@ async function startServer() {
     }
     const data = store.getSnapshot();
     const visible = getUserConversationData(data.conversations, data.messages, claims.userId);
+    visible.conversations = visible.conversations.filter((conversation) => conversation.participantIds.filter((id) => id !== claims.userId).every((id) => areContacts(claims.userId, id)));
+    const visibleIds = new Set(visible.conversations.map((conversation) => conversation.id));
+    visible.messages = visible.messages.filter((message) => visibleIds.has(message.conversationId));
     res.json({
       users: data.users.map((record) => {
         const user = sanitizeUser(record);
@@ -1009,8 +1015,8 @@ async function startServer() {
   app.get('/api/friend-requests', (req, res) => {
     const claims = authenticateRequest(req);
     if (!claims) { res.status(401).json({ error: 'Authentication required.' }); return; }
-    const requests = store.getSnapshot().friendRequests.filter((item) => item.senderId === claims.userId || item.recipientId === claims.userId);
-    res.json({ friendRequests: requests });
+    const friendRequests = store.getSnapshot().friendRequests.filter((item) => item.senderId === claims.userId || item.recipientId === claims.userId);
+    res.json({ friendRequests });
   });
 
   app.post('/api/friend-requests/:userId', (req, res) => {
@@ -1027,7 +1033,291 @@ async function startServer() {
     const request: FriendRequest = { id: `fr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`, senderId: sender.id, recipientId: target.id, status: 'pending', createdAt: Date.now(), updatedAt: Date.now() };
     data.friendRequests.push(request);
     store.persist();
+    res.status(201).json({ friendRequest: request });
+  });
 
+  app.post('/api/friend-requests/:id/respond', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) { res.status(401).json({ error: 'Authentication required.' }); return; }
+    const action = req.body?.action;
+    if (action !== 'accept' && action !== 'reject') { res.status(400).json({ error: 'Choose accept or reject.' }); return; }
+    const data = store.getSnapshot();
+    const request = data.friendRequests.find((item) => item.id === req.params.id && item.recipientId === claims.userId && item.status === 'pending');
+    if (!request) { res.status(404).json({ error: 'Pending request not found.' }); return; }
+    request.status = action === 'accept' ? 'accepted' : 'rejected';
+    request.updatedAt = Date.now();
+    store.persist();
+    if (action === 'accept') {
+      const existing = data.conversations.find((item) => item.type === 'direct' && item.participantIds.length === 2 && item.participantIds.includes(request.senderId) && item.participantIds.includes(request.recipientId));
+      if (!existing) {
+        const conversation: Conversation = { id: `c_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`, type: 'direct', participantIds: [request.senderId, request.recipientId], themeColor: '#0084FF', mutedBy: [], updatedAt: Date.now() };
+        data.conversations.push(conversation);
+        store.persist();
+        broadcastToConversation(conversation.id, { type: 'conversation:created', payload: { conversation } });
+      }
+    }
+    res.json({ friendRequest: request });
+  });
+
+  // --- Conversations & Messages ---
+
+  app.post('/api/conversations', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const body = req.body as {
+      participantIds?: unknown;
+      title?: unknown;
+      type?: unknown;
+    };
+    const rawIds = Array.isArray(body.participantIds)
+      ? body.participantIds.filter((id): id is string => typeof id === 'string')
+      : [];
+    const uniqueIds = Array.from(new Set(rawIds));
+
+    if (!uniqueIds.includes(claims.userId)) {
+      res.status(403).json({ error: 'You must be a participant in the conversation.' });
+      return;
+    }
+    if (uniqueIds.length < 2) {
+      res.status(400).json({ error: 'At least 2 participants are required.' });
+      return;
+    }
+
+    const data = store.getSnapshot();
+    const validUsers = uniqueIds.every((id) =>
+      data.users.some((u) => u.id === id)
+    );
+    if (!validUsers) {
+      res.status(400).json({ error: 'One or more participants do not exist.' });
+      return;
+    }
+
+    if (uniqueIds.some((id) => id !== claims.userId && !areContacts(claims.userId, id))) {
+      res.status(403).json({ error: 'You can only start chats with accepted contacts. Send a contact request first.' });
+      return;
+    }
+
+    const convType: 'direct' | 'group' =
+      uniqueIds.length === 2 && body.type !== 'group' ? 'direct' : 'group';
+
+    if (convType === 'direct') {
+      const existing = data.conversations.find(
+        (c) =>
+          c.type === 'direct' &&
+          c.participantIds.length === 2 &&
+          uniqueIds.every((id) => c.participantIds.includes(id))
+      );
+      if (existing) {
+        res.json({ conversation: existing, existing: true });
+        return;
+      }
+    }
+
+    const title =
+      convType === 'group' && typeof body.title === 'string'
+        ? body.title.trim().slice(0, 60)
+        : undefined;
+
+    const conversation: Conversation = {
+      id: `c_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      type: convType,
+      title,
+      participantIds: uniqueIds,
+      themeColor: '#0084FF',
+      mutedBy: [],
+      updatedAt: Date.now(),
+    };
+
+    data.conversations.push(conversation);
+    store.persist();
+    broadcastToConversation(conversation.id, { type: 'conversation:created', payload: { conversation } });
+    res.status(201).json({ conversation, existing: false });
+  });
+
+  app.patch('/api/conversations/:id', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const conversation = data.conversations.find((c) => c.id === req.params.id);
+    if (!conversation) {
+      res.status(404).json({ error: 'Conversation not found.' });
+      return;
+    }
+    if (!conversation.participantIds.includes(claims.userId)) {
+      res.status(403).json({ error: 'Not a participant in this conversation.' });
+      return;
+    }
+
+    const body = req.body as {
+      themeColor?: unknown;
+      title?: unknown;
+      toggleMuteForUserId?: unknown;
+    };
+
+    if (
+      typeof body.themeColor === 'string' &&
+      VALID_THEME_COLORS.has(body.themeColor as ChatThemeColor)
+    ) {
+      conversation.themeColor = body.themeColor as ChatThemeColor;
+    }
+    if (conversation.type === 'group' && typeof body.title === 'string') {
+      const nextTitle = body.title.trim().slice(0, 60);
+      if (nextTitle.length >= 1) {
+        conversation.title = nextTitle;
+      }
+    }
+    if (body.toggleMuteForUserId === claims.userId) {
+      conversation.mutedBy = toggleStringMembership(
+        conversation.mutedBy,
+        claims.userId
+      );
+    }
+
+    store.persist();
+    broadcastToConversation(conversation.id, { type: 'conversation:updated', payload: { conversation } });
+    res.json({ conversation });
+  });
+
+  // Edit own message text
+  app.patch('/api/messages/:id', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const msg = data.messages.find((m) => m.id === req.params.id);
+    if (!msg) {
+      res.status(404).json({ error: 'Message not found.' });
+      return;
+    }
+    const conversation = data.conversations.find((item) => item.id === msg.conversationId);
+    if (!isConversationParticipant(conversation, claims.userId)) {
+      res.status(403).json({ error: 'Not a participant in this conversation.' });
+      return;
+    }
+    if (msg.senderId !== claims.userId) {
+      res.status(403).json({ error: 'You can only edit your own messages.' });
+      return;
+    }
+    if (msg.isDeleted) {
+      res.status(400).json({ error: 'Deleted messages cannot be edited.' });
+      return;
+    }
+    const body = req.body as { text?: unknown };
+    const nextText = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!nextText || nextText.length > MAX_MESSAGE_LENGTH) {
+      res.status(400).json({
+        error: `Message text must be between 1 and ${MAX_MESSAGE_LENGTH} characters.`,
+      });
+      return;
+    }
+    msg.text = nextText;
+    msg.editedAt = Date.now();
+    store.persist();
+    broadcastToConversation(msg.conversationId, { type: 'message:updated', payload: { message: msg } });
+    res.json({ message: msg });
+  });
+
+  // Unsend / delete own message (or admin remove)
+  app.delete('/api/messages/:id', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const msg = data.messages.find((m) => m.id === req.params.id);
+    if (!msg) {
+      res.status(404).json({ error: 'Message not found.' });
+      return;
+    }
+    const conversation = data.conversations.find((item) => item.id === msg.conversationId);
+    if (!claims.admin && !isConversationParticipant(conversation, claims.userId)) {
+      res.status(403).json({ error: 'Not a participant in this conversation.' });
+      return;
+    }
+    if (msg.senderId !== claims.userId && !claims.admin) {
+      res.status(403).json({ error: 'Not authorized to remove this message.' });
+      return;
+    }
+    msg.text = '';
+    msg.imageUrl = undefined;
+    msg.imageCaption = undefined;
+    msg.isDeleted = true;
+    msg.editedAt = Date.now();
+    if (claims.admin && msg.senderId !== claims.userId) {
+      recordAuditLog(
+        claims.userId,
+        'message:removed',
+        msg.id,
+        `Removed message sent by ${msg.senderId}`
+      );
+    }
+    store.persist();
+    broadcastToConversation(msg.conversationId, { type: 'message:updated', payload: { message: msg } });
+    res.json({ message: msg });
+  });
+
+  // --- News Feed Routes ---
+
+  app.post('/api/feed', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Sign in to publish to the News Feed.' });
+      return;
+    }
+    const body = req.body as {
+      text?: unknown;
+      imageUrl?: unknown;
+      locationTag?: unknown;
+      audience?: unknown;
+    };
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    const imageUrl =
+      typeof body.imageUrl === 'string' ? body.imageUrl.trim() : undefined;
+    const locationTag =
+      typeof body.locationTag === 'string'
+        ? body.locationTag.trim().slice(0, 60)
+        : undefined;
+    const audience: PostAudience =
+      body.audience === 'contacts' ? 'contacts' : 'public';
+
+    const validation = validateFeedPostPayload(text, imageUrl);
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const post: FeedPost = {
+      id: `p_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      authorId: claims.userId,
+      text,
+      imageUrl: imageUrl || undefined,
+      locationTag: locationTag || undefined,
+      audience,
+      createdAt: Date.now(),
+      likes: [],
+      comments: [],
+    };
+
+    const data = store.getSnapshot();
+    const author = data.users.find((u) => u.id === claims.userId);
+    data.feedPosts.unshift(post);
+
+    notifyMentionedUsers({
+      text,
+      actorId: claims.userId,
+      targetType: 'post',
+      targetId: post.id,
+      previewText: `${author?.name ?? 'Someone'} mentioned you in a post: "${text}"`,
+    });
 
     store.persist();
     broadcast({ type: 'feed:post:created', payload: { post } });
