@@ -16,16 +16,18 @@ export function useMessengerSocket({
     'connecting' | 'connected' | 'reconnecting'
   >('connecting');
   const wsRef = useRef<WebSocket | null>(null);
-  const authTokenRef = useRef(authToken);
   const onServerEventRef = useRef(onServerEvent);
   const onReconnectSyncRef = useRef(onReconnectSync);
   const hasConnectedOnceRef = useRef(false);
 
-  authTokenRef.current = authToken;
   onServerEventRef.current = onServerEvent;
   onReconnectSyncRef.current = onReconnectSync;
 
   useEffect(() => {
+    if (!authToken) {
+      setConnectionState('connecting');
+      return;
+    }
     let cancelled = false;
     let reconnectTimer: number | null = null;
     let attempt = 0;
@@ -44,14 +46,12 @@ export function useMessengerSocket({
         }
         attempt = 0;
         setConnectionState('connected');
-        if (authTokenRef.current) {
-          socket.send(
-            JSON.stringify({
-              type: 'auth:identify',
-              token: authTokenRef.current,
-            } satisfies WsClientEvent)
-          );
-        }
+        socket.send(
+          JSON.stringify({
+            type: 'auth:identify',
+            token: authToken,
+          } satisfies WsClientEvent)
+        );
         if (hasConnectedOnceRef.current) {
           onReconnectSyncRef.current();
         }
@@ -89,19 +89,6 @@ export function useMessengerSocket({
         wsRef.current = null;
       }
     };
-  }, []);
-
-  // Re-identify whenever auth token changes
-  useEffect(() => {
-    const socket = wsRef.current;
-    if (socket && socket.readyState === WebSocket.OPEN && authToken) {
-      socket.send(
-        JSON.stringify({
-          type: 'auth:identify',
-          token: authToken,
-        } satisfies WsClientEvent)
-      );
-    }
   }, [authToken]);
 
   const sendEvent = useCallback((event: WsClientEvent): boolean => {

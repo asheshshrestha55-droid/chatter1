@@ -29,7 +29,6 @@ import type {
 } from './shared/types';
 import { playNotificationChime } from './utils/soundAlert';
 
-const STORAGE_USER_KEY = 'chatter_active_user_id';
 const STORAGE_THEME_KEY = 'chatter_theme';
 
 export default function App() {
@@ -45,20 +44,8 @@ export default function App() {
   // Session tokens are kept strictly in React memory (never persisted in localStorage)
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
-  const authTokenRef = useRef<string | null>(null);
-  authTokenRef.current = authToken;
 
-  const [currentUserId, setCurrentUserId] = useState<string>(() => {
-    try {
-      return (
-        localStorage.getItem(STORAGE_USER_KEY) ||
-        localStorage.getItem('messenger_active_user_id') ||
-        'u_maya'
-      );
-    } catch {
-      return 'u_maya';
-    }
-  });
+  const [currentUserId, setCurrentUserId] = useState<string>('');
   const currentUserIdRef = useRef<string>(currentUserId);
   currentUserIdRef.current = currentUserId;
 
@@ -132,39 +119,31 @@ export default function App() {
     }
   }, [isDark]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_USER_KEY, currentUserId);
-    } catch {
-      // Ignore storage failure
-    }
-  }, [currentUserId]);
-
-  const establishDemoSession = useCallback(async (userId: string) => {
-    const res = await fetch('/api/auth/demo-session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { token: string; user: UserProfile };
-      setAuthToken(data.token);
-      setCurrentUserId(data.user.id);
-      return true;
-    }
-    const err = (await res.json()) as { requiresPassword?: boolean };
-    if (err.requiresPassword) {
-      return false;
-    }
-    return false;
-  }, []);
-
   const fetchBootstrap = useCallback(async () => {
+    if (!authToken) {
+      setUsers([]);
+      setConversations([]);
+      setMessages([]);
+      setFeedPosts([]);
+      setOnlineUserIds(new Set());
+      setCurrentUserId('');
+      setLoadError(null);
+      setAuthModalState((prev) => prev.open ? prev : { open: true, tab: 'signin' });
+      setIsLoading(false);
+      return;
+    }
+    setIsLoading(true);
     try {
-      const response = await fetch('/api/bootstrap');
-      if (!response.ok) {
-        throw new Error('Failed to load Chatter data.');
+      const response = await fetch('/api/bootstrap', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (response.status === 401) {
+        setAuthToken(null);
+        setAdminToken(null);
+        setAuthModalState({ open: true, tab: 'signin' });
+        return;
       }
+      if (!response.ok) throw new Error('Failed to load Chatter data.');
       const data = (await response.json()) as BootstrapPayload;
       setUsers(data.users);
       setConversations(data.conversations);
@@ -172,21 +151,12 @@ export default function App() {
       setFeedPosts(data.feedPosts ?? []);
       setOnlineUserIds(new Set(data.onlineUserIds));
       setLoadError(null);
-
-      // Do not auto-sign in as a demo user: ask visitors to sign in or register
-      if (!authTokenRef.current) {
-        setAuthModalState((prev) =>
-          prev.open ? prev : { open: true, tab: 'register', prefill: '' }
-        );
-      }
     } catch (err) {
-      setLoadError(
-        err instanceof Error ? err.message : 'Could not connect to server.'
-      );
+      setLoadError(err instanceof Error ? err.message : 'Could not connect to server.');
     } finally {
       setIsLoading(false);
     }
-  }, [establishDemoSession]);
+  }, [authToken]);
 
   useEffect(() => {
     void fetchBootstrap();
@@ -724,21 +694,16 @@ export default function App() {
     );
   };
 
-  const handleSwitchUser = async (targetUser: UserProfile) => {
-    const ok = await establishDemoSession(targetUser.id);
-    if (ok) {
-      setAdminToken(null);
-      setMobileShowThread(false);
-    } else {
-      setAuthModalState({
-        open: true,
-        tab: 'signin',
-        prefill: targetUser.email,
-      });
-    }
+  const handleSwitchUser = (_targetUser: UserProfile) => {
+    setAuthToken(null);
+    setAdminToken(null);
+    setCurrentUserId('');
+    setMobileShowThread(false);
+    setAuthModalState({ open: true, tab: 'signin' });
   };
 
   const handleAuthSuccess = (token: string, user: UserProfile) => {
+    setIsLoading(true);
     setAuthToken(token);
     setAdminToken(null);
     setCurrentUserId(user.id);
@@ -954,6 +919,19 @@ export default function App() {
       }
     }
   };
+
+  if (!authToken) {
+    return (
+      <div className="flex h-full min-h-screen items-center justify-center bg-white dark:bg-[#18191A]">
+        <AuthModal
+          initialTab={authModalState.tab}
+          prefillIdentifier={authModalState.prefill}
+          onClose={() => setAuthModalState((prev) => ({ ...prev, open: true }))}
+          onAuthSuccess={handleAuthSuccess}
+        />
+      </div>
+    );
+  }
 
   if (isLoading) {
     return (

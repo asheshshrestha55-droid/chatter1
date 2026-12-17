@@ -59,6 +59,7 @@ import {
 } from './server/push.ts';
 import type { StoredUserRecord } from './server/seedData.ts';
 import { MessengerStore } from './server/store.ts';
+import { getUserConversationData, isConversationParticipant } from './server/security.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const VALID_THEME_COLORS = new Set<ChatThemeColor>([
@@ -148,11 +149,30 @@ async function startServer() {
   };
 
   const broadcast = (event: WsServerEvent, excludeSocket?: WebSocket) => {
-    const encoded = JSON.stringify(event);
     for (const client of wss.clients) {
-      if (client !== excludeSocket && client.readyState === WebSocket.OPEN) {
-        client.send(encoded);
+      const recipientId = socketToUser.get(client);
+      if (client === excludeSocket || !recipientId || client.readyState !== WebSocket.OPEN) continue;
+      let outgoing = event;
+      if (event.type === 'user:updated' && event.payload.user.id !== recipientId) {
+        outgoing = {
+          ...event,
+          payload: {
+            user: { ...event.payload.user, email: '', blockedUserIds: [] },
+          },
+        };
       }
+      if ((event.type === 'feed:post:created' || event.type === 'feed:post:updated') &&
+          event.payload.post.audience === 'contacts' && event.payload.post.authorId !== recipientId) continue;
+      client.send(JSON.stringify(outgoing));
+    }
+  };
+
+  const broadcastToConversation = (conversationId: string, event: WsServerEvent, excludeSocket?: WebSocket) => {
+    const conversation = store.getSnapshot().conversations.find((item) => item.id === conversationId);
+    if (!conversation) return;
+    for (const [client, recipientId] of socketToUser.entries()) {
+      if (client !== excludeSocket && client.readyState === WebSocket.OPEN &&
+          isConversationParticipant(conversation, recipientId)) client.send(JSON.stringify(event));
     }
   };
 
@@ -178,7 +198,12 @@ async function startServer() {
     const claims = verifySessionToken(token);
     if (!claims) return null;
     const user = store.getSnapshot().users.find((u) => u.id === claims.userId);
-    if (!user || user.isSuspended || user.tokenVersion !== claims.tokenVersion) {
+    if (
+      !user ||
+      user.isSuspended ||
+      user.tokenVersion !== claims.tokenVersion ||
+      (claims.admin && user.appRole !== 'admin')
+    ) {
       return null;
     }
     return claims;
@@ -359,6 +384,11 @@ async function startServer() {
 
   // Upload image as base64 dataUrl (persists to S3/R2 when configured, or local disk fallback)
   app.post('/api/uploads', async (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
     const body = req.body as { dataUrl?: unknown };
     if (typeof body.dataUrl !== 'string') {
       res.status(400).json({ error: 'Image dataUrl is required.' });
@@ -387,46 +417,32 @@ async function startServer() {
     }
   });
 
-  // Bootstrap sanitized state
-  app.get('/api/bootstrap', (_req, res) => {
+  // Bootstrap is private and scoped to the authenticated user's conversations.
+  app.get('/api/bootstrap', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
     const data = store.getSnapshot();
+    const visible = getUserConversationData(data.conversations, data.messages, claims.userId);
     res.json({
-      users: data.users.map(sanitizeUser),
-      conversations: data.conversations,
-      messages: data.messages,
-      feedPosts: data.feedPosts,
+      users: data.users.map((record) => {
+        const user = sanitizeUser(record);
+        if (record.id !== claims.userId) {
+          user.email = '';
+          user.blockedUserIds = [];
+        }
+        return user;
+      }),
+      conversations: visible.conversations,
+      messages: visible.messages,
+      feedPosts: data.feedPosts.filter((post) => post.audience !== 'contacts' || post.authorId === claims.userId),
       onlineUserIds: getOnlineUserIds(),
     });
   });
 
   // --- Authentication, Email Verification, Rate Limiting & Session Revocation ---
-
-  app.post('/api/auth/demo-session', (req, res) => {
-    const body = req.body as { userId?: unknown };
-    const userId = typeof body.userId === 'string' ? body.userId : '';
-    const data = store.getSnapshot();
-    const user = data.users.find((u) => u.id === userId) ?? data.users[0];
-    if (!user) {
-      res.status(404).json({ error: 'No accounts available.' });
-      return;
-    }
-    if (user.isSuspended) {
-      res.status(403).json({ error: 'This account has been suspended.' });
-      return;
-    }
-    if (user.passwordHash) {
-      res.status(401).json({
-        error: 'This account is password-protected. Please sign in with your password.',
-        requiresPassword: true,
-      });
-      return;
-    }
-    const token = signSessionToken({
-      userId: user.id,
-      tokenVersion: user.tokenVersion,
-    });
-    res.json({ token, user: sanitizeUser(user) });
-  });
 
   app.post('/api/auth/register', async (req, res) => {
     if (!enforceRateLimit(req, res, 'auth:register', 10, 5 * 60_000)) return;
@@ -1055,7 +1071,7 @@ async function startServer() {
 
     data.conversations.push(conversation);
     store.persist();
-    broadcast({ type: 'conversation:created', payload: { conversation } });
+    broadcastToConversation(conversation.id, { type: 'conversation:created', payload: { conversation } });
     res.status(201).json({ conversation, existing: false });
   });
 
@@ -1102,7 +1118,7 @@ async function startServer() {
     }
 
     store.persist();
-    broadcast({ type: 'conversation:updated', payload: { conversation } });
+    broadcastToConversation(conversation.id, { type: 'conversation:updated', payload: { conversation } });
     res.json({ conversation });
   });
 
@@ -1117,6 +1133,11 @@ async function startServer() {
     const msg = data.messages.find((m) => m.id === req.params.id);
     if (!msg) {
       res.status(404).json({ error: 'Message not found.' });
+      return;
+    }
+    const conversation = data.conversations.find((item) => item.id === msg.conversationId);
+    if (!isConversationParticipant(conversation, claims.userId)) {
+      res.status(403).json({ error: 'Not a participant in this conversation.' });
       return;
     }
     if (msg.senderId !== claims.userId) {
@@ -1138,7 +1159,7 @@ async function startServer() {
     msg.text = nextText;
     msg.editedAt = Date.now();
     store.persist();
-    broadcast({ type: 'message:updated', payload: { message: msg } });
+    broadcastToConversation(msg.conversationId, { type: 'message:updated', payload: { message: msg } });
     res.json({ message: msg });
   });
 
@@ -1153,6 +1174,11 @@ async function startServer() {
     const msg = data.messages.find((m) => m.id === req.params.id);
     if (!msg) {
       res.status(404).json({ error: 'Message not found.' });
+      return;
+    }
+    const conversation = data.conversations.find((item) => item.id === msg.conversationId);
+    if (!claims.admin && !isConversationParticipant(conversation, claims.userId)) {
+      res.status(403).json({ error: 'Not a participant in this conversation.' });
       return;
     }
     if (msg.senderId !== claims.userId && !claims.admin) {
@@ -1173,7 +1199,7 @@ async function startServer() {
       );
     }
     store.persist();
-    broadcast({ type: 'message:updated', payload: { message: msg } });
+    broadcastToConversation(msg.conversationId, { type: 'message:updated', payload: { message: msg } });
     res.json({ message: msg });
   });
 
@@ -1666,7 +1692,7 @@ async function startServer() {
           msg.imageCaption = undefined;
           msg.isDeleted = true;
           msg.editedAt = Date.now();
-          broadcast({ type: 'message:updated', payload: { message: msg } });
+          broadcastToConversation(msg.conversationId, { type: 'message:updated', payload: { message: msg } });
         }
       }
       report.status = 'resolved';
@@ -1844,8 +1870,11 @@ async function startServer() {
     });
   });
 
-  // WebSocket real-time handlers with token & tokenVersion verification
+  // WebSocket clients are blocked until a valid session is identified.
   wss.on('connection', (ws) => {
+    const authTimeout = setTimeout(() => {
+      if (!socketToUser.has(ws)) ws.close(1008, 'Authentication required.');
+    }, 15_000);
     ws.on('message', (raw) => {
       let event: WsClientEvent;
       try {
@@ -1858,28 +1887,22 @@ async function startServer() {
 
       if (event.type === 'auth:identify') {
         const claims = verifySessionToken(event.token);
-        if (!claims) return;
-        const user = data.users.find((u) => u.id === claims.userId);
-        if (
-          user &&
-          !user.isSuspended &&
-          user.tokenVersion === claims.tokenVersion
-        ) {
-          socketToUser.set(ws, user.id);
-          user.lastSeenAt = Date.now();
-          broadcastPresence();
+        const user = claims ? data.users.find((candidate) => candidate.id === claims.userId) : undefined;
+        if (!claims || !user || user.isSuspended || user.tokenVersion !== claims.tokenVersion) {
+          socketToUser.delete(ws);
+          ws.close(1008, 'Invalid session.');
+          return;
         }
+        clearTimeout(authTimeout);
+        socketToUser.set(ws, user.id);
+        user.lastSeenAt = Date.now();
+        broadcastPresence();
         return;
       }
 
       const authedUserId = socketToUser.get(ws);
       if (!authedUserId) {
-        ws.send(
-          JSON.stringify({
-            type: 'error',
-            payload: { message: 'Socket session not authenticated.' },
-          } satisfies WsServerEvent)
-        );
+        ws.close(1008, 'Authentication required.');
         return;
       }
 
@@ -1994,31 +2017,28 @@ async function startServer() {
 
         store.persist();
 
-        broadcast({
-          type: 'message:created',
-          payload: { message, clientTempId },
-        });
-        broadcast({
-          type: 'conversation:updated',
-          payload: { conversation: conv },
-        });
+        broadcastToConversation(conv.id, { type: 'message:created', payload: { message, clientTempId } });
+        broadcastToConversation(conv.id, { type: 'conversation:updated', payload: { conversation: conv } });
         return;
       }
 
       if (event.type === 'message:react') {
-        const { messageId, emoji } = event.payload;
+        const { messageId, emoji, conversationId } = event.payload;
         const msg = data.messages.find((m) => m.id === messageId);
-        if (!msg || typeof emoji !== 'string' || emoji.trim().length === 0) {
-          return;
-        }
+        const conversation = msg ? data.conversations.find((item) => item.id === msg.conversationId) : undefined;
+        if (!msg || msg.conversationId !== conversationId ||
+            !isConversationParticipant(conversation, authedUserId) ||
+            typeof emoji !== 'string' || emoji.trim().length === 0) return;
         msg.reactions = toggleReaction(msg.reactions, authedUserId, emoji.trim());
         store.persist();
-        broadcast({ type: 'message:updated', payload: { message: msg } });
+        broadcastToConversation(msg.conversationId, { type: 'message:updated', payload: { message: msg } });
         return;
       }
 
       if (event.type === 'conversation:read') {
         const { conversationId } = event.payload;
+        const conversation = data.conversations.find((item) => item.id === conversationId);
+        if (!isConversationParticipant(conversation, authedUserId)) return;
         const updatedIds: string[] = [];
         for (const msg of data.messages) {
           if (
@@ -2032,7 +2052,7 @@ async function startServer() {
         }
         if (updatedIds.length > 0) {
           store.persist();
-          broadcast({
+          broadcastToConversation(conversationId, {
             type: 'conversation:read',
             payload: { conversationId, userId: authedUserId, messageIds: updatedIds },
           });
@@ -2042,21 +2062,17 @@ async function startServer() {
 
       if (event.type === 'typing:start' || event.type === 'typing:stop') {
         const { conversationId } = event.payload;
-        broadcast(
-          {
-            type: 'typing:update',
-            payload: {
-              conversationId,
-              userId: authedUserId,
-              isTyping: event.type === 'typing:start',
-            },
-          },
-          ws
-        );
+        const conversation = data.conversations.find((item) => item.id === conversationId);
+        if (!isConversationParticipant(conversation, authedUserId)) return;
+        broadcastToConversation(conversationId, {
+          type: 'typing:update',
+          payload: { conversationId, userId: authedUserId, isTyping: event.type === 'typing:start' },
+        }, ws);
       }
     });
 
     ws.on('close', () => {
+      clearTimeout(authTimeout);
       const userId = socketToUser.get(ws);
       socketToUser.delete(ws);
       if (userId) {
