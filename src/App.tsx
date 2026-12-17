@@ -173,27 +173,11 @@ export default function App() {
       setOnlineUserIds(new Set(data.onlineUserIds));
       setLoadError(null);
 
-      // Ensure we hold an active in-memory session token
-      const preferred =
-        data.users.find((u) => u.id === currentUserIdRef.current) ??
-        data.users[0];
-      if (preferred && !authTokenRef.current) {
-        const ok = await establishDemoSession(preferred.id);
-        if (!ok) {
-          // Fall back to first unprotected demo user or open sign-in modal
-          const fallbackDemo = data.users.find(
-            (u) => !u.hasPassword && !u.isSuspended
-          );
-          if (fallbackDemo) {
-            await establishDemoSession(fallbackDemo.id);
-          } else {
-            setAuthModalState({
-              open: true,
-              tab: 'signin',
-              prefill: preferred.email,
-            });
-          }
-        }
+      // Do not auto-sign in as a demo user: ask visitors to sign in or register
+      if (!authTokenRef.current) {
+        setAuthModalState((prev) =>
+          prev.open ? prev : { open: true, tab: 'register', prefill: '' }
+        );
       }
     } catch (err) {
       setLoadError(
