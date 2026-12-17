@@ -160,6 +160,8 @@ export class MessengerStore {
       const placeholders = Array.from(BUNDLED_DEMO_USER_IDS, () => '?').join(', ');
       this.db.prepare(`DELETE FROM push_subscriptions WHERE user_id IN (${placeholders})`)
         .run(...BUNDLED_DEMO_USER_IDS);
+      this.db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)')
+        .run('legacyMigrationComplete', '1');
     }
   }
 
