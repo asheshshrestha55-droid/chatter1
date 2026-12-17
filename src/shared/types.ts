@@ -28,6 +28,15 @@ export interface UserProfile {
   lastSeenAt: number;
 }
 
+export interface FriendRequest {
+  id: string;
+  senderId: string;
+  recipientId: string;
+  status: 'pending' | 'accepted' | 'rejected';
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface MessageReaction {
   emoji: string;
   userId: string;
@@ -146,6 +155,7 @@ export interface BootstrapPayload {
   messages: Message[];
   feedPosts: FeedPost[];
   onlineUserIds: string[];
+  friendRequests: FriendRequest[];
 }
 
 export type WsClientEvent =
