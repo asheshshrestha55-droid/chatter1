@@ -327,10 +327,10 @@ export function AuthModal({
                   inputMode="numeric"
                   autoComplete="one-time-code"
                   required
-                  pattern="\\d{6}"
+                  pattern="\d{6}"
                   maxLength={6}
                   value={verificationCode}
-                  onChange={(e) => setVerificationCode(e.target.value.replace(/\\D/g, '').slice(0, 6))}
+                  onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="123456"
                   className="w-full rounded-xl border border-slate-200 bg-[#F7F8FA] px-3 py-3 font-mono text-center text-lg tracking-[0.4em] text-[#050505] focus:border-[#0084FF] focus:bg-white focus:outline-none dark:border-[#3A3B3C] dark:bg-[#18191A] dark:text-[#E4E6EB]"
                 />
