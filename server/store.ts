@@ -178,7 +178,11 @@ export class MessengerStore {
       return this.readSnapshotFromDb();
     }
 
-    if (allowLegacyMigration && fs.existsSync(LEGACY_JSON_PATH)) {
+    const migrationMarker = this.db
+      .prepare('SELECT value FROM meta WHERE key = ?')
+      .get('legacyMigrationComplete') as { value: string } | undefined;
+
+    if (allowLegacyMigration && !migrationMarker && fs.existsSync(LEGACY_JSON_PATH)) {
       try {
         const raw = fs.readFileSync(LEGACY_JSON_PATH, 'utf-8');
         const parsed = JSON.parse(raw) as Partial<MessengerStoreData>;
