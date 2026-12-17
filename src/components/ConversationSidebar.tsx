@@ -282,9 +282,9 @@ export function ConversationSidebar({
       <div className="chat-scroll flex-1 overflow-y-auto px-2 pb-2">
         {activeTab === 'chats' && (
           <>
-            {!searchQuery && filterMode === 'all' && otherUsers.length > 0 && (
+            {!searchQuery && filterMode === 'all' && contactUsers.length > 0 && (
               <div className="flex items-center gap-2 overflow-x-auto px-2 pt-1 pb-3">
-                {otherUsers.slice(0, 6).map((person) => {
+                {contactUsers.slice(0, 6).map((person) => {
                   const isOnline =
                     person.showActiveStatus && onlineUserIds.has(person.id);
                   return (
