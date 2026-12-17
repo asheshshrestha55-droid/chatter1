@@ -21,7 +21,7 @@ import {
   getLatestMessageForConversation,
   getUnreadCount,
 } from '../shared/chatLogic';
-import type { Conversation, Message, UserProfile } from '../shared/types';
+import type { Conversation, FriendRequest, Message, UserProfile } from '../shared/types';
 import { Avatar, GroupAvatar } from './Avatar';
 import type { NavTab } from './NavRail';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -30,6 +30,9 @@ interface ConversationSidebarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   users: UserProfile[];
+  friendRequests: FriendRequest[];
+  onSendFriendRequest: (userId: string) => Promise<void>;
+  onRespondFriendRequest: (requestId: string, action: 'accept' | 'reject') => Promise<void>;
   usersById: Record<string, UserProfile>;
   conversations: Conversation[];
   messages: Message[];
@@ -55,6 +58,9 @@ export function ConversationSidebar({
   activeTab,
   onSelectTab,
   users,
+  friendRequests,
+  onSendFriendRequest,
+  onRespondFriendRequest,
   usersById,
   conversations,
   messages,
@@ -100,29 +106,21 @@ export function ConversationSidebar({
     ]
   );
 
-  const otherUsers = useMemo(
-    () => users.filter((u) => u.id !== currentUser.id),
-    [users, currentUser.id]
-  );
-
+  const acceptedContactIds = useMemo(() => new Set(friendRequests.filter((item) => item.status === 'accepted' && (item.senderId === currentUser.id || item.recipientId === currentUser.id)).map((item) => item.senderId === currentUser.id ? item.recipientId : item.senderId)), [friendRequests, currentUser.id]);
+  const incomingRequests = useMemo(() => friendRequests.filter((item) => item.status === 'pending' && item.recipientId === currentUser.id), [friendRequests, currentUser.id]);
+  const outgoingRequestIds = useMemo(() => new Set(friendRequests.filter((item) => item.status === 'pending' && item.senderId === currentUser.id).map((item) => item.recipientId)), [friendRequests, currentUser.id]);
+  const otherUsers = useMemo(() => users.filter((u) => u.id !== currentUser.id), [users, currentUser.id]);
+  const contactUsers = useMemo(() => otherUsers.filter((u) => acceptedContactIds.has(u.id)), [otherUsers, acceptedContactIds]);
   const filteredPeople = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = q
-      ? otherUsers.filter(
-          (u) =>
-            u.name.toLowerCase().includes(q) ||
-            u.username.toLowerCase().includes(q) ||
-            u.role.toLowerCase().includes(q) ||
-            u.location.toLowerCase().includes(q)
-        )
-      : otherUsers;
+    const list = otherUsers.filter((u) => !acceptedContactIds.has(u.id) && (!q || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q) || u.role.toLowerCase().includes(q) || u.location.toLowerCase().includes(q)));
     return [...list].sort((a, b) => {
       const aOnline = a.showActiveStatus && onlineUserIds.has(a.id) ? 1 : 0;
       const bOnline = b.showActiveStatus && onlineUserIds.has(b.id) ? 1 : 0;
       if (aOnline !== bOnline) return bOnline - aOnline;
       return b.lastSeenAt - a.lastSeenAt;
     });
-  }, [otherUsers, searchQuery, onlineUserIds]);
+  }, [otherUsers, acceptedContactIds, searchQuery, onlineUserIds]);
 
   const sharedMediaMessages = useMemo(() => {
     const allowedConvIds = new Set(
@@ -482,60 +480,35 @@ export function ConversationSidebar({
 
         {/* People Directory Tab */}
         {activeTab === 'people' && (
-          <div className="space-y-1 px-1 pt-1">
-            <p className="px-2 pb-1 text-xs font-medium text-[#65676B] dark:text-[#B0B3B8]">
-              {filteredPeople.length} contacts · Click to view profile or message
-            </p>
-            {filteredPeople.length === 0 ? (
-              <div className="px-4 py-10 text-center">
-                <p className="text-sm font-medium text-[#050505] dark:text-[#E4E6EB]">
-                  No matching contacts
-                </p>
-              </div>
-            ) : (
-              filteredPeople.map((person) => {
-                const isOnline =
-                  person.showActiveStatus && onlineUserIds.has(person.id);
-                return (
-                  <div
-                    key={person.id}
-                    className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2.5 transition-colors hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]/70"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onOpenUserProfile(person)}
-                      aria-label={`View profile for ${person.name}`}
-                      className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-[#0084FF]"
-                    >
-                      <Avatar
-                        name={person.name}
-                        src={person.avatarUrl}
-                        accentColor={person.accentColor}
-                        size="md"
-                        isOnline={isOnline}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[15px] font-semibold text-[#050505] dark:text-[#E4E6EB]">
-                          {person.name}
-                        </p>
-                        <p className="truncate text-xs text-[#65676B] dark:text-[#B0B3B8]">
-                          {person.role} · {person.location}
-                        </p>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onStartDirectChat(person.id)}
-                      aria-label={`Message ${person.name}`}
-                      className="shrink-0 rounded-lg bg-[#E7F3FF] px-3 py-1.5 text-xs font-semibold text-[#0084FF] transition-colors hover:bg-[#D5E9FF] focus-visible:outline-2 focus-visible:outline-[#0084FF] dark:bg-[#0084FF]/20 dark:text-[#4599FF] dark:hover:bg-[#0084FF]/30"
-                    >
-                      Message
-                    </button>
-                  </div>
-                );
-              })
-            )}
+          <div className="space-y-4 px-1 pt-2">
+            {incomingRequests.length > 0 && <section className="space-y-2">
+              <h2 className="px-2 text-sm font-bold text-[#050505] dark:text-[#E4E6EB]">Contact requests ({incomingRequests.length})</h2>
+              {incomingRequests.map((request) => {
+                const person = usersById[request.senderId];
+                if (!person) return null;
+                return <div key={request.id} className="flex items-center gap-2 rounded-xl bg-[#F0F2F5] p-2 dark:bg-[#3A3B3C]">
+                  <Avatar name={person.name} src={person.avatarUrl} accentColor={person.accentColor} size="md" />
+                  <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-[#050505] dark:text-[#E4E6EB]">{person.name}</p><p className="text-xs text-[#65676B] dark:text-[#B0B3B8]">@{person.username}</p></div>
+                  <button type="button" onClick={() => void onRespondFriendRequest(request.id, 'accept')} className="rounded-lg bg-[#0084FF] px-3 py-1.5 text-xs font-semibold text-white">Accept</button>
+                  <button type="button" onClick={() => void onRespondFriendRequest(request.id, 'reject')} className="rounded-lg px-2 py-1.5 text-xs font-semibold text-[#65676B] dark:text-[#B0B3B8]">Reject</button>
+                </div>;
+              })}
+            </section>}
+            <section className="space-y-2">
+              <h2 className="px-2 text-sm font-bold text-[#050505] dark:text-[#E4E6EB]">My contacts ({contactUsers.length})</h2>
+              {contactUsers.length === 0 ? <p className="px-3 py-3 text-xs text-[#65676B] dark:text-[#B0B3B8]">No contacts yet. Send a request to someone below.</p> : contactUsers.map((person) => <div key={person.id} className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2.5 hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]/70">
+                <button type="button" onClick={() => onOpenUserProfile(person)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><Avatar name={person.name} src={person.avatarUrl} accentColor={person.accentColor} size="md" isOnline={person.showActiveStatus && onlineUserIds.has(person.id)} /><span className="min-w-0"><span className="block truncate text-sm font-semibold text-[#050505] dark:text-[#E4E6EB]">{person.name}</span><span className="block truncate text-xs text-[#65676B] dark:text-[#B0B3B8]">@{person.username}</span></span></button>
+                <button type="button" onClick={() => onStartDirectChat(person.id)} className="rounded-lg bg-[#E7F3FF] px-3 py-1.5 text-xs font-semibold text-[#0084FF] dark:bg-[#0084FF]/20 dark:text-[#4599FF]">Message</button>
+              </div>)}
+            </section>
+            <section className="space-y-2">
+              <h2 className="px-2 text-sm font-bold text-[#050505] dark:text-[#E4E6EB]">Discover people</h2>
+              <p className="px-2 text-xs text-[#65676B] dark:text-[#B0B3B8]">Send a request. People become contacts only after they accept.</p>
+              {filteredPeople.length === 0 ? <p className="px-3 py-4 text-center text-sm text-[#65676B] dark:text-[#B0B3B8]">No people found.</p> : filteredPeople.map((person) => <div key={person.id} className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2.5 hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]/70">
+                <button type="button" onClick={() => onOpenUserProfile(person)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><Avatar name={person.name} src={person.avatarUrl} accentColor={person.accentColor} size="md" isOnline={person.showActiveStatus && onlineUserIds.has(person.id)} /><span className="min-w-0"><span className="block truncate text-sm font-semibold text-[#050505] dark:text-[#E4E6EB]">{person.name}</span><span className="block truncate text-xs text-[#65676B] dark:text-[#B0B3B8]">@{person.username}</span></span></button>
+                {outgoingRequestIds.has(person.id) ? <span className="px-2 text-xs font-semibold text-[#65676B] dark:text-[#B0B3B8]">Pending</span> : <button type="button" onClick={() => void onSendFriendRequest(person.id).catch((error: unknown) => window.alert(error instanceof Error ? error.message : 'Request failed'))} className="rounded-lg bg-[#0084FF] px-3 py-1.5 text-xs font-semibold text-white">Add</button>}
+              </div>)}
+            </section>
           </div>
         )}
 
