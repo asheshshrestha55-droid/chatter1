@@ -38,7 +38,7 @@ test('MessengerStore starts empty and persists push subscriptions to SQLite WAL'
       subs[0].endpoint,
       'https://fcm.googleapis.com/fcm/send/test-endpoint-123'
     );
-    store2.removePushSubscription(subs[0].endpoint, snap2.users[0].id);
+    store2.removePushSubscription(subs[0].endpoint, 'u_test');
     assert.equal(store2.countPushSubscriptions(), 0);
     store2.close();
   } finally {
