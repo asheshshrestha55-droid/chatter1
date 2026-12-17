@@ -44,8 +44,6 @@ export default function App() {
   // Session tokens are kept strictly in React memory (never persisted in localStorage)
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
-  const authTokenRef = useRef<string | null>(null);
-  authTokenRef.current = authToken;
 
   const [currentUserId, setCurrentUserId] = useState<string>('');
   const currentUserIdRef = useRef<string>(currentUserId);
