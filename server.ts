@@ -26,6 +26,7 @@ import type {
   Conversation,
   FeedComment,
   FeedPost,
+  FriendRequest,
   Message,
   ModerationReport,
   NotificationItem,
@@ -208,6 +209,9 @@ async function startServer() {
     }
     return claims;
   };
+
+  const areContacts = (firstId: string, secondId: string): boolean =>
+    store.getSnapshot().friendRequests.some((item) => item.status === 'accepted' && ((item.senderId === firstId && item.recipientId === secondId) || (item.senderId === secondId && item.recipientId === firstId)));
 
   const isAdminPasscodeConfigured = (): boolean => {
     const envPasscode = process.env.ADMIN_PASSCODE?.trim();
@@ -426,6 +430,9 @@ async function startServer() {
     }
     const data = store.getSnapshot();
     const visible = getUserConversationData(data.conversations, data.messages, claims.userId);
+    visible.conversations = visible.conversations.filter((conversation) => conversation.participantIds.filter((id) => id !== claims.userId).every((id) => areContacts(claims.userId, id)));
+    const visibleIds = new Set(visible.conversations.map((conversation) => conversation.id));
+    visible.messages = visible.messages.filter((message) => visibleIds.has(message.conversationId));
     res.json({
       users: data.users.map((record) => {
         const user = sanitizeUser(record);
@@ -439,6 +446,7 @@ async function startServer() {
       messages: visible.messages,
       feedPosts: data.feedPosts.filter((post) => post.audience !== 'contacts' || post.authorId === claims.userId),
       onlineUserIds: getOnlineUserIds(),
+      friendRequests: data.friendRequests.filter((request) => request.senderId === claims.userId || request.recipientId === claims.userId),
     });
   });
 
@@ -1002,6 +1010,55 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  // --- Friend / contact requests ---
+
+  app.get('/api/friend-requests', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) { res.status(401).json({ error: 'Authentication required.' }); return; }
+    const friendRequests = store.getSnapshot().friendRequests.filter((item) => item.senderId === claims.userId || item.recipientId === claims.userId);
+    res.json({ friendRequests });
+  });
+
+  app.post('/api/friend-requests/:userId', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) { res.status(401).json({ error: 'Authentication required.' }); return; }
+    const data = store.getSnapshot();
+    const target = data.users.find((item) => item.id === req.params.userId);
+    const sender = data.users.find((item) => item.id === claims.userId);
+    if (!target || !sender || target.id === sender.id || target.isSuspended || sender.isSuspended) { res.status(400).json({ error: 'Invalid contact request.' }); return; }
+    if ((sender.blockedUserIds ?? []).includes(target.id) || (target.blockedUserIds ?? []).includes(sender.id)) { res.status(403).json({ error: 'A blocked user cannot receive this request.' }); return; }
+    const existing = data.friendRequests.find((item) => (item.senderId === sender.id && item.recipientId === target.id) || (item.senderId === target.id && item.recipientId === sender.id));
+    if (existing?.status === 'accepted') { res.status(409).json({ error: 'You are already contacts.' }); return; }
+    if (existing?.status === 'pending') { res.status(409).json({ error: existing.senderId === sender.id ? 'Request already sent.' : 'This person has already sent you a request.' }); return; }
+    const request: FriendRequest = { id: `fr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`, senderId: sender.id, recipientId: target.id, status: 'pending', createdAt: Date.now(), updatedAt: Date.now() };
+    data.friendRequests.push(request);
+    store.persist();
+    res.status(201).json({ friendRequest: request });
+  });
+
+  app.post('/api/friend-requests/:id/respond', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) { res.status(401).json({ error: 'Authentication required.' }); return; }
+    const action = req.body?.action;
+    if (action !== 'accept' && action !== 'reject') { res.status(400).json({ error: 'Choose accept or reject.' }); return; }
+    const data = store.getSnapshot();
+    const request = data.friendRequests.find((item) => item.id === req.params.id && item.recipientId === claims.userId && item.status === 'pending');
+    if (!request) { res.status(404).json({ error: 'Pending request not found.' }); return; }
+    request.status = action === 'accept' ? 'accepted' : 'rejected';
+    request.updatedAt = Date.now();
+    store.persist();
+    if (action === 'accept') {
+      const existing = data.conversations.find((item) => item.type === 'direct' && item.participantIds.length === 2 && item.participantIds.includes(request.senderId) && item.participantIds.includes(request.recipientId));
+      if (!existing) {
+        const conversation: Conversation = { id: `c_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`, type: 'direct', participantIds: [request.senderId, request.recipientId], themeColor: '#0084FF', mutedBy: [], updatedAt: Date.now() };
+        data.conversations.push(conversation);
+        store.persist();
+        broadcastToConversation(conversation.id, { type: 'conversation:created', payload: { conversation } });
+      }
+    }
+    res.json({ friendRequest: request });
+  });
+
   // --- Conversations & Messages ---
 
   app.post('/api/conversations', (req, res) => {
@@ -1035,6 +1092,11 @@ async function startServer() {
     );
     if (!validUsers) {
       res.status(400).json({ error: 'One or more participants do not exist.' });
+      return;
+    }
+
+    if (uniqueIds.some((id) => id !== claims.userId && !areContacts(claims.userId, id))) {
+      res.status(403).json({ error: 'You can only start chats with accepted contacts. Send a contact request first.' });
       return;
     }
 
@@ -1922,7 +1984,8 @@ async function startServer() {
           !conv ||
           !sender ||
           sender.isSuspended ||
-          !conv.participantIds.includes(authedUserId)
+          !conv.participantIds.includes(authedUserId) ||
+          !conv.participantIds.filter((id) => id !== authedUserId).every((id) => areContacts(authedUserId, id))
         ) {
           ws.send(
             JSON.stringify({

@@ -10,6 +10,7 @@ import type {
   AuditLogEntry,
   Conversation,
   FeedPost,
+  FriendRequest,
   Message,
   ModerationReport,
   NotificationItem,
@@ -201,6 +202,7 @@ export class MessengerStore {
               : [],
             reports: Array.isArray(parsed.reports) ? parsed.reports : [],
             auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+            friendRequests: Array.isArray(parsed.friendRequests) ? parsed.friendRequests : [],
             adminPasscodeHash: parsed.adminPasscodeHash,
           };
           this.writeSnapshotToDb(migrated);
@@ -252,6 +254,10 @@ export class MessengerStore {
       notifications: notifRows.map((r) => JSON.parse(r.json) as NotificationItem),
       reports: reportRows.map((r) => JSON.parse(r.json) as ModerationReport),
       auditLogs: auditRows.map((r) => JSON.parse(r.json) as AuditLogEntry),
+      friendRequests: (() => {
+        const row = this.db.prepare('SELECT value FROM meta WHERE key = ?').get('friendRequests') as { value: string } | undefined;
+        try { return row ? JSON.parse(row.value) as FriendRequest[] : []; } catch { return []; }
+      })(),
       adminPasscodeHash: adminRow?.value || undefined,
     };
   }
@@ -327,6 +333,9 @@ export class MessengerStore {
       for (const entry of snapshot.auditLogs) {
         insertAudit.run(entry.id, entry.createdAt, JSON.stringify(entry));
       }
+
+      this.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+        .run('friendRequests', JSON.stringify(snapshot.friendRequests ?? []));
 
       if (snapshot.adminPasscodeHash) {
         this.db

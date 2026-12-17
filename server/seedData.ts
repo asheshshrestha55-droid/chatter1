@@ -2,6 +2,7 @@ import type {
   AuditLogEntry,
   Conversation,
   FeedPost,
+  FriendRequest,
   Message,
   ModerationReport,
   NotificationItem,
@@ -25,6 +26,7 @@ export interface MessengerStoreData {
   notifications: NotificationItem[];
   reports: ModerationReport[];
   auditLogs: AuditLogEntry[];
+  friendRequests: FriendRequest[];
   adminPasscodeHash?: string;
 }
 
@@ -38,5 +40,6 @@ export function createSeedData(): MessengerStoreData {
     notifications: [],
     reports: [],
     auditLogs: [],
+    friendRequests: [],
   };
 }
