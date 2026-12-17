@@ -53,9 +53,13 @@ function removeBundledDemoRecords(data: MessengerStoreData): MessengerStoreData 
   );
   if (removedUserIds.size === 0) return data;
 
-  const conversations = data.conversations.filter(
-    (conversation) => !conversation.participantIds.some((id) => removedUserIds.has(id))
-  );
+  const conversations = data.conversations
+    .map((conversation) => ({
+      ...conversation,
+      participantIds: conversation.participantIds.filter((id) => !removedUserIds.has(id)),
+      mutedBy: conversation.mutedBy.filter((id) => !removedUserIds.has(id)),
+    }))
+    .filter((conversation) => conversation.participantIds.length >= 2);
   const conversationIds = new Set(conversations.map((conversation) => conversation.id));
   return {
     ...data,
