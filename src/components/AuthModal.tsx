@@ -21,6 +21,10 @@ export function AuthModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [verificationStep, setVerificationStep] = useState(false);
+  const [verificationToken, setVerificationToken] = useState<string | null>(null);
+  const [verificationCode, setVerificationCode] = useState('');
+  const [previewVerificationCode, setPreviewVerificationCode] = useState<string | null>(null);
 
   // Sign-in state
   const [loginIdentifier, setLoginIdentifier] = useState(prefillIdentifier);
@@ -97,17 +101,52 @@ export function AuthModal({
       const payload = (await response.json()) as {
         token?: string;
         user?: UserProfile;
+        verificationPreviewCode?: string;
         error?: string;
       };
       if (!response.ok || !payload.token || !payload.user) {
         throw new Error(payload.error ?? 'Unable to create account.');
       }
-      onAuthSuccess(payload.token, payload.user);
-      onClose();
+      setVerificationToken(payload.token);
+      setPreviewVerificationCode(payload.verificationPreviewCode ?? null);
+      setVerificationStep(true);
+      setStatusMsg(`We sent a 6-digit verification code to ${regEmail.trim()}. Check your inbox and spam folder.`);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Unable to create account.'
       );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleVerifyEmail = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setIsSubmitting(true);
+    try {
+      if (!verificationToken) {
+        throw new Error('Your signup session has expired. Please sign in and request a new verification code.');
+      }
+      const response = await fetch('/api/auth/verify-confirm', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${verificationToken}`,
+        },
+        body: JSON.stringify({ code: verificationCode.trim() }),
+      });
+      const payload = (await response.json()) as {
+        user?: UserProfile;
+        error?: string;
+      };
+      if (!response.ok || !payload.user) {
+        throw new Error(payload.error ?? 'Unable to verify your email.');
+      }
+      onAuthSuccess(verificationToken, payload.user);
+      onClose();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to verify your email.');
     } finally {
       setIsSubmitting(false);
     }
@@ -268,7 +307,45 @@ export function AuthModal({
             </div>
           )}
 
-          {tab === 'register' && (
+          {tab === 'register' && verificationStep && (
+            <form onSubmit={handleVerifyEmail} className="space-y-4">
+              <p className="text-sm leading-relaxed text-[#65676B] dark:text-[#B0B3B8]">
+                Enter the 6-digit code we emailed to <strong>{regEmail}</strong>. The code expires in 15 minutes.
+              </p>
+              {previewVerificationCode && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+                  Preview code: <span className="font-mono font-bold tracking-wider">{previewVerificationCode}</span>
+                </div>
+              )}
+              <div>
+                <label htmlFor="verification-code" className="mb-1 block text-xs font-semibold text-[#050505] dark:text-[#E4E6EB]">
+                  6-digit verification code
+                </label>
+                <input
+                  id="verification-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  required
+                  pattern="\\d{6}"
+                  maxLength={6}
+                  value={verificationCode}
+                  onChange={(e) => setVerificationCode(e.target.value.replace(/\\D/g, '').slice(0, 6))}
+                  placeholder="123456"
+                  className="w-full rounded-xl border border-slate-200 bg-[#F7F8FA] px-3 py-3 font-mono text-center text-lg tracking-[0.4em] text-[#050505] focus:border-[#0084FF] focus:bg-white focus:outline-none dark:border-[#3A3B3C] dark:bg-[#18191A] dark:text-[#E4E6EB]"
+                />
+              </div>
+              <button type="submit" disabled={isSubmitting || verificationCode.length !== 6} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0084FF] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0073E6] disabled:opacity-50">
+                <Check className="h-4 w-4" />
+                <span>{isSubmitting ? 'Verifying...' : 'Verify Email'}</span>
+              </button>
+              <button type="button" onClick={() => { setVerificationStep(false); setVerificationCode(''); setStatusMsg(null); }} className="w-full rounded-xl px-3 py-2 text-xs font-semibold text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]">
+                Back to sign up
+              </button>
+            </form>
+          )}
+
+          {tab === 'register' && !verificationStep && (
             <form onSubmit={handleRegister} className="space-y-3.5">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
