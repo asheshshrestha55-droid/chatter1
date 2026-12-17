@@ -3,7 +3,6 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   createSeedData,
-  createSeedFeedPosts,
   type MessengerStoreData,
   type StoredUserRecord,
 } from './seedData.ts';
@@ -38,6 +37,42 @@ function normalizeUserRecord(u: StoredUserRecord, idx: number): StoredUserRecord
   if (typeof next.emailVerified !== 'boolean') next.emailVerified = !next.passwordHash;
   if (!Array.isArray(next.blockedUserIds)) next.blockedUserIds = [];
   return next;
+}
+
+const BUNDLED_DEMO_USER_IDS = new Set([
+  'u_maya',
+  'u_marcus',
+  'u_elena',
+  'u_devon',
+  'u_soren',
+]);
+
+function removeBundledDemoRecords(data: MessengerStoreData): MessengerStoreData {
+  const removedUserIds = new Set(
+    data.users.filter((user) => BUNDLED_DEMO_USER_IDS.has(user.id)).map((user) => user.id)
+  );
+  if (removedUserIds.size === 0) return data;
+
+  const conversations = data.conversations.filter(
+    (conversation) => !conversation.participantIds.some((id) => removedUserIds.has(id))
+  );
+  const conversationIds = new Set(conversations.map((conversation) => conversation.id));
+  return {
+    ...data,
+    users: data.users.filter((user) => !removedUserIds.has(user.id)),
+    conversations,
+    messages: data.messages.filter(
+      (message) => conversationIds.has(message.conversationId) && !removedUserIds.has(message.senderId)
+    ),
+    feedPosts: data.feedPosts.filter((post) => !removedUserIds.has(post.authorId)),
+    notifications: data.notifications.filter(
+      (item) => !removedUserIds.has(item.recipientId) && !removedUserIds.has(item.actorId)
+    ),
+    reports: data.reports.filter(
+      (item) => !removedUserIds.has(item.reporterId) && !removedUserIds.has(item.targetOwnerId ?? '')
+    ),
+    auditLogs: data.auditLogs.filter((item) => !removedUserIds.has(item.actorId)),
+  };
 }
 
 export class MessengerStore {
@@ -118,6 +153,14 @@ export class MessengerStore {
     `);
 
     this.data = this.loadInitialData(dbPath === SQLITE_DB_PATH);
+    const cleaned = removeBundledDemoRecords(this.data);
+    if (cleaned !== this.data) {
+      this.data = cleaned;
+      this.writeSnapshotToDb(this.data);
+      const placeholders = Array.from(BUNDLED_DEMO_USER_IDS, () => '?').join(', ');
+      this.db.prepare(`DELETE FROM push_subscriptions WHERE user_id IN (${placeholders})`)
+        .run(...BUNDLED_DEMO_USER_IDS);
+    }
   }
 
   private loadInitialData(allowLegacyMigration: boolean): MessengerStoreData {
@@ -142,9 +185,7 @@ export class MessengerStore {
             users: parsed.users.map((u, idx) => normalizeUserRecord(u, idx)),
             conversations: parsed.conversations,
             messages: parsed.messages,
-            feedPosts: Array.isArray(parsed.feedPosts)
-              ? parsed.feedPosts
-              : createSeedFeedPosts(),
+            feedPosts: Array.isArray(parsed.feedPosts) ? parsed.feedPosts : [],
             notifications: Array.isArray(parsed.notifications)
               ? parsed.notifications
               : [],
