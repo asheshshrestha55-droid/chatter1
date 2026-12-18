@@ -2136,6 +2136,7 @@ async function startServer() {
           text,
           imageUrl,
           imageCaption,
+          audioUrl,
           replyToId,
         } = event.payload;
 
@@ -2179,7 +2180,7 @@ async function startServer() {
           }
         }
 
-        const validation = validateMessagePayload(text ?? '', imageUrl);
+        const validation = validateMessagePayload(text ?? '', imageUrl, audioUrl);
         if (!validation.valid) {
           ws.send(
             JSON.stringify({
@@ -2199,6 +2200,7 @@ async function startServer() {
           text: trimmedText,
           imageUrl: imageUrl?.trim() || undefined,
           imageCaption: imageCaption?.trim().slice(0, 240) || undefined,
+          audioUrl: audioUrl?.trim() || undefined,
           replyToId: replyToId || undefined,
           createdAt: now,
           reactions: [],
@@ -2235,7 +2237,7 @@ async function startServer() {
             targetId: conv.id,
             previewText: trimmedText
               ? `${sender.name}: ${trimmedText}`
-              : `${sender.name} sent a photo`,
+              : imageUrl ? `${sender.name} sent a photo` : `${sender.name} sent a voice message`,
           });
         }
 
