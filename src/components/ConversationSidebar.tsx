@@ -13,7 +13,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import {
   filterConversations,
   formatShortTimestamp,
@@ -89,7 +89,7 @@ export function ConversationSidebar({
   const [emailSearchError, setEmailSearchError] = useState('');
   const [emailSearchLoading, setEmailSearchLoading] = useState(false);
 
-  const handleEmailSearch = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleEmailSearch = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setEmailSearchError('');
     setEmailSearchResult(null);
