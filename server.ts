@@ -194,8 +194,37 @@ async function startServer() {
     });
   };
 
+  const SESSION_COOKIE_NAME = 'chatter_session';
+  const SESSION_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
+  const readSessionCookie = (req: express.Request): string | null => {
+    const cookieHeader = req.headers.cookie;
+    if (!cookieHeader) return null;
+    const entry = cookieHeader.split(';').map((part) => part.trim())
+      .find((part) => part.startsWith(`${SESSION_COOKIE_NAME}=`));
+    if (!entry) return null;
+    try {
+      return decodeURIComponent(entry.slice(SESSION_COOKIE_NAME.length + 1));
+    } catch {
+      return null;
+    }
+  };
+  const setSessionCookie = (res: express.Response, token: string) => {
+    const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_COOKIE_MAX_AGE_SECONDS}${secure}`
+    );
+  };
+  const clearSessionCookie = (res: express.Response) => {
+    const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`
+    );
+  };
+
   const authenticateRequest = (req: express.Request, allowUnverified = false): SessionClaims | null => {
-    const token = extractBearerToken(req.headers.authorization);
+    const token = extractBearerToken(req.headers.authorization) ?? readSessionCookie(req);
     if (!token) return null;
     const claims = verifySessionToken(token);
     if (!claims) return null;
@@ -487,6 +516,28 @@ async function startServer() {
 
   // --- Authentication, Email Verification, Rate Limiting & Session Revocation ---
 
+  app.get('/api/auth/session', (req, res) => {
+    const token = readSessionCookie(req);
+    const claims = authenticateRequest(req);
+    if (!token || !claims) {
+      clearSessionCookie(res);
+      res.status(401).json({ error: 'No active session.' });
+      return;
+    }
+    const user = store.getSnapshot().users.find((candidate) => candidate.id === claims.userId);
+    if (!user) {
+      clearSessionCookie(res);
+      res.status(401).json({ error: 'Session account not found.' });
+      return;
+    }
+    res.json({ token, user: sanitizeUser(user) });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    clearSessionCookie(res);
+    res.json({ loggedOut: true });
+  });
+
   app.post('/api/auth/register', async (req, res) => {
     if (!enforceRateLimit(req, res, 'auth:register', 10, 5 * 60_000)) return;
     const body = req.body as {
@@ -635,6 +686,8 @@ async function startServer() {
       userId: user.id,
       tokenVersion: user.tokenVersion,
     });
+    setSessionCookie(res, token);
+    setSessionCookie(res, token);
     res.json({ token, user: sanitizeUser(user) });
   });
 
@@ -712,6 +765,8 @@ async function startServer() {
     store.persist();
 
     const sanitized = sanitizeUser(user);
+    const sessionToken = extractBearerToken(req.headers.authorization);
+    if (sessionToken) setSessionCookie(res, sessionToken);
     broadcast({ type: 'user:updated', payload: { user: sanitized } });
     res.json({ user: sanitized });
   });
@@ -813,6 +868,7 @@ async function startServer() {
       userId: user.id,
       tokenVersion: user.tokenVersion,
     });
+    setSessionCookie(res, token);
     broadcast({ type: 'user:updated', payload: { user: sanitized } });
     res.json({ token, user: sanitized });
   });
@@ -863,6 +919,7 @@ async function startServer() {
       tokenVersion: user.tokenVersion,
       admin: claims.admin,
     });
+    setSessionCookie(res, token);
     broadcast({ type: 'user:updated', payload: { user: sanitized } });
     res.json({ token, user: sanitized });
   });
@@ -896,6 +953,7 @@ async function startServer() {
       userId: user.id,
       tokenVersion: user.tokenVersion,
     });
+    setSessionCookie(res, token);
     res.json({
       token,
       user: sanitizeUser(user),
