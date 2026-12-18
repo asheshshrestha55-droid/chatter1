@@ -102,6 +102,7 @@ export default function App() {
 
   const [activeCall, setActiveCall] = useState<{ callId: string; conversationId: string; peerId: string; media: 'audio' | 'video'; status: 'calling' | 'incoming' | 'accepted' | 'declined' | 'ended'; isCaller: boolean } | null>(null);
   const [callSignals, setCallSignals] = useState<CallSignal[]>([]);
+  const [callError, setCallError] = useState('');
   const callSignalSequenceRef = useRef(1);
 
   const [reportTarget, setReportTarget] = useState<{
@@ -441,6 +442,11 @@ export default function App() {
         });
         break;
       }
+      case 'error': {
+        setCallError(event.payload.message);
+        setActiveCall((current) => current ? { ...current, status: 'ended' } : current);
+        break;
+      }
       case 'typing:update': {
         const { conversationId, userId, isTyping } = event.payload;
         setTypingByConv((prev) => {
@@ -473,8 +479,13 @@ export default function App() {
     if (!peerId) return;
     const callId = `call_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
     setCallSignals([]);
+    setCallError('');
     setActiveCall({ callId, conversationId: selectedConversation.id, peerId, media, status: 'calling', isCaller: true });
-    sendEvent({ type: 'call:invite', payload: { callId, conversationId: selectedConversation.id, targetUserId: peerId, media } });
+    const sent = sendEvent({ type: 'call:invite', payload: { callId, conversationId: selectedConversation.id, targetUserId: peerId, media } });
+    if (!sent) {
+      setCallError('Chatter is reconnecting. Please wait a moment and try the call again.');
+      setActiveCall((current) => current ? { ...current, status: 'ended' } : current);
+    }
   };
   const respondToCall = (accept: boolean) => {
     if (!activeCall) return;
@@ -1494,6 +1505,7 @@ export default function App() {
         <CallOverlay
           call={activeCall}
           peerName={usersById[activeCall.peerId]?.name ?? 'Chatter contact'}
+          callError={callError}
           signals={callSignals}
           isCaller={activeCall.isCaller}
           onSignal={sendCallSignal}

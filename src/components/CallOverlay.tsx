@@ -20,6 +20,7 @@ export type CallSignal = {
 interface CallOverlayProps {
   call: ActiveCall;
   peerName: string;
+  callError?: string;
   signals: CallSignal[];
   isCaller: boolean;
   onSignal: (signal: { callId: string; conversationId: string; targetUserId: string; kind: 'description' | 'candidate'; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => void;
@@ -32,6 +33,7 @@ interface CallOverlayProps {
 export function CallOverlay({
   call,
   peerName,
+  callError = '',
   signals,
   isCaller,
   onSignal,
@@ -299,6 +301,7 @@ export function CallOverlay({
         )}
         {call.media === 'audio' && <audio ref={remoteAudioRef} autoPlay />}
 
+        {callError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-200 sm:mx-6">{callError}</p>}
         {mediaError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-200 sm:mx-6">{mediaError}</p>}
 
         <footer className="flex flex-wrap items-center justify-center gap-3 px-4 py-5">
