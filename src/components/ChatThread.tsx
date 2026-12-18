@@ -42,6 +42,7 @@ interface ChatThreadProps {
   onlineUserIds: Set<string>;
   typingUserIds: string[];
   currentUser: UserProfile;
+  authToken: string;
   showInfoDrawer: boolean;
   onToggleInfoDrawer: () => void;
   onBackMobile: () => void;
@@ -67,6 +68,7 @@ export function ChatThread({
   onlineUserIds,
   typingUserIds,
   currentUser,
+  authToken,
   showInfoDrawer,
   onToggleInfoDrawer,
   onBackMobile,
@@ -177,7 +179,7 @@ export function ChatThread({
     setUploadError(null);
     setIsUploadingImage(true);
     try {
-      const uploadedUrl = await uploadImageFile(file);
+      const uploadedUrl = await uploadImageFile(file, 1600, authToken);
       setPendingImageUrl(uploadedUrl);
     } catch (err) {
       setUploadError(

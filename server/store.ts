@@ -69,6 +69,7 @@ function removeBundledDemoRecords(data: MessengerStoreData): MessengerStoreData 
       (message) => conversationIds.has(message.conversationId) && !removedUserIds.has(message.senderId)
     ),
     feedPosts: data.feedPosts.filter((post) => !removedUserIds.has(post.authorId)),
+    stories: (data.stories ?? []).filter((story) => !removedUserIds.has(story.authorId)),
     notifications: data.notifications.filter(
       (item) => !removedUserIds.has(item.recipientId) && !removedUserIds.has(item.actorId)
     ),
@@ -147,7 +148,7 @@ export class MessengerStore {
       );
       let data: MessengerStoreData;
       if (result.rows[0]?.data) {
-        data = result.rows[0].data;
+        data = { ...result.rows[0].data, stories: Array.isArray(result.rows[0].data.stories) ? result.rows[0].data.stories : [] };
       } else {
         data = createSeedData();
         // Preserve a legacy JSON snapshot if one exists on this server.
@@ -160,6 +161,7 @@ export class MessengerStore {
                 conversations: parsed.conversations,
                 messages: parsed.messages,
                 feedPosts: Array.isArray(parsed.feedPosts) ? parsed.feedPosts : [],
+                stories: Array.isArray(parsed.stories) ? parsed.stories : [],
                 notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
                 reports: Array.isArray(parsed.reports) ? parsed.reports : [],
                 auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
