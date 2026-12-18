@@ -2,7 +2,6 @@ import {
   Bell,
   Camera,
   Image as ImageIcon,
-  KeyRound,
   MessageCircle,
   Moon,
   Newspaper,
@@ -25,7 +24,6 @@ interface NavRailProps {
   isDark: boolean;
   onToggleTheme: () => void;
   onOpenMyProfile: () => void;
-  onOpenAuthModal: () => void;
   onOpenNotifications: () => void;
 }
 
@@ -38,7 +36,6 @@ export function NavRail({
   isDark,
   onToggleTheme,
   onOpenMyProfile,
-  onOpenAuthModal,
   onOpenNotifications,
 }: NavRailProps) {
   const navItems: {
@@ -122,16 +119,6 @@ export function NavRail({
               {unreadNotifications > 99 ? '99+' : unreadNotifications}
             </span>
           )}
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenAuthModal}
-          aria-label="Sign in, create account, or reset password"
-          title="Account & Password"
-          className="flex h-10 w-10 items-center justify-center rounded-xl text-[#65676B] transition-colors hover:bg-slate-100 hover:text-[#050505] focus-visible:outline-2 focus-visible:outline-[#0084FF] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C] dark:hover:text-[#E4E6EB]"
-        >
-          <KeyRound className="h-5 w-5" />
         </button>
 
         <button
