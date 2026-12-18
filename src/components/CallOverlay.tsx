@@ -227,7 +227,7 @@ export function CallOverlay({
             <h2 className="truncate text-base font-semibold">{call.media === 'video' ? 'Video call' : 'Voice call'} · {peerName}</h2>
             <p className="text-xs text-white/65">{call.status === 'incoming' ? 'Incoming call' : call.status === 'calling' ? 'Calling…' : connectionState}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close call window" className="rounded-full px-3 py-1.5 text-sm text-white/75 hover:bg-white/10">Close</button>
+          <button type="button" onClick={() => call.status === 'incoming' ? onDecline() : call.status === 'calling' || call.status === 'accepted' ? onEnd() : onClose()} aria-label="Close call window" className="rounded-full px-3 py-1.5 text-sm text-white/75 hover:bg-white/10">Close</button>
         </header>
 
         {call.media === 'video' && (
@@ -243,7 +243,7 @@ export function CallOverlay({
             <p className="mt-3 text-sm text-white/75">{call.status === 'incoming' ? 'Incoming voice call' : call.status === 'calling' ? 'Ringing…' : connectionState}</p>
           </div>
         )}
-        <audio ref={remoteAudioRef} autoPlay />
+        {call.media === 'audio' && <audio ref={remoteAudioRef} autoPlay />}
 
         {mediaError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-200 sm:mx-6">{mediaError}</p>}
 
