@@ -1034,6 +1034,42 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  // Search for an account by exact email without exposing the address in directory results.
+  app.get('/api/users/search', (req, res) => {
+    if (!enforceRateLimit(req, res, 'users:email-search', 10, 5 * 60_000)) return;
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const email = typeof req.query.email === 'string' ? req.query.email.trim().toLowerCase() : '';
+    if (!EMAIL_PATTERN.test(email)) {
+      res.status(400).json({ error: 'Enter a valid email address.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const requester = data.users.find((item) => item.id === claims.userId);
+    const target = data.users.find((item) => item.email.toLowerCase() === email && item.emailVerified && !item.isSuspended);
+    if (!requester || !target || target.id === requester.id ||
+        (requester.blockedUserIds ?? []).includes(target.id) ||
+        (target.blockedUserIds ?? []).includes(requester.id)) {
+      res.status(404).json({ error: 'No available verified Chatter account found with that email.' });
+      return;
+    }
+    const existing = data.friendRequests.find((item) =>
+      (item.senderId === requester.id && item.recipientId === target.id) ||
+      (item.senderId === target.id && item.recipientId === requester.id)
+    );
+    if (existing?.status === 'accepted') {
+      res.status(409).json({ error: 'You are already contacts.' });
+      return;
+    }
+    const user = sanitizeUser(target);
+    user.email = '';
+    user.blockedUserIds = [];
+    res.json({ user });
+  });
+
   // --- Friend / contact requests ---
 
   app.get('/api/friend-requests', (req, res) => {
