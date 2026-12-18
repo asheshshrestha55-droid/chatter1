@@ -2257,47 +2257,23 @@ async function startServer() {
         return;
       }
 
-      if (event.type === 'live:request') {
+      if (event.type === 'live:join') {
         const entry = liveRooms.get(event.payload?.roomId);
         if (!entry || entry.room.hostId === authedUserId || entry.participants.has(authedUserId)) return;
         const host = data.users.find((user) => user.id === entry.room.hostId);
         const viewer = data.users.find((user) => user.id === authedUserId);
         if (!host || !viewer || (host.blockedUserIds ?? []).includes(authedUserId) || (viewer.blockedUserIds ?? []).includes(host.id)) {
-          ws.send(JSON.stringify({ type: 'live:error', payload: { message: 'You cannot request access to this live stream.' } } satisfies WsServerEvent));
+          ws.send(JSON.stringify({ type: 'live:error', payload: { message: 'You cannot watch this live stream.' } } satisfies WsServerEvent));
           return;
         }
         if (entry.room.viewerIds.length >= 3) {
-          ws.send(JSON.stringify({ type: 'live:error', payload: { message: 'This free live stream is full.' } } satisfies WsServerEvent));
+          ws.send(JSON.stringify({ type: 'live:error', payload: { message: 'This free live stream is full. Try again later.' } } satisfies WsServerEvent));
           return;
         }
-        if (entry.pendingRequests.has(authedUserId)) {
-          ws.send(JSON.stringify({ type: 'live:request-status', payload: { roomId: entry.room.id, status: 'pending' } } satisfies WsServerEvent));
-          return;
-        }
-        entry.pendingRequests.add(authedUserId);
-        sendToUser(entry.room.hostId, { type: 'live:request-received', payload: { roomId: entry.room.id, user: { id: viewer.id, name: viewer.name, avatarUrl: viewer.avatarUrl } } });
-        ws.send(JSON.stringify({ type: 'live:request-status', payload: { roomId: entry.room.id, status: 'pending' } } satisfies WsServerEvent));
-        return;
-      }
-
-      if (event.type === 'live:approve' || event.type === 'live:deny') {
-        const entry = liveRooms.get(event.payload?.roomId);
-        const targetId = event.payload?.targetUserId;
-        if (!entry || entry.room.hostId !== authedUserId || !targetId || !entry.pendingRequests.has(targetId)) return;
-        entry.pendingRequests.delete(targetId);
-        if (event.type === 'live:approve') {
-          if (entry.room.viewerIds.length >= 3) {
-            sendToUser(targetId, { type: 'live:error', payload: { message: 'This free live stream is full.' } });
-            return;
-          }
-          entry.participants.add(targetId);
-          if (!entry.room.viewerIds.includes(targetId)) entry.room.viewerIds.push(targetId);
-          sendToUser(targetId, { type: 'live:joined', payload: { room: { ...entry.room, viewerIds: [...entry.room.viewerIds] } } });
-          sendToUser(targetId, { type: 'live:request-status', payload: { roomId: entry.room.id, status: 'approved' } });
-          sendToUser(entry.room.hostId, { type: 'live:peer-joined', payload: { roomId: entry.room.id, userId: targetId } });
-        } else {
-          sendToUser(targetId, { type: 'live:request-status', payload: { roomId: entry.room.id, status: 'denied' } });
-        }
+        entry.participants.add(authedUserId);
+        if (!entry.room.viewerIds.includes(authedUserId)) entry.room.viewerIds.push(authedUserId);
+        sendToUser(authedUserId, { type: 'live:joined', payload: { room: { ...entry.room, viewerIds: [...entry.room.viewerIds] } } });
+        sendToUser(entry.room.hostId, { type: 'live:peer-joined', payload: { roomId: entry.room.id, userId: authedUserId } });
         broadcastLiveRooms();
         return;
       }
