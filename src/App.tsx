@@ -47,6 +47,7 @@ export default function App() {
   // Session tokens are kept strictly in React memory (never persisted in localStorage)
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [isSessionChecking, setIsSessionChecking] = useState(true);
 
   const [currentUserId, setCurrentUserId] = useState<string>('');
   const currentUserIdRef = useRef<string>(currentUserId);
@@ -122,7 +123,41 @@ export default function App() {
     }
   }, [isDark]);
 
+  useEffect(() => {
+    let active = true;
+    const restoreSession = async () => {
+      try {
+        const response = await fetch('/api/auth/session', {
+          credentials: 'same-origin',
+        });
+        if (!active) return;
+        if (response.ok) {
+          const payload = (await response.json()) as {
+            token?: string;
+            user?: UserProfile;
+          };
+          if (payload.token && payload.user) {
+            setAuthToken(payload.token);
+            setCurrentUserId(payload.user.id);
+            setUsers([payload.user]);
+          }
+        } else {
+          setAuthModalState({ open: true, tab: 'signin' });
+        }
+      } catch {
+        if (active) setLoadError('Could not check your saved sign-in session. Please refresh the page.');
+      } finally {
+        if (active) setIsSessionChecking(false);
+      }
+    };
+    void restoreSession();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const fetchBootstrap = useCallback(async () => {
+    if (isSessionChecking) return;
     if (!authToken) {
       setUsers([]);
       setConversations([]);
@@ -161,7 +196,7 @@ export default function App() {
     } finally {
       setIsLoading(false);
     }
-  }, [authToken]);
+  }, [authToken, isSessionChecking]);
 
   useEffect(() => {
     void fetchBootstrap();
@@ -758,6 +793,12 @@ export default function App() {
   };
 
   const handleSwitchUser = (_targetUser: UserProfile) => {
+    if (authToken) {
+      void fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+    }
     setAuthToken(null);
     setAdminToken(null);
     setCurrentUserId('');
@@ -985,7 +1026,7 @@ export default function App() {
     }
   };
 
-  if (!authToken) {
+  if (!authToken && !isSessionChecking) {
     return (
       <div className="flex h-full min-h-screen items-center justify-center bg-white dark:bg-[#18191A]">
         <AuthModal
