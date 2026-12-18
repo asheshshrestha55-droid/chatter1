@@ -526,7 +526,7 @@ async function startServer() {
     }
     const user = store.getSnapshot().users.find((candidate) => candidate.id === claims.userId);
     if (!user) {
-      clearSessionCookie(res);
+      clearSessionCookie(req, res);
       res.status(401).json({ error: 'Session account not found.' });
       return;
     }
@@ -534,7 +534,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/logout', (req, res) => {
-    clearSessionCookie(res);
+    clearSessionCookie(req, res);
     res.json({ loggedOut: true });
   });
 
@@ -867,7 +867,7 @@ async function startServer() {
       userId: user.id,
       tokenVersion: user.tokenVersion,
     });
-    setSessionCookie(res, token);
+    setSessionCookie(req, res, token);
     broadcast({ type: 'user:updated', payload: { user: sanitized } });
     res.json({ token, user: sanitized });
   });
@@ -918,7 +918,7 @@ async function startServer() {
       tokenVersion: user.tokenVersion,
       admin: claims.admin,
     });
-    setSessionCookie(res, token);
+    setSessionCookie(req, res, token);
     broadcast({ type: 'user:updated', payload: { user: sanitized } });
     res.json({ token, user: sanitized });
   });
@@ -952,7 +952,7 @@ async function startServer() {
       userId: user.id,
       tokenVersion: user.tokenVersion,
     });
-    setSessionCookie(res, token);
+    setSessionCookie(req, res, token);
     res.json({
       token,
       user: sanitizeUser(user),
