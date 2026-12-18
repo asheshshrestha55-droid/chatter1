@@ -193,7 +193,7 @@ async function startServer() {
     });
   };
 
-  const authenticateRequest = (req: express.Request): SessionClaims | null => {
+  const authenticateRequest = (req: express.Request, allowUnverified = false): SessionClaims | null => {
     const token = extractBearerToken(req.headers.authorization);
     if (!token) return null;
     const claims = verifySessionToken(token);
@@ -202,6 +202,7 @@ async function startServer() {
     if (
       !user ||
       user.isSuspended ||
+      (!allowUnverified && !user.emailVerified) ||
       user.tokenVersion !== claims.tokenVersion ||
       (claims.admin && user.appRole !== 'admin')
     ) {
@@ -541,7 +542,11 @@ async function startServer() {
     res.status(201).json({
       token,
       user: sanitized,
+      verificationEmailSent: delivery.delivered,
       verificationPreviewCode: delivery.previewCode,
+      message: delivery.delivered
+        ? `Verification code sent to ${newUser.email}.`
+        : 'Your account is pending email verification, but the email could not be sent. Use Resend code to try again.',
     });
   });
 
@@ -570,6 +575,19 @@ async function startServer() {
       res.status(401).json({ error: 'Invalid credentials. Please try again.' });
       return;
     }
+    if (!user.emailVerified) {
+      const verificationToken = signSessionToken({
+        userId: user.id,
+        tokenVersion: user.tokenVersion,
+      });
+      res.status(403).json({
+        error: 'Please verify your email before signing in.',
+        verificationRequired: true,
+        verificationToken,
+        email: user.email,
+      });
+      return;
+    }
     if (user.isSuspended) {
       res
         .status(403)
@@ -589,7 +607,7 @@ async function startServer() {
   // Email verification request & confirm
   app.post('/api/auth/verify-request', async (req, res) => {
     if (!enforceRateLimit(req, res, 'auth:verify-req', 8, 5 * 60_000)) return;
-    const claims = authenticateRequest(req);
+    const claims = authenticateRequest(req, true);
     if (!claims) {
       res.status(401).json({ error: 'Authentication required.' });
       return;
@@ -621,14 +639,15 @@ async function startServer() {
     res.json({
       message: delivery.delivered
         ? `Verification code sent to ${user.email}.`
-        : '6-digit email verification code generated (expires in 15 minutes).',
+        : 'Email delivery failed. Please check the email service configuration and try again.',
+      emailSent: delivery.delivered,
       previewCode: delivery.previewCode,
     });
   });
 
   app.post('/api/auth/verify-confirm', (req, res) => {
     if (!enforceRateLimit(req, res, 'auth:verify-confirm', 10, 5 * 60_000)) return;
-    const claims = authenticateRequest(req);
+    const claims = authenticateRequest(req, true);
     if (!claims) {
       res.status(401).json({ error: 'Authentication required.' });
       return;
@@ -740,6 +759,11 @@ async function startServer() {
       !verifySecret(code, user.resetCodeHash)
     ) {
       res.status(400).json({ error: 'Invalid or expired reset code.' });
+      return;
+    }
+
+    if (!user.emailVerified) {
+      res.status(403).json({ error: 'Please verify your email before resetting your password and signing in.' });
       return;
     }
 
