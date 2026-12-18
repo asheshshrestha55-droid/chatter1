@@ -101,6 +101,7 @@ export class MessengerStore {
   private enqueueWrite(label: string, write: () => Promise<unknown>): void {
     this.pendingWrite = this.pendingWrite.then(async () => {
       await write();
+      this.lastWriteError = null;
     }).catch((error: unknown) => {
       this.lastWriteError = error;
       console.error(`Failed to persist Chatter ${label} to Neon:`, error);
