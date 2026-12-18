@@ -70,6 +70,8 @@ export default function App() {
   });
 
   const [activeTab, setActiveTab] = useState<NavTab>('chats');
+  const [showLiveStudio, setShowLiveStudio] = useState(false);
+  const [liveRoomToJoin, setLiveRoomToJoin] = useState<string | null>(null);
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | null
   >(null);
@@ -1240,6 +1242,11 @@ export default function App() {
         <div className="flex h-full min-w-0 flex-1 flex-col">
           <NewsFeed
             posts={feedPosts}
+            liveRooms={liveRooms}
+            liveEvents={liveEvents}
+            sendLiveEvent={sendEvent}
+            onStartLive={() => { setLiveRoomToJoin(null); setShowLiveStudio(true); }}
+            onJoinLive={(roomId) => { setLiveRoomToJoin(roomId); setShowLiveStudio(true); }}
             conversations={conversations}
             usersById={usersById}
             onlineUserIds={onlineUserIds}
@@ -1264,7 +1271,7 @@ export default function App() {
             onOpenImageLightbox={(msg) => setLightboxMessage(msg)}
           />
           <div className="md:hidden flex items-center justify-around border-t border-slate-200 bg-white px-2 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
-            {(['chats', 'feed', 'stories', 'live', 'people', 'media', 'admin'] as NavTab[]).map(
+            {(['chats', 'feed', 'stories', 'people', 'media', 'admin'] as NavTab[]).map(
               (t) => (
                 <button
                   key={t}
@@ -1288,19 +1295,21 @@ export default function App() {
         <div className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
           <Stories authToken={authToken ?? ''} currentUser={currentUser} usersById={usersById} onSendReply={handleSendStoryReply} />
           <div className="md:hidden flex items-center justify-around border-t border-slate-200 bg-white px-1 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
-            {(['chats', 'feed', 'stories', 'live', 'people', 'media', 'admin'] as NavTab[]).map((t) => (
+            {(['chats', 'feed', 'stories', 'people', 'media', 'admin'] as NavTab[]).map((t) => (
               <button key={t} type="button" onClick={() => setActiveTab(t)} className={`min-h-[40px] flex-1 rounded-lg text-[10px] font-semibold capitalize ${activeTab === t ? 'text-[#0084FF]' : 'text-[#65676B] dark:text-[#B0B3B8]'}`}>{t}</button>
             ))}
           </div>
         </div>
       )}
 
-      {activeTab === 'live' && (
+      {showLiveStudio && (
         <LivePage
           currentUser={currentUser}
           rooms={liveRooms}
           events={liveEvents}
           sendEvent={sendEvent}
+          initialRoomId={liveRoomToJoin}
+          onClose={() => { setShowLiveStudio(false); setLiveRoomToJoin(null); }}
         />
       )}
 
@@ -1328,7 +1337,7 @@ export default function App() {
             }
           />
           <div className="md:hidden flex items-center justify-around border-t border-slate-200 bg-white px-2 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
-            {(['chats', 'feed', 'stories', 'live', 'people', 'media', 'admin'] as NavTab[]).map(
+            {(['chats', 'feed', 'stories', 'people', 'media', 'admin'] as NavTab[]).map(
               (t) => (
                 <button
                   key={t}
