@@ -172,6 +172,11 @@ export interface BootstrapPayload {
 
 export type WsClientEvent =
   | { type: 'auth:identify'; token: string }
+  | { type: 'live:list' }
+  | { type: 'live:start'; payload: { title: string } }
+  | { type: 'live:join' | 'live:leave'; payload: { roomId: string } }
+  | { type: 'live:signal'; payload: { roomId: string; targetUserId: string; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } }
+  | { type: 'live:comment'; payload: { roomId: string; text: string } }
   | {
       type: 'message:send';
       payload: {
@@ -213,6 +218,14 @@ export type WsClientEvent =
 
 export type WsServerEvent =
   | { type: 'presence:update'; payload: { onlineUserIds: string[] } }
+  | { type: 'live:list'; payload: { rooms: LiveRoom[] } }
+  | { type: 'live:started'; payload: { room: LiveRoom } }
+  | { type: 'live:joined'; payload: { room: LiveRoom } }
+  | { type: 'live:peer-joined' | 'live:peer-left'; payload: { roomId: string; userId: string } }
+  | { type: 'live:signal'; payload: { roomId: string; fromUserId: string; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } }
+  | { type: 'live:comment'; payload: { roomId: string; comment: LiveComment } }
+  | { type: 'live:ended'; payload: { roomId: string } }
+  | { type: 'live:error'; payload: { message: string } }
   | { type: 'message:created'; payload: { message: Message; clientTempId?: string } }
   | { type: 'message:updated'; payload: { message: Message } }
   | { type: 'message:deleted'; payload: { messageId: string; conversationId: string } }
@@ -228,3 +241,22 @@ export type WsServerEvent =
   | { type: 'call:invite' | 'call:accept' | 'call:decline' | 'call:end'; payload: { callId: string; conversationId: string; fromUserId: string; media: 'audio' | 'video' } }
   | { type: 'call:signal'; payload: { callId: string; conversationId: string; fromUserId: string; kind: 'description' | 'candidate'; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } }
   | { type: 'error'; payload: { message: string } };
+
+
+export interface LiveRoom {
+  id: string;
+  title: string;
+  hostId: string;
+  hostName: string;
+  viewerIds: string[];
+  startedAt: number;
+}
+
+export interface LiveComment {
+  id: string;
+  userId: string;
+  userName: string;
+  text: string;
+  createdAt: number;
+}
+
