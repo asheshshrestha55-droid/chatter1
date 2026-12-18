@@ -101,7 +101,7 @@ export default function App() {
   desktopAlertsRef.current = desktopAlertsEnabled;
 
   const [activeCall, setActiveCall] = useState<{ callId: string; conversationId: string; peerId: string; media: 'audio' | 'video'; status: 'calling' | 'incoming' | 'accepted' | 'declined' | 'ended'; isCaller: boolean } | null>(null);
-  const [callSignal, setCallSignal] = useState<CallSignal | null>(null);
+  const [callSignals, setCallSignals] = useState<CallSignal[]>([]);
   const callSignalSequenceRef = useRef(1);
 
   const [reportTarget, setReportTarget] = useState<{
@@ -426,7 +426,7 @@ export default function App() {
         break;
       }
       case 'call:signal': {
-        setCallSignal({ ...event.payload, sequence: callSignalSequenceRef.current++ });
+        setCallSignals((prev) => [...prev, { ...event.payload, sequence: callSignalSequenceRef.current++ }].slice(-100));
         break;
       }
       case 'call:invite':
@@ -472,7 +472,7 @@ export default function App() {
     const peerId = selectedConversation.participantIds.find((id) => id !== currentUser.id);
     if (!peerId) return;
     const callId = `call_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-    setCallSignal(null);
+    setCallSignals([]);
     setActiveCall({ callId, conversationId: selectedConversation.id, peerId, media, status: 'calling', isCaller: true });
     sendEvent({ type: 'call:invite', payload: { callId, conversationId: selectedConversation.id, targetUserId: peerId, media } });
   };
@@ -1493,7 +1493,7 @@ export default function App() {
         <CallOverlay
           call={activeCall}
           peerName={usersById[activeCall.peerId]?.name ?? 'Chatter contact'}
-          signal={callSignal}
+          signals={callSignals}
           isCaller={activeCall.isCaller}
           onSignal={sendCallSignal}
           onAccept={() => respondToCall(true)}
