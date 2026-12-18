@@ -1026,7 +1026,7 @@ export default function App() {
     }
   };
 
-  if (!authToken) {
+  if (!authToken && !isSessionChecking) {
     return (
       <div className="flex h-full min-h-screen items-center justify-center bg-white dark:bg-[#18191A]">
         <AuthModal
