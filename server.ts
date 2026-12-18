@@ -115,7 +115,7 @@ async function startServer() {
   });
 
   const socketToUser = new Map<WebSocket, string>();
-  const liveRooms = new Map<string, { room: LiveRoom; participants: Set<string> }>();
+  const liveRooms = new Map<string, { room: LiveRoom; participants: Set<string>; pendingRequests: Set<string> }>();
   const getPublicLiveRooms = (): LiveRoom[] => Array.from(liveRooms.values()).map(({ room }) => ({ ...room, viewerIds: [...room.viewerIds] }));
   const rateLimitBuckets = new Map<string, number[]>();
 
@@ -2249,30 +2249,54 @@ async function startServer() {
         }
         const host = data.users.find((user) => user.id === authedUserId);
         if (!host) return;
-        const room: LiveRoom = { id: crypto.randomUUID(), title, hostId: authedUserId, hostName: host.name, viewerIds: [], startedAt: Date.now() };
-        liveRooms.set(room.id, { room, participants: new Set([authedUserId]) });
+        const room: LiveRoom = { id: crypto.randomUUID(), title, hostId: authedUserId, hostName: host.name, viewerIds: [], startedAt: Date.now(), feedComments: [], reactionUserIds: {} };
+        liveRooms.set(room.id, { room, participants: new Set([authedUserId]), pendingRequests: new Set() });
         broadcast({ type: 'live:started', payload: { room } });
         broadcastLiveRooms();
         return;
       }
 
-      if (event.type === 'live:join') {
+      if (event.type === 'live:request') {
         const entry = liveRooms.get(event.payload?.roomId);
-        if (!entry || entry.room.hostId === authedUserId) return;
+        if (!entry || entry.room.hostId === authedUserId || entry.participants.has(authedUserId)) return;
         const host = data.users.find((user) => user.id === entry.room.hostId);
         const viewer = data.users.find((user) => user.id === authedUserId);
         if (!host || !viewer || (host.blockedUserIds ?? []).includes(authedUserId) || (viewer.blockedUserIds ?? []).includes(host.id)) {
-          ws.send(JSON.stringify({ type: 'live:error', payload: { message: 'You cannot join this live stream.' } } satisfies WsServerEvent));
+          ws.send(JSON.stringify({ type: 'live:error', payload: { message: 'You cannot request access to this live stream.' } } satisfies WsServerEvent));
           return;
         }
-        if (!entry.participants.has(authedUserId) && entry.room.viewerIds.length >= 3) {
-          ws.send(JSON.stringify({ type: 'live:error', payload: { message: 'This free live stream is full. Try another one.' } } satisfies WsServerEvent));
+        if (entry.room.viewerIds.length >= 3) {
+          ws.send(JSON.stringify({ type: 'live:error', payload: { message: 'This free live stream is full.' } } satisfies WsServerEvent));
           return;
         }
-        entry.participants.add(authedUserId);
-        if (!entry.room.viewerIds.includes(authedUserId)) entry.room.viewerIds.push(authedUserId);
-        ws.send(JSON.stringify({ type: 'live:joined', payload: { room: { ...entry.room, viewerIds: [...entry.room.viewerIds] } } } satisfies WsServerEvent));
-        sendToUser(entry.room.hostId, { type: 'live:peer-joined', payload: { roomId: entry.room.id, userId: authedUserId } });
+        if (entry.pendingRequests.has(authedUserId)) {
+          ws.send(JSON.stringify({ type: 'live:request-status', payload: { roomId: entry.room.id, status: 'pending' } } satisfies WsServerEvent));
+          return;
+        }
+        entry.pendingRequests.add(authedUserId);
+        sendToUser(entry.room.hostId, { type: 'live:request-received', payload: { roomId: entry.room.id, user: { id: viewer.id, name: viewer.name, avatarUrl: viewer.avatarUrl } } });
+        ws.send(JSON.stringify({ type: 'live:request-status', payload: { roomId: entry.room.id, status: 'pending' } } satisfies WsServerEvent));
+        return;
+      }
+
+      if (event.type === 'live:approve' || event.type === 'live:deny') {
+        const entry = liveRooms.get(event.payload?.roomId);
+        const targetId = event.payload?.targetUserId;
+        if (!entry || entry.room.hostId !== authedUserId || !targetId || !entry.pendingRequests.has(targetId)) return;
+        entry.pendingRequests.delete(targetId);
+        if (event.type === 'live:approve') {
+          if (entry.room.viewerIds.length >= 3) {
+            sendToUser(targetId, { type: 'live:error', payload: { message: 'This free live stream is full.' } });
+            return;
+          }
+          entry.participants.add(targetId);
+          if (!entry.room.viewerIds.includes(targetId)) entry.room.viewerIds.push(targetId);
+          sendToUser(targetId, { type: 'live:joined', payload: { room: { ...entry.room, viewerIds: [...entry.room.viewerIds] } } });
+          sendToUser(targetId, { type: 'live:request-status', payload: { roomId: entry.room.id, status: 'approved' } });
+          sendToUser(entry.room.hostId, { type: 'live:peer-joined', payload: { roomId: entry.room.id, userId: targetId } });
+        } else {
+          sendToUser(targetId, { type: 'live:request-status', payload: { roomId: entry.room.id, status: 'denied' } });
+        }
         broadcastLiveRooms();
         return;
       }
@@ -2300,15 +2324,28 @@ async function startServer() {
         return;
       }
 
+      if (event.type === 'live:react') {
+        const entry = liveRooms.get(event.payload?.roomId);
+        const emoji = typeof event.payload?.emoji === 'string' ? event.payload.emoji : '';
+        if (!entry || !['❤️', '👍', '😂', '😮', '🔥'].includes(emoji)) return;
+        const users = entry.room.reactionUserIds[emoji] ?? [];
+        entry.room.reactionUserIds[emoji] = users.includes(authedUserId)
+          ? users.filter((id) => id !== authedUserId)
+          : [...users, authedUserId];
+        broadcast({ type: 'live:reaction', payload: { roomId: entry.room.id, reactionUserIds: entry.room.reactionUserIds } });
+        broadcastLiveRooms();
+        return;
+      }
+
       if (event.type === 'live:comment') {
         const entry = liveRooms.get(event.payload?.roomId);
         const text = typeof event.payload?.text === 'string' ? event.payload.text.trim() : '';
-        if (!entry || !entry.participants.has(authedUserId) || !text || text.length > 240) return;
+        if (!entry || !text || text.length > 240) return;
         const author = data.users.find((user) => user.id === authedUserId);
         if (!author) return;
         const comment = { id: crypto.randomUUID(), userId: authedUserId, userName: author.name, text, createdAt: Date.now() };
         const outgoing: WsServerEvent = { type: 'live:comment', payload: { roomId: entry.room.id, comment } };
-        for (const userId of entry.participants) sendToUser(userId, outgoing);
+        broadcast(outgoing);
         return;
       }
 
