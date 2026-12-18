@@ -180,7 +180,14 @@ export function ChatThread({
   const startVoiceRecording = async () => {
     setVoiceError(null);
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setVoiceError('Voice recording is not supported by this browser.');
+      const reason = !window.isSecureContext
+        ? 'This page is not in a secure HTTPS context.'
+        : !navigator.mediaDevices?.getUserMedia
+          ? 'The browser does not expose the microphone API.'
+          : 'MediaRecorder is not available.';
+      const details = `Secure context: ${window.isSecureContext}; protocol: ${window.location.protocol}; microphone API: ${Boolean(navigator.mediaDevices?.getUserMedia)}; MediaRecorder: ${typeof MediaRecorder}.`;
+      console.error('[Chatter voice diagnostic]', reason, details);
+      setVoiceError(`Voice recording unavailable. ${reason} ${details}`);
       return;
     }
     try {
@@ -226,22 +233,30 @@ export function ChatThread({
       recorder.start();
       setIsRecordingVoice(true);
     } catch (error) {
-      const name = error instanceof DOMException ? error.name : '';
+      const name = error instanceof DOMException ? error.name : error instanceof Error ? error.name : 'UnknownError';
+      const detail = error instanceof Error ? error.message : String(error);
+      let permissionState = 'unavailable';
+      try {
+        const permission = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+        permissionState = permission.state;
+      } catch {
+        // Some browsers do not expose microphone permission status.
+      }
+      const environment = `secureContext=${window.isSecureContext}; protocol=${window.location.protocol}; mediaDevices=${Boolean(navigator.mediaDevices)}; getUserMedia=${Boolean(navigator.mediaDevices?.getUserMedia)}; permission=${permissionState}`;
+      console.error('[Chatter voice diagnostic]', { name, detail, environment, error });
       const message =
         name === 'NotAllowedError' || name === 'PermissionDeniedError'
-          ? 'Chrome blocked microphone access. Allow Microphone for chatter-133o.onrender.com in Chrome site settings, then reload the page.'
+          ? 'Microphone access was blocked by the browser or site permission.'
           : name === 'NotFoundError' || name === 'DevicesNotFoundError'
-            ? 'No microphone was found. Check that your phone has a working microphone.'
+            ? 'No microphone was found.'
             : name === 'NotReadableError' || name === 'TrackStartError'
-              ? 'The microphone is busy or unavailable. Close other apps using it and try again.'
+              ? 'The microphone is busy or unavailable.'
               : name === 'SecurityError'
-                ? 'The browser blocked microphone access for security reasons. Open Chatter using its HTTPS address.'
+                ? 'The browser blocked microphone access for security reasons.'
                 : name === 'OverconstrainedError'
-                  ? 'The microphone does not support the requested audio settings. Try another microphone.'
-                  : error instanceof Error
-                    ? `Could not start microphone: ${error.name || error.message}`
-                    : 'Could not start microphone. Check Chrome microphone permission and try again.';
-      setVoiceError(message);
+                  ? 'The microphone does not support the requested audio settings.'
+                  : `Microphone request failed: ${name}: ${detail}`;
+      setVoiceError(`Chatter microphone diagnostic — ${message} Details: ${environment}. Error: ${name} — ${detail}`);
       voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
       voiceStreamRef.current = null;
     }
