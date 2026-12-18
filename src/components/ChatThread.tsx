@@ -187,7 +187,7 @@ export function ChatThread({
       recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data); };
       recorder.onerror = () => setVoiceError('Recording failed. Please try again.');
       recorder.onstop = () => {
-        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        const blob = new Blob(chunks, { type: (recorder.mimeType || 'audio/webm').split(';')[0] });
         stream.getTracks().forEach((track) => track.stop());
         voiceStreamRef.current = null;
         if (blob.size === 0) return;
