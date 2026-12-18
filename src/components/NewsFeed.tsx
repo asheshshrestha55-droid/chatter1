@@ -41,6 +41,7 @@ interface NewsFeedProps {
   usersById: Record<string, UserProfile>;
   onlineUserIds: Set<string>;
   currentUser: UserProfile;
+  authToken: string;
   unreadNotifications: number;
   onOpenNotifications: () => void;
   onCreatePost: (input: {
@@ -67,6 +68,7 @@ export function NewsFeed({
   usersById,
   onlineUserIds,
   currentUser,
+  authToken,
   unreadNotifications,
   onOpenNotifications,
   onCreatePost,
@@ -121,7 +123,7 @@ export function NewsFeed({
     setComposerError(null);
     setIsUploading(true);
     try {
-      const url = await uploadImageFile(file, 1600);
+      const url = await uploadImageFile(file, 1600, authToken);
       setPhotoUrl(url);
     } catch (err) {
       setComposerError(
