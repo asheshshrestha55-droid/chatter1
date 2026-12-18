@@ -32,6 +32,7 @@ interface ConversationSidebarProps {
   users: UserProfile[];
   friendRequests: FriendRequest[];
   onSendFriendRequest: (userId: string) => Promise<void>;
+  onSearchByEmail: (email: string) => Promise<UserProfile>;
   onRespondFriendRequest: (requestId: string, action: 'accept' | 'reject') => Promise<void>;
   usersById: Record<string, UserProfile>;
   conversations: Conversation[];
@@ -60,6 +61,7 @@ export function ConversationSidebar({
   users,
   friendRequests,
   onSendFriendRequest,
+  onSearchByEmail,
   onRespondFriendRequest,
   usersById,
   conversations,
@@ -82,6 +84,25 @@ export function ConversationSidebar({
   onOpenNotifications,
 }: ConversationSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [emailSearchQuery, setEmailSearchQuery] = useState('');
+  const [emailSearchResult, setEmailSearchResult] = useState<UserProfile | null>(null);
+  const [emailSearchError, setEmailSearchError] = useState('');
+  const [emailSearchLoading, setEmailSearchLoading] = useState(false);
+
+  const handleEmailSearch = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setEmailSearchError('');
+    setEmailSearchResult(null);
+    setEmailSearchLoading(true);
+    try {
+      const user = await onSearchByEmail(emailSearchQuery);
+      setEmailSearchResult(user);
+    } catch (error) {
+      setEmailSearchError(error instanceof Error ? error.message : 'Email search failed.');
+    } finally {
+      setEmailSearchLoading(false);
+    }
+  };
   const [filterMode, setFilterMode] = useState<'all' | 'unread'>('all');
 
   const filteredConversations = useMemo(
@@ -504,6 +525,44 @@ export function ConversationSidebar({
             <section className="space-y-2">
               <h2 className="px-2 text-sm font-bold text-[#050505] dark:text-[#E4E6EB]">Discover people</h2>
               <p className="px-2 text-xs text-[#65676B] dark:text-[#B0B3B8]">Send a request. People become contacts only after they accept.</p>
+              <form onSubmit={(event) => void handleEmailSearch(event)} className="mx-2 space-y-2 rounded-xl border border-slate-200 p-3 dark:border-[#3A3B3C]">
+                <label htmlFor="people-email-search" className="block text-xs font-semibold text-[#050505] dark:text-[#E4E6EB]">Find someone by email</label>
+                <div className="flex gap-2">
+                  <input
+                    id="people-email-search"
+                    type="email"
+                    required
+                    value={emailSearchQuery}
+                    onChange={(event) => { setEmailSearchQuery(event.target.value); setEmailSearchResult(null); setEmailSearchError(''); }}
+                    placeholder="Enter their email address"
+                    className="min-w-0 flex-1 rounded-lg bg-[#F0F2F5] px-3 py-2 text-sm text-[#050505] outline-none focus:ring-2 focus:ring-[#0084FF] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+                  />
+                  <button type="submit" disabled={emailSearchLoading} className="rounded-lg bg-[#0084FF] px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
+                    {emailSearchLoading ? 'Searching…' : 'Search'}
+                  </button>
+                </div>
+                {emailSearchError && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{emailSearchError}</p>}
+                {emailSearchResult && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F0F2F5] p-2 dark:bg-[#3A3B3C]">
+                    <button type="button" onClick={() => onOpenUserProfile(emailSearchResult)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                      <Avatar name={emailSearchResult.name} src={emailSearchResult.avatarUrl} accentColor={emailSearchResult.accentColor} size="md" />
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-[#050505] dark:text-[#E4E6EB]">{emailSearchResult.name}</span>
+                        <span className="block truncate text-xs text-[#65676B] dark:text-[#B0B3B8]">@{emailSearchResult.username}</span>
+                      </span>
+                    </button>
+                    {acceptedContactIds.has(emailSearchResult.id) ? (
+                      <span className="text-xs font-semibold text-[#65676B] dark:text-[#B0B3B8]">Already contacts</span>
+                    ) : incomingRequests.some((request) => request.senderId === emailSearchResult.id) ? (
+                      <span className="text-xs font-semibold text-[#65676B] dark:text-[#B0B3B8]">Accept request above</span>
+                    ) : outgoingRequestIds.has(emailSearchResult.id) ? (
+                      <span className="text-xs font-semibold text-[#65676B] dark:text-[#B0B3B8]">Pending</span>
+                    ) : (
+                      <button type="button" onClick={() => void onSendFriendRequest(emailSearchResult.id).catch((error: unknown) => window.alert(error instanceof Error ? error.message : 'Request failed'))} className="rounded-lg bg-[#0084FF] px-3 py-1.5 text-xs font-semibold text-white">Add Friend</button>
+                    )}
+                  </div>
+                )}
+              </form>
               {filteredPeople.length === 0 ? <p className="px-3 py-4 text-center text-sm text-[#65676B] dark:text-[#B0B3B8]">No people found.</p> : filteredPeople.map((person) => <div key={person.id} className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2.5 hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]/70">
                 <button type="button" onClick={() => onOpenUserProfile(person)} className="flex min-w-0 flex-1 items-center gap-3 text-left"><Avatar name={person.name} src={person.avatarUrl} accentColor={person.accentColor} size="md" isOnline={person.showActiveStatus && onlineUserIds.has(person.id)} /><span className="min-w-0"><span className="block truncate text-sm font-semibold text-[#050505] dark:text-[#E4E6EB]">{person.name}</span><span className="block truncate text-xs text-[#65676B] dark:text-[#B0B3B8]">@{person.username}</span></span></button>
                 {outgoingRequestIds.has(person.id) ? <span className="px-2 text-xs font-semibold text-[#65676B] dark:text-[#B0B3B8]">Pending</span> : <button type="button" onClick={() => void onSendFriendRequest(person.id).catch((error: unknown) => window.alert(error instanceof Error ? error.message : 'Request failed'))} className="rounded-lg bg-[#0084FF] px-3 py-1.5 text-xs font-semibold text-white">Add</button>}
