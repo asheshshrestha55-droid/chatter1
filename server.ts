@@ -86,7 +86,7 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-DNS-Prefetch-Control', 'off');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Permissions-Policy', 'camera=(), geolocation=()');
     if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
       res.setHeader(
         'Strict-Transport-Security',
