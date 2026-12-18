@@ -100,14 +100,14 @@ export interface FeedPost {
   comments: FeedComment[];
 }
 
-export type NotificationType = 'mention' | 'like' | 'comment' | 'message' | 'report';
+export type NotificationType = 'mention' | 'like' | 'comment' | 'message' | 'message_reaction' | 'story_reaction' | 'report';
 
 export interface NotificationItem {
   id: string;
   recipientId: string;
   actorId: string;
   type: NotificationType;
-  targetType: 'conversation' | 'post' | 'admin';
+  targetType: 'conversation' | 'post' | 'story' | 'admin';
   targetId: string;
   previewText: string;
   createdAt: number;
