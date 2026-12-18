@@ -113,7 +113,7 @@ export async function dispatchWebPushNotification(
     url?: string;
   }
 ): Promise<void> {
-  const subs = await store.getPushSubscriptionsForUser(userId);
+  const subs = store.getPushSubscriptionsForUser(userId);
   if (subs.length === 0) return;
 
   getVapidConfig();
@@ -145,7 +145,7 @@ export async function dispatchWebPushNotification(
             ? Number((err as { statusCode?: unknown }).statusCode)
             : 0;
         if (statusCode === 404 || statusCode === 410) {
-          await store.removePushSubscription(sub.endpoint);
+          store.removePushSubscription(sub.endpoint);
         }
       }
     })
