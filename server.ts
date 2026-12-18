@@ -1974,7 +1974,7 @@ async function startServer() {
       if (event.type === 'auth:identify') {
         const claims = verifySessionToken(event.token);
         const user = claims ? data.users.find((candidate) => candidate.id === claims.userId) : undefined;
-        if (!claims || !user || user.isSuspended || user.tokenVersion !== claims.tokenVersion) {
+        if (!claims || !user || !user.emailVerified || user.isSuspended || user.tokenVersion !== claims.tokenVersion) {
           socketToUser.delete(ws);
           ws.close(1008, 'Invalid session.');
           return;
