@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Eye, ImagePlus, Plus, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, ImagePlus, Plus, Send, X } from 'lucide-react';
 import type { StoryPost, UserProfile } from '../shared/types';
 import { uploadImageFile } from '../utils/imageResize';
 import { Avatar } from './Avatar';
@@ -8,13 +8,16 @@ interface StoriesProps {
   authToken: string;
   currentUser: UserProfile;
   usersById: Record<string, UserProfile>;
+  onSendReply: (recipientId: string, text: string) => Promise<void>;
 }
 
-export function Stories({ authToken, currentUser, usersById }: StoriesProps) {
+export function Stories({ authToken, currentUser, usersById, onSendReply }: StoriesProps) {
   const [stories, setStories] = useState<StoryPost[]>([]);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [replyDraft, setReplyDraft] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const loadStories = useCallback(async () => {
@@ -64,6 +67,37 @@ export function Stories({ authToken, currentUser, usersById }: StoriesProps) {
       setStories(prev => prev.map(item => item.id === story.id
         ? { ...item, viewerIds: [...item.viewerIds, currentUser.id] } : item));
     } catch { /* Viewing the story remains available if the view receipt fails. */ }
+  };
+
+
+  const reactToStory = async (story: StoryPost, emoji: string) => {
+    try {
+      const response = await fetch('/api/stories/' + encodeURIComponent(story.id) + '/react', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + authToken },
+        body: JSON.stringify({ emoji }),
+      });
+      const payload = await response.json() as { story?: StoryPost; error?: string };
+      if (!response.ok || !payload.story) throw new Error(payload.error ?? 'Could not react to story.');
+      setStories(prev => prev.map(item => item.id === story.id ? payload.story! : item));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not react to story.');
+    }
+  };
+
+  const sendStoryReply = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!activeStory || activeStory.authorId === currentUser.id || !replyDraft.trim() || sendingReply) return;
+    setSendingReply(true);
+    try {
+      await onSendReply(activeStory.authorId, 'Replied to your My Day: ' + replyDraft.trim());
+      setReplyDraft('');
+      setActiveIndex(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send story reply.');
+    } finally {
+      setSendingReply(false);
+    }
   };
 
   const activeStory = activeIndex === null ? null : stories[activeIndex];
@@ -118,7 +152,28 @@ export function Stories({ authToken, currentUser, usersById }: StoriesProps) {
               <span className="text-sm font-semibold">{activeAuthor?.name ?? 'Member'}</span>
               <span className="ml-auto text-xs">24h story</span>
             </div>
-            {activeStory.authorId === currentUser.id && <div className="absolute bottom-4 left-4 flex items-center gap-1 rounded-full bg-black/50 px-3 py-2 text-sm text-white"><Eye className="h-4 w-4" /> {activeStory.viewerIds.length} views</div>}
+            {activeStory.authorId === currentUser.id ? (
+              <div className="absolute inset-x-3 bottom-3 rounded-2xl bg-black/65 p-3 text-white">
+                <div className="flex items-center gap-2 text-sm font-semibold"><Eye className="h-4 w-4" /> {activeStory.viewerIds.length} views · {(activeStory.reactions ?? []).length} reactions</div>
+                <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                  {activeStory.viewerIds.map(id => <span key={id} className="rounded-full bg-white/15 px-2 py-1">{usersById[id]?.name ?? 'Viewer'}</span>)}
+                  {(activeStory.reactions ?? []).map((reaction, index) => <span key={reaction.userId + '-' + index} className="rounded-full bg-white/15 px-2 py-1">{reaction.emoji} {usersById[reaction.userId]?.name ?? 'Member'}</span>)}
+                </div>
+              </div>
+            ) : (
+              <div className="absolute inset-x-3 bottom-3 rounded-2xl bg-black/70 p-3 text-white">
+                <div className="mb-2 flex items-center justify-around">
+                  {['❤️', '😂', '😮', '🔥', '👏'].map(emoji => (
+                    <button key={emoji} type="button" onClick={() => void reactToStory(activeStory, emoji)} aria-label={'React ' + emoji} className={'rounded-full px-2 py-1 text-2xl hover:bg-white/15 ' + ((activeStory.reactions ?? []).some(item => item.userId === currentUser.id && item.emoji === emoji) ? 'bg-white/20' : '')}>{emoji}</button>
+                  ))}
+                </div>
+                <form onSubmit={sendStoryReply} className="flex items-center gap-2">
+                  <input value={replyDraft} onChange={event => setReplyDraft(event.target.value)} placeholder="Reply to their My Day…" maxLength={2000} aria-label="Reply to story" className="min-w-0 flex-1 rounded-full bg-white/15 px-4 py-2 text-sm text-white placeholder:text-white/65 outline-none focus:ring-2 focus:ring-white/70" />
+                  <button type="submit" disabled={!replyDraft.trim() || sendingReply} aria-label="Send story reply" className="rounded-full bg-[#0084FF] p-2 text-white disabled:opacity-50"><Send className="h-4 w-4" /></button>
+                </form>
+                {(activeStory.reactions ?? []).length > 0 && <p className="mt-2 text-center text-xs text-white/75">{(activeStory.reactions ?? []).length} reactions</p>}
+              </div>
+            )}
           </div>
           <button type="button" aria-label="Next story" onClick={() => setActiveIndex(index => index === null ? null : Math.min(stories.length - 1, index + 1))} className="rounded-full p-2 text-white disabled:opacity-30" disabled={activeIndex === stories.length - 1}><ChevronRight className="h-8 w-8" /></button>
         </div>
