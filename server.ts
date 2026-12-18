@@ -208,11 +208,17 @@ async function startServer() {
       return null;
     }
   };
-  const setSessionCookie = (req: express.Request, res: express.Response, token: string) => {
+  const setSessionCookie = (
+    req: express.Request,
+    res: express.Response,
+    token: string,
+    rememberMe = false
+  ) => {
     const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    const maxAge = rememberMe ? `; Max-Age=${SESSION_COOKIE_MAX_AGE_SECONDS}` : '';
     res.setHeader(
       'Set-Cookie',
-      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_COOKIE_MAX_AGE_SECONDS}${secure}`
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/${maxAge}${secure}`
     );
   };
   const clearSessionCookie = (req: express.Request, res: express.Response) => {
@@ -637,7 +643,7 @@ async function startServer() {
 
   app.post('/api/auth/login', (req, res) => {
     if (!enforceRateLimit(req, res, 'auth:login', 12, 5 * 60_000)) return;
-    const body = req.body as { identifier?: unknown; password?: unknown };
+    const body = req.body as { identifier?: unknown; password?: unknown; rememberMe?: unknown };
     const identifier =
       typeof body.identifier === 'string'
         ? body.identifier.trim().toLowerCase()
@@ -686,7 +692,7 @@ async function startServer() {
       userId: user.id,
       tokenVersion: user.tokenVersion,
     });
-    setSessionCookie(req, res, token);
+    setSessionCookie(req, res, token, body.rememberMe === true);
     res.json({ token, user: sanitizeUser(user) });
   });
 
