@@ -40,8 +40,10 @@ export async function sendVerificationOrResetEmail(params: {
       if (res.ok) {
         return { delivered: true, provider: 'resend' };
       }
-    } catch {
-      // Fall back to preview mode notice if external mail request fails
+      const responseText = await res.text().catch(() => '');
+      console.error('Resend rejected Chatter email:', res.status, responseText.slice(0, 500));
+    } catch (error) {
+      console.error('Unable to reach Resend email API:', error);
     }
   }
 
