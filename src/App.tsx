@@ -658,6 +658,38 @@ export default function App() {
     });
   };
 
+
+  const handleSendStoryReply = async (recipientId: string, text: string) => {
+    if (!currentUser || !authToken) throw new Error('Sign in required.');
+    const response = await fetch('/api/conversations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + authToken },
+      body: JSON.stringify({ participantIds: [currentUser.id, recipientId], type: 'direct' }),
+    });
+    const payload = await response.json() as { conversation?: Conversation; error?: string };
+    if (!response.ok || !payload.conversation) throw new Error(payload.error ?? 'Could not open the inbox conversation.');
+    const conversation = payload.conversation;
+    setConversations(prev => prev.some(item => item.id === conversation.id) ? prev : [conversation, ...prev]);
+    const clientTempId = 'temp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    const message: Message = {
+      id: clientTempId,
+      conversationId: conversation.id,
+      senderId: currentUser.id,
+      text,
+      createdAt: Date.now(),
+      reactions: [],
+      readBy: [currentUser.id],
+    };
+    setMessages(prev => [...prev, message]);
+    sendEvent({
+      type: 'message:send',
+      payload: { clientTempId, conversationId: conversation.id, senderId: currentUser.id, text },
+    });
+    setSelectedConversationId(conversation.id);
+    setMobileShowThread(true);
+    setActiveTab('chats');
+  };
+
   const handleReactMessage = (messageId: string, emoji: string) => {
     if (!selectedConversation || !currentUser) return;
     sendEvent({
@@ -1153,7 +1185,7 @@ export default function App() {
 
       {activeTab === 'stories' && (
         <div className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
-          <Stories authToken={authToken ?? ''} currentUser={currentUser} usersById={usersById} />
+          <Stories authToken={authToken ?? ''} currentUser={currentUser} usersById={usersById} onSendReply={handleSendStoryReply} />
           <div className="md:hidden flex items-center justify-around border-t border-slate-200 bg-white px-1 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
             {(['chats', 'feed', 'stories', 'people', 'media', 'admin'] as NavTab[]).map((t) => (
               <button key={t} type="button" onClick={() => setActiveTab(t)} className={`min-h-[40px] flex-1 rounded-lg text-[10px] font-semibold capitalize ${activeTab === t ? 'text-[#0084FF]' : 'text-[#65676B] dark:text-[#B0B3B8]'}`}>{t}</button>

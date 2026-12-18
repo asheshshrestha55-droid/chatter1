@@ -1458,6 +1458,7 @@ async function startServer() {
       createdAt: now,
       expiresAt: now + 24 * 60 * 60_000,
       viewerIds: [],
+      reactions: [],
     };
     const data = store.getSnapshot();
     data.stories = [...(data.stories ?? []).filter((item) => item.expiresAt > now), story];
@@ -1476,6 +1477,26 @@ async function startServer() {
       store.persist();
     }
     res.json({ viewed: true, viewerIds: story.viewerIds });
+  });
+
+
+  app.post('/api/stories/:id/react', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) { res.status(401).json({ error: 'Authentication required.' }); return; }
+    const data = store.getSnapshot();
+    const story = (data.stories ?? []).find((item) => item.id === req.params.id && item.expiresAt > Date.now());
+    if (!story || !canViewStory(story, claims.userId)) { res.status(404).json({ error: 'Story not found.' }); return; }
+    const body = req.body as { emoji?: unknown };
+    const allowed = new Set(['❤️', '😂', '😮', '🔥', '👏']);
+    const emoji = typeof body.emoji === 'string' ? body.emoji : '';
+    if (!allowed.has(emoji)) { res.status(400).json({ error: 'Choose a supported story reaction.' }); return; }
+    const reactions = story.reactions ?? [];
+    const existing = reactions.find((item) => item.userId === claims.userId);
+    story.reactions = existing?.emoji === emoji
+      ? reactions.filter((item) => item.userId !== claims.userId)
+      : [...reactions.filter((item) => item.userId !== claims.userId), { userId: claims.userId, emoji }];
+    store.persist();
+    res.json({ story });
   });
 
   app.delete('/api/stories/:id', (req, res) => {
