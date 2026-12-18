@@ -1,6 +1,7 @@
 import {
   Bell,
   Flag,
+  Radio,
   Globe,
   Heart,
   ImagePlus,
@@ -30,13 +31,22 @@ import type {
   Message,
   PostAudience,
   UserProfile,
+  LiveRoom,
+  WsClientEvent,
+  WsServerEvent,
 } from '../shared/types';
+import { LivePage } from './LivePage';
 import { uploadImageFile } from '../utils/imageResize';
 import { Avatar } from './Avatar';
 import { RichMessageText } from './RichMessageText';
 
 interface NewsFeedProps {
   posts: FeedPost[];
+  liveRooms: LiveRoom[];
+  liveEvents: WsServerEvent[];
+  sendLiveEvent: (event: WsClientEvent) => boolean;
+  onStartLive: () => void;
+  onJoinLive: (roomId: string) => void;
   conversations: Conversation[];
   usersById: Record<string, UserProfile>;
   onlineUserIds: Set<string>;
@@ -64,6 +74,11 @@ interface NewsFeedProps {
 
 export function NewsFeed({
   posts,
+  liveRooms,
+  liveEvents,
+  sendLiveEvent,
+  onStartLive,
+  onJoinLive,
   conversations,
   usersById,
   onlineUserIds,
@@ -412,6 +427,22 @@ export function NewsFeed({
             </div>
           </div>
         </form>
+
+        <button type="button" onClick={onStartLive} className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300"><Radio className="h-4 w-4" /> Go Live</button>
+
+        {/* Public live streams appear in the News Feed, not a separate destination. */}
+        {liveRooms.filter((room) => room.hostId !== currentUser.id).map((room) => (
+          <article key={`live-${room.id}`} className="overflow-hidden rounded-2xl border border-rose-200 bg-white shadow-xs dark:border-rose-900 dark:bg-[#242526]">
+            <div className="flex items-center justify-between gap-3 p-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <Avatar name={room.hostName} src={usersById[room.hostId]?.avatarUrl} accentColor={usersById[room.hostId]?.accentColor} size="md" />
+                <div className="min-w-0"><p className="truncate font-semibold text-[#050505] dark:text-[#E4E6EB]">{room.hostName}</p><p className="text-xs text-[#65676B] dark:text-[#B0B3B8]">is live now · {room.viewerIds.length} watching</p></div>
+              </div>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-600 px-2.5 py-1 text-xs font-bold text-white"><span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" /> LIVE</span>
+            </div>
+            <div className="px-4 pb-4"><h2 className="mb-3 text-base font-semibold text-[#050505] dark:text-[#E4E6EB]">{room.title}</h2><button type="button" onClick={() => onJoinLive(room.id)} className="w-full rounded-xl bg-[#0084FF] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0073E6]">Join Live</button></div>
+          </article>
+        ))}
 
         {/* Feed Stream */}
         {visiblePosts.length === 0 ? (
