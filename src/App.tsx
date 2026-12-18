@@ -1216,6 +1216,7 @@ export default function App() {
                   : []
               }
               currentUser={currentUser}
+              authToken={authToken ?? ''}
               showInfoDrawer={showInfoDrawer}
               onToggleInfoDrawer={() => setShowInfoDrawer((prev) => !prev)}
               onBackMobile={() => setMobileShowThread(false)}
