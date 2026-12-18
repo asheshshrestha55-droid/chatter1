@@ -1687,7 +1687,7 @@ async function startServer() {
       process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0
     );
     const productionStatus: AdminProductionStatus = {
-      dbEngine: 'sqlite-wal',
+      dbEngine: 'neon-postgres',
       objectStorageDriver: disk.driver,
       emailProvider: process.env.RESEND_API_KEY?.trim() ? 'resend' : 'preview',
       vapidConfigured: isVapidEnvConfigured(),
