@@ -476,6 +476,18 @@ export default function App() {
     setFriendRequests((prev) => [...prev.filter((item) => item.id !== payload.friendRequest!.id), payload.friendRequest!]);
   };
 
+  const handleSearchUserByEmail = async (email: string): Promise<UserProfile> => {
+    if (!authToken) throw new Error('Sign in required.');
+    const response = await fetch(`/api/users/search?email=${encodeURIComponent(email)}`, {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    const payload = await response.json() as { user?: UserProfile; error?: string };
+    if (!response.ok || !payload.user) {
+      throw new Error(payload.error ?? 'Could not find that Chatter account.');
+    }
+    return payload.user;
+  };
+
   const handleRespondFriendRequest = async (requestId: string, action: 'accept' | 'reject') => {
     if (!authToken) return;
     const response = await fetch(`/api/friend-requests/${requestId}/respond`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` }, body: JSON.stringify({ action }) });
@@ -1123,6 +1135,7 @@ export default function App() {
               users={users}
               friendRequests={friendRequests}
               onSendFriendRequest={handleSendFriendRequest}
+              onSearchByEmail={handleSearchUserByEmail}
               onRespondFriendRequest={handleRespondFriendRequest}
               usersById={usersById}
               conversations={conversations}
