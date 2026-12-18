@@ -61,7 +61,7 @@ interface ChatThreadProps {
   onReportMessage: (message: Message) => void;
   onReactMessage: (messageId: string, emoji: string) => void;
   onTypingChange: (isTyping: boolean) => void;
-  onOpenImageLightbox: (message: Message) => void;
+  onOpenImageLightbox: (message: Message) => void;\n  onStartCall: (media: 'audio' | 'video') => void;
 }
 
 export function ChatThread({
@@ -519,6 +519,16 @@ export function ChatThread({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {conversation.type === 'direct' && !dmBlocked && (
+            <>
+              <button type="button" onClick={() => onStartCall('audio')} aria-label="Start voice call" title="Voice call" className="flex h-9 w-9 items-center justify-center rounded-full text-[#0084FF] hover:bg-[#F0F2F5] dark:text-[#4599FF] dark:hover:bg-[#3A3B3C]">
+                <Phone className="h-4.5 w-4.5" />
+              </button>
+              <button type="button" onClick={() => onStartCall('video')} aria-label="Start video call" title="Video call" className="flex h-9 w-9 items-center justify-center rounded-full text-[#0084FF] hover:bg-[#F0F2F5] dark:text-[#4599FF] dark:hover:bg-[#3A3B3C]">
+                <Video className="h-4.5 w-4.5" />
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => {
