@@ -160,40 +160,41 @@ export function CallOverlay({
     const signals = queuedSignals.some((item) => item.sequence === signal.sequence)
       ? queuedSignals
       : [...queuedSignals, signal];
-    const applySignal = async () => {
+
+    const applySignals = async () => {
       const peer = peerRef.current;
       if (!peer) return;
       try {
         for (const incoming of signals) {
-        if (incoming.kind === 'description' && incoming.description) {
-          await peer.setRemoteDescription(incoming.description);
-          if (incoming.description.type === 'offer') {
-            const answer = await peer.createAnswer();
-            await peer.setLocalDescription(answer);
-            onSignal({
-              callId: call.callId,
-              conversationId: call.conversationId,
-              targetUserId: call.peerId,
-              kind: 'description',
-              description: peer.localDescription?.toJSON(),
-            });
-          }
-          for (const candidate of pendingCandidatesRef.current.splice(0)) {
-            await peer.addIceCandidate(candidate);
-          }
-        } else if (incoming.kind === 'candidate' && incoming.candidate) {
-          if (peer.remoteDescription) {
-            await peer.addIceCandidate(incoming.candidate);
-          } else {
-            pendingCandidatesRef.current.push(incoming.candidate);
+          if (incoming.kind === 'description' && incoming.description) {
+            await peer.setRemoteDescription(incoming.description);
+            if (incoming.description.type === 'offer') {
+              const answer = await peer.createAnswer();
+              await peer.setLocalDescription(answer);
+              onSignal({
+                callId: call.callId,
+                conversationId: call.conversationId,
+                targetUserId: call.peerId,
+                kind: 'description',
+                description: peer.localDescription?.toJSON(),
+              });
+            }
+            for (const candidate of pendingCandidatesRef.current.splice(0)) {
+              await peer.addIceCandidate(candidate);
+            }
+          } else if (incoming.kind === 'candidate' && incoming.candidate) {
+            if (peer.remoteDescription) {
+              await peer.addIceCandidate(incoming.candidate);
+            } else {
+              pendingCandidatesRef.current.push(incoming.candidate);
+            }
           }
         }
       } catch (error) {
         setMediaError(error instanceof Error ? error.message : 'Could not negotiate the call connection.');
       }
-        }
-      };
-    void applySignal();
+    };
+    void applySignals();
   }, [signal, peerReady, call.callId, call.conversationId, call.peerId, onSignal]);
 
   useEffect(() => {
