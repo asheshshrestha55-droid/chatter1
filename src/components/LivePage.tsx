@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Radio, Users, Video, X } from 'lucide-react';
+import { Check, Radio, Users, Video, X } from 'lucide-react';
 import type { LiveComment, LiveRoom, UserProfile, WsClientEvent, WsServerEvent } from '../shared/types';
 
 interface LivePageProps {
@@ -7,11 +7,10 @@ interface LivePageProps {
   rooms: LiveRoom[];
   events: WsServerEvent[];
   sendEvent: (event: WsClientEvent) => boolean;
-  initialRoomId?: string | null;
   onClose: () => void;
 }
 
-export function LivePage({ currentUser, rooms, events, sendEvent, initialRoomId, onClose }: LivePageProps) {
+export function LivePage({ currentUser, rooms, events, sendEvent, onClose }: LivePageProps) {
   const [title, setTitle] = useState('');
   const [activeRoom, setActiveRoom] = useState<LiveRoom | null>(null);
   const [isHost, setIsHost] = useState(false);
@@ -20,6 +19,7 @@ export function LivePage({ currentUser, rooms, events, sendEvent, initialRoomId,
   const [comments, setComments] = useState<LiveComment[]>([]);
   const [commentText, setCommentText] = useState('');
   const [error, setError] = useState('');
+  const [joinRequests, setJoinRequests] = useState<Array<{ id: string; name: string; avatarUrl?: string }>>([]);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
@@ -64,6 +64,7 @@ export function LivePage({ currentUser, rooms, events, sendEvent, initialRoomId,
     setIsHost(false);
     isHostRef.current = false;
     setComments([]);
+    setJoinRequests([]);
     onClose();
   };
 
@@ -125,28 +126,17 @@ export function LivePage({ currentUser, rooms, events, sendEvent, initialRoomId,
     }
   };
 
-  const joinLive = (room: LiveRoom) => {
-    setError('');
-    setComments([]);
-    if (!sendEvent({ type: 'live:join', payload: { roomId: room.id } })) {
-      setError('Chatter is reconnecting. Please try again.');
-    }
-  };
 
-  useEffect(() => {
-    if (!initialRoomId || activeRoomRef.current || initialJoinRequested.current) return;
-    const room = rooms.find((item) => item.id === initialRoomId);
-    if (room) {
-      initialJoinRequested.current = true;
-      joinLive(room);
-    }
-  }, [initialRoomId, rooms]);
+
+
 
   useEffect(() => {
     const fresh = events.slice(lastEventIndex.current);
     lastEventIndex.current = events.length;
     for (const event of fresh) {
-      if (event.type === 'live:error') {
+      if (event.type === 'live:request-received' && activeRoomRef.current?.id === event.payload.roomId && isHostRef.current) {
+        setJoinRequests((prev) => prev.some((item) => item.id === event.payload.user.id) ? prev : [...prev, event.payload.user]);
+      } else if (event.type === 'live:error') {
         setError(event.payload.message);
       } else if (event.type === 'live:joined') {
         const room = event.payload.room;
@@ -201,6 +191,12 @@ export function LivePage({ currentUser, rooms, events, sendEvent, initialRoomId,
     }
   }, [events, currentUser.id, sendEvent, onClose]);
 
+  const decideJoinRequest = (userId: string, approve: boolean) => {
+    if (!activeRoom) return;
+    sendEvent({ type: approve ? 'live:approve' : 'live:deny', payload: { roomId: activeRoom.id, targetUserId: userId } });
+    setJoinRequests((prev) => prev.filter((item) => item.id !== userId));
+  };
+
   const sendComment = () => {
     const text = commentText.trim();
     if (!text || !activeRoom) return;
@@ -228,6 +224,7 @@ export function LivePage({ currentUser, rooms, events, sendEvent, initialRoomId,
                 <div><div className="flex items-center gap-2 text-sm font-bold text-rose-600"><span className="h-2 w-2 animate-pulse rounded-full bg-rose-600" /> LIVE</div><h2 className="font-semibold text-slate-900 dark:text-white">{activeRoom.title}</h2></div>
                 <div className="flex items-center gap-1 text-sm text-slate-500"><Users className="h-4 w-4" /> {activeRoom.viewerIds.length} watching</div>
               </div>
+              {isHost && joinRequests.length > 0 && <div className="border-b border-slate-200 p-4 dark:border-[#3A3B3C]"><h3 className="mb-2 font-semibold text-slate-900 dark:text-white">Requests to join</h3><div className="space-y-2">{joinRequests.map((request) => <div key={request.id} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 dark:bg-[#18191A]"><span className="text-sm font-medium text-slate-800 dark:text-slate-100">{request.name}</span><div className="flex gap-2"><button onClick={() => decideJoinRequest(request.id, true)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">Accept</button><button onClick={() => decideJoinRequest(request.id, false)} className="rounded-lg bg-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:bg-[#3A3B3C] dark:text-slate-100">Decline</button></div></div>)}</div></div>}
               <div className="grid gap-4 p-4 md:grid-cols-[minmax(0,1fr)_280px]">
                 <div className="relative aspect-video overflow-hidden rounded-xl bg-black">
                   <video ref={isHost ? localVideoRef : remoteVideoRef} autoPlay playsInline muted={isHost} className="h-full w-full object-contain" />
