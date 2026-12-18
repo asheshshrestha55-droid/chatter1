@@ -1064,6 +1064,7 @@ export default function App() {
             usersById={usersById}
             onlineUserIds={onlineUserIds}
             currentUser={currentUser}
+            authToken={authToken}
             unreadNotifications={unreadNotifications}
             onOpenNotifications={() => setShowNotificationsDrawer(true)}
             onCreatePost={handleCreateFeedPost}
