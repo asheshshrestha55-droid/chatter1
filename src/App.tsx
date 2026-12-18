@@ -71,7 +71,6 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<NavTab>('chats');
   const [showLiveStudio, setShowLiveStudio] = useState(false);
-  const [liveRoomToJoin, setLiveRoomToJoin] = useState<string | null>(null);
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | null
   >(null);
@@ -1245,8 +1244,7 @@ export default function App() {
             liveRooms={liveRooms}
             liveEvents={liveEvents}
             sendLiveEvent={sendEvent}
-            onStartLive={() => { setLiveRoomToJoin(null); setShowLiveStudio(true); }}
-            onJoinLive={(roomId) => { setLiveRoomToJoin(roomId); setShowLiveStudio(true); }}
+            onStartLive={() => setShowLiveStudio(true)}
             conversations={conversations}
             usersById={usersById}
             onlineUserIds={onlineUserIds}
@@ -1308,7 +1306,6 @@ export default function App() {
           rooms={liveRooms}
           events={liveEvents}
           sendEvent={sendEvent}
-          initialRoomId={liveRoomToJoin}
           onClose={() => { setShowLiveStudio(false); setLiveRoomToJoin(null); }}
         />
       )}
