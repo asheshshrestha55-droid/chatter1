@@ -86,10 +86,25 @@ export class MessengerStore {
   private data: MessengerStoreData;
   private pendingWrite: Promise<void> = Promise.resolve();
   private lastWriteError: unknown = null;
+  private pushSubscriptions = new Map<string, StoredPushSubscription>();
 
-  private constructor(pool: Pool, data: MessengerStoreData) {
+  private constructor(
+    pool: Pool,
+    data: MessengerStoreData,
+    pushSubscriptions: StoredPushSubscription[]
+  ) {
     this.pool = pool;
     this.data = data;
+    this.pushSubscriptions = new Map(pushSubscriptions.map((item) => [item.endpoint, item]));
+  }
+
+  private enqueueWrite(label: string, write: () => Promise<unknown>): void {
+    this.pendingWrite = this.pendingWrite.then(async () => {
+      await write();
+    }).catch((error: unknown) => {
+      this.lastWriteError = error;
+      console.error(`Failed to persist Chatter ${label} to Neon:`, error);
+    });
   }
 
   public static async create(): Promise<MessengerStore> {
@@ -156,8 +171,20 @@ export class MessengerStore {
         }
       }
 
+      const subscriptionsResult = await pool.query<{
+        endpoint: string; user_id: string; p256dh: string; auth: string; created_at: string;
+      }>(
+        'SELECT endpoint, user_id, p256dh, auth, created_at FROM chatter_push_subscriptions'
+      );
+      const subscriptions = subscriptionsResult.rows.map((row) => ({
+        endpoint: row.endpoint,
+        userId: row.user_id,
+        p256dh: row.p256dh,
+        auth: row.auth,
+        createdAt: Number(row.created_at),
+      }));
       const cleaned = removeBundledDemoRecords(data);
-      const store = new MessengerStore(pool, cleaned);
+      const store = new MessengerStore(pool, cleaned, subscriptions);
       if (!result.rows[0]?.data || cleaned !== data) await store.flush();
       return store;
     } catch (error) {
@@ -172,18 +199,12 @@ export class MessengerStore {
 
   public persist(): void {
     const snapshot = JSON.parse(JSON.stringify(this.data)) as MessengerStoreData;
-    this.pendingWrite = this.pendingWrite.then(async () => {
-      await this.pool.query(
-        `INSERT INTO chatter_state (id, data, updated_at)
-         VALUES (1, $1::jsonb, NOW())
-         ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
-        [JSON.stringify(snapshot)]
-      );
-      this.lastWriteError = null;
-    }).catch((error: unknown) => {
-      this.lastWriteError = error;
-      console.error('Failed to persist Chatter data to Neon:', error);
-    });
+    this.enqueueWrite('state snapshot', () => this.pool.query(
+      `INSERT INTO chatter_state (id, data, updated_at)
+       VALUES (1, $1::jsonb, NOW())
+       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+      [JSON.stringify(snapshot)]
+    ));
   }
 
   public async flush(): Promise<void> {
@@ -193,8 +214,11 @@ export class MessengerStore {
     }
   }
 
-  public async upsertPushSubscription(sub: StoredPushSubscription): Promise<void> {
-    await this.pool.query(
+  // These methods intentionally remain synchronous. PostgreSQL writes are queued
+  // in the background so existing HTTP routes and WebSocket flows keep their API.
+  public upsertPushSubscription(sub: StoredPushSubscription): void {
+    this.pushSubscriptions.set(sub.endpoint, { ...sub });
+    this.enqueueWrite('push subscription', () => this.pool.query(
       `INSERT INTO chatter_push_subscriptions (endpoint, user_id, p256dh, auth, created_at)
        VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (endpoint) DO UPDATE SET
@@ -203,41 +227,33 @@ export class MessengerStore {
          auth = EXCLUDED.auth,
          created_at = EXCLUDED.created_at`,
       [sub.endpoint, sub.userId, sub.p256dh, sub.auth, sub.createdAt]
+    ));
+  }
+
+  public removePushSubscription(endpoint: string, userId?: string): void {
+    const existing = this.pushSubscriptions.get(endpoint);
+    if (!existing || (userId && existing.userId !== userId)) return;
+    this.pushSubscriptions.delete(endpoint);
+    this.enqueueWrite('push subscription removal', () => userId
+      ? this.pool.query(
+          'DELETE FROM chatter_push_subscriptions WHERE endpoint = $1 AND user_id = $2',
+          [endpoint, userId]
+        )
+      : this.pool.query(
+          'DELETE FROM chatter_push_subscriptions WHERE endpoint = $1',
+          [endpoint]
+        )
     );
   }
 
-  public async removePushSubscription(endpoint: string, userId?: string): Promise<void> {
-    if (userId) {
-      await this.pool.query(
-        'DELETE FROM chatter_push_subscriptions WHERE endpoint = $1 AND user_id = $2',
-        [endpoint, userId]
-      );
-    } else {
-      await this.pool.query('DELETE FROM chatter_push_subscriptions WHERE endpoint = $1', [endpoint]);
-    }
+  public getPushSubscriptionsForUser(userId: string): StoredPushSubscription[] {
+    return Array.from(this.pushSubscriptions.values())
+      .filter((subscription) => subscription.userId === userId)
+      .map((subscription) => ({ ...subscription }));
   }
 
-  public async getPushSubscriptionsForUser(userId: string): Promise<StoredPushSubscription[]> {
-    const result = await this.pool.query<{
-      endpoint: string; user_id: string; p256dh: string; auth: string; created_at: string;
-    }>(
-      'SELECT endpoint, user_id, p256dh, auth, created_at FROM chatter_push_subscriptions WHERE user_id = $1',
-      [userId]
-    );
-    return result.rows.map((row) => ({
-      endpoint: row.endpoint,
-      userId: row.user_id,
-      p256dh: row.p256dh,
-      auth: row.auth,
-      createdAt: Number(row.created_at),
-    }));
-  }
-
-  public async countPushSubscriptions(): Promise<number> {
-    const result = await this.pool.query<{ count: string }>(
-      'SELECT COUNT(*)::text AS count FROM chatter_push_subscriptions'
-    );
-    return Number(result.rows[0]?.count ?? 0);
+  public countPushSubscriptions(): number {
+    return this.pushSubscriptions.size;
   }
 
   public async close(): Promise<void> {
