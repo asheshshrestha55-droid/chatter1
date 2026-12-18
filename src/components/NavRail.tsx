@@ -6,7 +6,6 @@ import {
   MessageCircle,
   Moon,
   Newspaper,
-  Radio,
   ShieldCheck,
   Sun,
   Users,
@@ -15,7 +14,7 @@ import type { UserProfile } from '../shared/types';
 import { Avatar } from './Avatar';
 import { PWAInstallButton } from './PWAInstallButton';
 
-export type NavTab = 'chats' | 'feed' | 'stories' | 'live' | 'people' | 'media' | 'admin';
+export type NavTab = 'chats' | 'feed' | 'stories' | 'people' | 'media' | 'admin';
 
 interface NavRailProps {
   activeTab: NavTab;
@@ -51,7 +50,6 @@ export function NavRail({
     { id: 'chats', label: 'Chats', icon: MessageCircle, badge: totalUnread },
     { id: 'feed', label: 'News Feed', icon: Newspaper },
     { id: 'stories', label: 'Stories', icon: Camera },
-    { id: 'live', label: 'Live', icon: Radio },
     { id: 'people', label: 'People', icon: Users },
     { id: 'media', label: 'Media', icon: ImageIcon },
     { id: 'admin', label: 'Admin', icon: ShieldCheck },
