@@ -100,7 +100,9 @@ export default function App() {
   const desktopAlertsRef = useRef(desktopAlertsEnabled);
   desktopAlertsRef.current = desktopAlertsEnabled;
 
-  const [activeCall, setActiveCall] = useState<{ callId: string; conversationId: string; peerId: string; media: 'audio' | 'video'; status: 'calling' | 'incoming' | 'accepted' | 'declined' | 'ended'; isCaller: boolean } | null>(null);\n  const [callSignal, setCallSignal] = useState<CallSignal | null>(null);\n  const callSignalSequenceRef = useRef(1);
+  const [activeCall, setActiveCall] = useState<{ callId: string; conversationId: string; peerId: string; media: 'audio' | 'video'; status: 'calling' | 'incoming' | 'accepted' | 'declined' | 'ended'; isCaller: boolean } | null>(null);
+  const [callSignal, setCallSignal] = useState<CallSignal | null>(null);
+  const callSignalSequenceRef = useRef(1);
 
   const [reportTarget, setReportTarget] = useState<{
     targetType: 'post' | 'message' | 'user';
@@ -423,7 +425,12 @@ export default function App() {
         }
         break;
       }
-      case 'call:signal': {\n        setCallSignal({ ...event.payload, sequence: callSignalSequenceRef.current++ });\n        break;\n      }\n      case 'call:invite':\n      case 'call:accept':
+      case 'call:signal': {
+        setCallSignal({ ...event.payload, sequence: callSignalSequenceRef.current++ });
+        break;
+      }
+      case 'call:invite':
+      case 'call:accept':
       case 'call:decline':
       case 'call:end': {
         const callEvent = event.payload;
@@ -465,14 +472,16 @@ export default function App() {
     const peerId = selectedConversation.participantIds.find((id) => id !== currentUser.id);
     if (!peerId) return;
     const callId = `call_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-    setCallSignal(null);\n    setActiveCall({ callId, conversationId: selectedConversation.id, peerId, media, status: 'calling', isCaller: true });
+    setCallSignal(null);
+    setActiveCall({ callId, conversationId: selectedConversation.id, peerId, media, status: 'calling', isCaller: true });
     sendEvent({ type: 'call:invite', payload: { callId, conversationId: selectedConversation.id, targetUserId: peerId, media } });
   };
   const respondToCall = (accept: boolean) => {
     if (!activeCall) return;
     const eventType = accept ? 'call:accept' : 'call:decline';
     sendEvent({ type: eventType, payload: { callId: activeCall.callId, conversationId: activeCall.conversationId, targetUserId: activeCall.peerId, media: activeCall.media } });
-    if (accept) setActiveCall((current) => current ? { ...current, status: 'accepted' } : null);\n    else setActiveCall(null);
+    if (accept) setActiveCall((current) => current ? { ...current, status: 'accepted' } : null);
+    else setActiveCall(null);
   };
   const endCall = () => {
     if (!activeCall) return;
