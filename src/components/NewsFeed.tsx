@@ -35,7 +35,6 @@ import type {
   WsClientEvent,
   WsServerEvent,
 } from '../shared/types';
-import { LivePage } from './LivePage';
 import { uploadImageFile } from '../utils/imageResize';
 import { Avatar } from './Avatar';
 import { RichMessageText } from './RichMessageText';
