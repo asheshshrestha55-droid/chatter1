@@ -1,0 +1,266 @@
+import { useEffect, useRef, useState } from 'react';
+
+type ActiveCall = {
+  callId: string;
+  conversationId: string;
+  peerId: string;
+  media: 'audio' | 'video';
+  status: 'calling' | 'incoming' | 'accepted' | 'declined' | 'ended';
+};
+
+export type CallSignal = {
+  callId: string;
+  fromUserId: string;
+  kind: 'description' | 'candidate';
+  description?: RTCSessionDescriptionInit;
+  candidate?: RTCIceCandidateInit;
+  sequence: number;
+};
+
+interface CallOverlayProps {
+  call: ActiveCall;
+  peerName: string;
+  signals: CallSignal[];
+  isCaller: boolean;
+  onSignal: (signal: { callId: string; conversationId: string; targetUserId: string; kind: 'description' | 'candidate'; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => void;
+  onAccept: () => void;
+  onDecline: () => void;
+  onEnd: () => void;
+  onClose: () => void;
+}
+
+export function CallOverlay({
+  call,
+  peerName,
+  signals,
+  isCaller,
+  onSignal,
+  onAccept,
+  onDecline,
+  onEnd,
+  onClose,
+}: CallOverlayProps) {
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const peerRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
+  const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const [peerReady, setPeerReady] = useState(false);
+  const handledSignalRef = useRef<number>(0);
+  const [mediaError, setMediaError] = useState('');
+  const [isMuted, setIsMuted] = useState(false);
+  const [isCameraOff, setIsCameraOff] = useState(false);
+  const [connectionState, setConnectionState] = useState('Connecting…');
+
+  useEffect(() => {
+    if (call.status !== 'accepted') return;
+    let cancelled = false;
+
+    const connect = async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('This browser cannot access your camera or microphone. Open Chatter over HTTPS in a supported browser.');
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: call.media === 'video',
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        localStreamRef.current = stream;
+        if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+
+        const peer = new RTCPeerConnection({
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+        });
+        peerRef.current = peer;
+        setPeerReady(true);
+        const remote = new MediaStream();
+        remoteStreamRef.current = remote;
+        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
+        if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remote;
+
+        stream.getTracks().forEach((track) => peer.addTrack(track, stream));
+        peer.ontrack = (event) => {
+          event.streams[0]?.getTracks().forEach((track) => {
+            if (!remote.getTracks().some((existing) => existing.id === track.id)) {
+              remote.addTrack(track);
+            }
+          });
+          if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
+          if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remote;
+        };
+        peer.onicecandidate = (event) => {
+          if (event.candidate) {
+            onSignal({
+              callId: call.callId,
+              conversationId: call.conversationId,
+              targetUserId: call.peerId,
+              kind: 'candidate',
+              candidate: event.candidate.toJSON(),
+            });
+          }
+        };
+        peer.onconnectionstatechange = () => {
+          setConnectionState(
+            peer.connectionState === 'connected'
+              ? 'Connected'
+              : peer.connectionState === 'failed'
+                ? 'Connection failed — try again'
+                : peer.connectionState === 'disconnected'
+                  ? 'Connection interrupted'
+                  : peer.connectionState === 'closed'
+                    ? 'Call ended'
+                    : 'Connecting…'
+          );
+        };
+
+        // The caller creates the offer. The recipient waits for it.
+        if (isCaller && call.status === 'accepted') {
+          const offer = await peer.createOffer();
+          await peer.setLocalDescription(offer);
+          onSignal({
+            callId: call.callId,
+            conversationId: call.conversationId,
+            targetUserId: call.peerId,
+            kind: 'description',
+            description: peer.localDescription?.toJSON(),
+          });
+        }
+      } catch (error) {
+        setMediaError(error instanceof Error ? error.message : 'Could not start the call.');
+      }
+    };
+
+    void connect();
+    return () => {
+      cancelled = true;
+      peerRef.current?.close();
+      peerRef.current = null;
+      localStreamRef.current?.getTracks().forEach((track) => track.stop());
+      localStreamRef.current = null;
+      remoteStreamRef.current = null;
+    };
+  }, [call.callId, call.media, call.peerId, call.status, isCaller, onSignal]);
+
+  useEffect(() => {
+    if (!peerRef.current) return;
+    const incomingSignals = signals.filter((item) =>
+      item.callId === call.callId &&
+      item.fromUserId === call.peerId &&
+      item.sequence > handledSignalRef.current
+    );
+    if (incomingSignals.length === 0) return;
+    handledSignalRef.current = incomingSignals[incomingSignals.length - 1].sequence;
+
+    const applySignals = async () => {
+      const peer = peerRef.current;
+      if (!peer) return;
+      try {
+        for (const incoming of incomingSignals) {
+          if (incoming.kind === 'description' && incoming.description) {
+            await peer.setRemoteDescription(incoming.description);
+            if (incoming.description.type === 'offer') {
+              const answer = await peer.createAnswer();
+              await peer.setLocalDescription(answer);
+              onSignal({
+                callId: call.callId,
+                conversationId: call.conversationId,
+                targetUserId: call.peerId,
+                kind: 'description',
+                description: peer.localDescription?.toJSON(),
+              });
+            }
+            for (const candidate of pendingCandidatesRef.current.splice(0)) {
+              await peer.addIceCandidate(candidate);
+            }
+          } else if (incoming.kind === 'candidate' && incoming.candidate) {
+            if (peer.remoteDescription) {
+              await peer.addIceCandidate(incoming.candidate);
+            } else {
+              pendingCandidatesRef.current.push(incoming.candidate);
+            }
+          }
+        }
+      } catch (error) {
+        setMediaError(error instanceof Error ? error.message : 'Could not negotiate the call connection.');
+      }
+    };
+    void applySignals();
+  }, [signals, peerReady, call.callId, call.conversationId, call.peerId, onSignal]);
+
+  useEffect(() => {
+    handledSignalRef.current = 0;
+    pendingCandidatesRef.current = [];
+    setPeerReady(false);
+    setMediaError('');
+    setIsMuted(false);
+    setIsCameraOff(false);
+  }, [call.callId]);
+
+  const toggleMute = () => {
+    const next = !isMuted;
+    localStreamRef.current?.getAudioTracks().forEach((track) => { track.enabled = !next; });
+    setIsMuted(next);
+  };
+
+  const toggleCamera = () => {
+    const next = !isCameraOff;
+    localStreamRef.current?.getVideoTracks().forEach((track) => { track.enabled = !next; });
+    setIsCameraOff(next);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-3 sm:p-6">
+      <section className="w-full max-w-3xl overflow-hidden rounded-3xl border border-white/10 bg-[#17191f] text-white shadow-2xl">
+        <header className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="min-w-0">
+            <h2 className="truncate text-base font-semibold">{call.media === 'video' ? 'Video call' : 'Voice call'} · {peerName}</h2>
+            <p className="text-xs text-white/65">{call.status === 'incoming' ? 'Incoming call' : call.status === 'calling' ? 'Calling…' : connectionState}</p>
+          </div>
+          <button type="button" onClick={() => call.status === 'incoming' ? onDecline() : call.status === 'calling' || call.status === 'accepted' ? onEnd() : onClose()} aria-label="Close call window" className="rounded-full px-3 py-1.5 text-sm text-white/75 hover:bg-white/10">Close</button>
+        </header>
+
+        {call.media === 'video' && (
+          <div className="relative aspect-video bg-black">
+            <video ref={remoteVideoRef} autoPlay playsInline className="h-full w-full object-contain" />
+            <video ref={localVideoRef} autoPlay muted playsInline className="absolute bottom-3 right-3 w-1/4 max-w-40 rounded-xl border border-white/30 bg-black object-cover shadow-lg" />
+            {call.status !== 'accepted' && <div className="absolute inset-0 flex items-center justify-center text-sm text-white/75">{call.status === 'incoming' ? 'Incoming video call' : 'Waiting for answer…'}</div>}
+          </div>
+        )}
+        {call.media === 'audio' && (
+          <div className="flex min-h-44 flex-col items-center justify-center bg-gradient-to-b from-[#26354b] to-[#17191f]">
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-[#0084FF] text-2xl font-bold">{peerName.slice(0, 1).toUpperCase()}</div>
+            <p className="mt-3 text-sm text-white/75">{call.status === 'incoming' ? 'Incoming voice call' : call.status === 'calling' ? 'Ringing…' : connectionState}</p>
+          </div>
+        )}
+        {call.media === 'audio' && <audio ref={remoteAudioRef} autoPlay />}
+
+        {mediaError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-200 sm:mx-6">{mediaError}</p>}
+
+        <footer className="flex flex-wrap items-center justify-center gap-3 px-4 py-5">
+          {call.status === 'incoming' ? (
+            <>
+              <button type="button" onClick={onAccept} className="rounded-full bg-green-600 px-6 py-3 text-sm font-semibold hover:bg-green-500">Accept</button>
+              <button type="button" onClick={onDecline} className="rounded-full bg-red-600 px-6 py-3 text-sm font-semibold hover:bg-red-500">Decline</button>
+            </>
+          ) : call.status === 'calling' ? (
+            <button type="button" onClick={onEnd} className="rounded-full bg-red-600 px-6 py-3 text-sm font-semibold hover:bg-red-500">Cancel call</button>
+          ) : call.status === 'accepted' ? (
+            <>
+              <button type="button" onClick={toggleMute} className="rounded-full bg-white/10 px-5 py-3 text-sm font-semibold hover:bg-white/20">{isMuted ? 'Unmute' : 'Mute'}</button>
+              {call.media === 'video' && <button type="button" onClick={toggleCamera} className="rounded-full bg-white/10 px-5 py-3 text-sm font-semibold hover:bg-white/20">{isCameraOff ? 'Turn camera on' : 'Turn camera off'}</button>}
+              <button type="button" onClick={onEnd} className="rounded-full bg-red-600 px-6 py-3 text-sm font-semibold hover:bg-red-500">End call</button>
+            </>
+          ) : (
+            <button type="button" onClick={onClose} className="rounded-full bg-white/10 px-6 py-3 text-sm font-semibold hover:bg-white/20">Close</button>
+          )}
+        </footer>
+      </section>
+    </div>
+  );
+}
