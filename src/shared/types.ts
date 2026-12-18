@@ -174,7 +174,9 @@ export type WsClientEvent =
   | { type: 'auth:identify'; token: string }
   | { type: 'live:list' }
   | { type: 'live:start'; payload: { title: string } }
-  | { type: 'live:join' | 'live:leave'; payload: { roomId: string } }
+  | { type: 'live:request' | 'live:leave'; payload: { roomId: string } }
+  | { type: 'live:approve' | 'live:deny'; payload: { roomId: string; targetUserId: string } }
+  | { type: 'live:react'; payload: { roomId: string; emoji: string } }
   | { type: 'live:signal'; payload: { roomId: string; targetUserId: string; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } }
   | { type: 'live:comment'; payload: { roomId: string; text: string } }
   | {
@@ -221,6 +223,9 @@ export type WsServerEvent =
   | { type: 'live:list'; payload: { rooms: LiveRoom[] } }
   | { type: 'live:started'; payload: { room: LiveRoom } }
   | { type: 'live:joined'; payload: { room: LiveRoom } }
+  | { type: 'live:request-received'; payload: { roomId: string; user: { id: string; name: string; avatarUrl?: string } } }
+  | { type: 'live:request-status'; payload: { roomId: string; status: 'pending' | 'approved' | 'denied' } }
+  | { type: 'live:reaction'; payload: { roomId: string; reactionUserIds: Record<string, string[]> } }
   | { type: 'live:peer-joined' | 'live:peer-left'; payload: { roomId: string; userId: string } }
   | { type: 'live:signal'; payload: { roomId: string; fromUserId: string; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } }
   | { type: 'live:comment'; payload: { roomId: string; comment: LiveComment } }
@@ -250,6 +255,8 @@ export interface LiveRoom {
   hostName: string;
   viewerIds: string[];
   startedAt: number;
+  feedComments: LiveComment[];
+  reactionUserIds: Record<string, string[]>;
 }
 
 export interface LiveComment {
