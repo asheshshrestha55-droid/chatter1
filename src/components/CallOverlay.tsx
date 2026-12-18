@@ -19,11 +19,10 @@ export type CallSignal = {
 
 interface CallOverlayProps {
   call: ActiveCall;
-  currentUserId: string;
   peerName: string;
   signal: CallSignal | null;
   isCaller: boolean;
-  onSignal: (signal: Omit<CallSignal, 'callId' | 'fromUserId' | 'sequence'> & { callId: string; targetUserId: string }) => void;
+  onSignal: (signal: { callId: string; conversationId: string; targetUserId: string; kind: 'description' | 'candidate'; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => void;
   onAccept: () => void;
   onDecline: () => void;
   onEnd: () => void;
@@ -32,7 +31,6 @@ interface CallOverlayProps {
 
 export function CallOverlay({
   call,
-  currentUserId,
   peerName,
   signal,
   isCaller,
@@ -101,6 +99,7 @@ export function CallOverlay({
           if (event.candidate) {
             onSignal({
               callId: call.callId,
+              conversationId: call.conversationId,
               targetUserId: call.peerId,
               kind: 'candidate',
               candidate: event.candidate.toJSON(),
@@ -127,6 +126,7 @@ export function CallOverlay({
           await peer.setLocalDescription(offer);
           onSignal({
             callId: call.callId,
+            conversationId: call.conversationId,
             targetUserId: call.peerId,
             kind: 'description',
             description: peer.localDescription?.toJSON(),
@@ -169,6 +169,7 @@ export function CallOverlay({
             await peer.setLocalDescription(answer);
             onSignal({
               callId: call.callId,
+              conversationId: call.conversationId,
               targetUserId: call.peerId,
               kind: 'description',
               description: peer.localDescription?.toJSON(),
@@ -190,7 +191,7 @@ export function CallOverlay({
         }
       };
     void applySignal();
-  }, [signal, peerReady, call.callId, call.peerId, onSignal]);
+  }, [signal, peerReady, call.callId, call.conversationId, call.peerId, onSignal]);
 
   useEffect(() => {
     handledSignalRef.current = 0;
