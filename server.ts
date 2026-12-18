@@ -423,6 +423,38 @@ async function startServer() {
     }
   });
 
+
+  // Upload authenticated voice messages to the configured persistent object storage.
+  app.post('/api/uploads/audio', async (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const body = req.body as { dataUrl?: unknown };
+    if (typeof body.dataUrl !== 'string') {
+      res.status(400).json({ error: 'Voice recording is required.' });
+      return;
+    }
+    const match = body.dataUrl.match(/^data:audio\/(webm|ogg|mp4|mpeg);base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) {
+      res.status(400).json({ error: 'Unsupported voice recording format.' });
+      return;
+    }
+    const ext = match[1] === 'mpeg' ? 'mp3' : match[1] === 'mp4' ? 'm4a' : match[1];
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.byteLength < 1 || buffer.byteLength > 8 * 1024 * 1024) {
+      res.status(413).json({ error: 'Voice recording must be smaller than 8MB.' });
+      return;
+    }
+    try {
+      const saved = await saveUploadedImage({ buffer, ext });
+      res.status(201).json({ url: saved.url, driver: saved.driver });
+    } catch {
+      res.status(500).json({ error: 'Unable to store voice recording.' });
+    }
+  });
+
   // Bootstrap is private and scoped to the authenticated user's conversations.
   app.get('/api/bootstrap', (req, res) => {
     const claims = authenticateRequest(req);
