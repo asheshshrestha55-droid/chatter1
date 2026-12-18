@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Radio, Users, Video, X } from 'lucide-react';
+import { Radio, Users, Video, X } from 'lucide-react';
 import type { LiveComment, LiveRoom, UserProfile, WsClientEvent, WsServerEvent } from '../shared/types';
 
 interface LivePageProps {
   currentUser: UserProfile;
-  rooms: LiveRoom[];
   events: WsServerEvent[];
   sendEvent: (event: WsClientEvent) => boolean;
   onClose: () => void;
 }
 
-export function LivePage({ currentUser, rooms, events, sendEvent, onClose }: LivePageProps) {
+export function LivePage({ currentUser, events, sendEvent, onClose }: LivePageProps) {
   const [title, setTitle] = useState('');
   const [activeRoom, setActiveRoom] = useState<LiveRoom | null>(null);
   const [isHost, setIsHost] = useState(false);
@@ -27,7 +26,6 @@ export function LivePage({ currentUser, rooms, events, sendEvent, onClose }: Liv
   const activeRoomRef = useRef<LiveRoom | null>(null);
   const isHostRef = useRef(false);
   const streamRef = useRef<MediaStream | null>(null);
-  const initialJoinRequested = useRef(false);
 
   useEffect(() => {
     sendEvent({ type: 'live:list' });
