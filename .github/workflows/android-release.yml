@@ -83,7 +83,7 @@ jobs:
           """
           if "signingConfigs {" not in source:
               source = source.replace("    buildTypes {", signing + "\n    buildTypes {", 1)
-          source = re.sub(r"(release\s*\{)", r"\1\n            signingConfig signingConfigs.release", source, count=1)
+          source = re.sub(r"(buildTypes\s*\{\s*release\s*\{)", r"\1\n            signingConfig signingConfigs.release", source, count=1)
           source = re.sub(r"versionCode\s+\d+", "versionCode " + os.environ["VERSION_CODE"], source, count=1)
           source = re.sub(r'versionName\s+"[^"]+"', 'versionName "' + os.environ["RELEASE_VERSION"] + '"', source, count=1)
           path.write_text(source)
