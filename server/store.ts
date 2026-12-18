@@ -186,7 +186,10 @@ export class MessengerStore {
       }));
       const cleaned = removeBundledDemoRecords(data);
       const store = new MessengerStore(pool, cleaned, subscriptions);
-      if (!result.rows[0]?.data || cleaned !== data) await store.flush();
+      if (!result.rows[0]?.data || cleaned !== data) {
+        store.persist();
+        await store.flush();
+      }
       return store;
     } catch (error) {
       await pool.end().catch(() => undefined);
