@@ -1326,7 +1326,7 @@ export default function App() {
           currentUser={currentUser}
           events={liveEvents}
           sendEvent={sendEvent}
-          onClose={() => { setShowLiveStudio(false); setLiveRoomToJoin(null); }}
+          onClose={() => setShowLiveStudio(false)}
         />
       )}
 
