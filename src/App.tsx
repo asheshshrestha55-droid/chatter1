@@ -308,7 +308,11 @@ export default function App() {
       }
       case 'live:request-received':
       case 'live:request-status':
-      case 'live:joined':
+      case 'live:joined': {
+        setShowLiveStudio(true);
+        setLiveEvents((prev) => [...prev, event].slice(-80));
+        break;
+      }
       case 'live:peer-joined':
       case 'live:peer-left':
       case 'live:signal':
