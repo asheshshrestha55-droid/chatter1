@@ -27,6 +27,7 @@ export function LivePage({ currentUser, rooms, events, sendEvent, initialRoomId,
   const activeRoomRef = useRef<LiveRoom | null>(null);
   const isHostRef = useRef(false);
   const streamRef = useRef<MediaStream | null>(null);
+  const initialJoinRequested = useRef(false);
 
   useEffect(() => {
     sendEvent({ type: 'live:list' });
@@ -133,9 +134,12 @@ export function LivePage({ currentUser, rooms, events, sendEvent, initialRoomId,
   };
 
   useEffect(() => {
-    if (!initialRoomId || activeRoomRef.current) return;
+    if (!initialRoomId || activeRoomRef.current || initialJoinRequested.current) return;
     const room = rooms.find((item) => item.id === initialRoomId);
-    if (room) joinLive(room);
+    if (room) {
+      initialJoinRequested.current = true;
+      joinLive(room);
+    }
   }, [initialRoomId, rooms]);
 
   useEffect(() => {
@@ -256,5 +260,6 @@ export function LivePage({ currentUser, rooms, events, sendEvent, initialRoomId,
           )}
         </div>
       </main>
-    </div>  );
+    </div>
+  );
 }
