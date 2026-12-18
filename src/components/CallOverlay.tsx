@@ -54,6 +54,65 @@ export function CallOverlay({
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [connectionState, setConnectionState] = useState('Connecting…');
 
+  // Play a short repeating ringtone while a call is ringing. Stop it as soon
+  // as the call is answered, declined, or ended.
+  useEffect(() => {
+    if (call.status !== 'calling' && call.status !== 'incoming') return;
+
+    const AudioContextClass = window.AudioContext;
+    if (!AudioContextClass) return;
+
+    let audioContext: AudioContext;
+    let intervalId: number | undefined;
+    let stopped = false;
+
+    const playTone = (frequency: number, startAt: number, duration: number) => {
+      if (!audioContext || audioContext.state === 'closed') return;
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(frequency, startAt);
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.12, startAt + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+      oscillator.connect(gain);
+      gain.connect(audioContext.destination);
+      oscillator.start(startAt);
+      oscillator.stop(startAt + duration + 0.03);
+    };
+
+    const ring = () => {
+      if (stopped || !audioContext || audioContext.state === 'closed') return;
+      const startAt = audioContext.currentTime + 0.03;
+      if (call.status === 'incoming') {
+        playTone(880, startAt, 0.32);
+        playTone(660, startAt + 0.38, 0.32);
+      } else {
+        playTone(480, startAt, 0.75);
+      }
+    };
+
+    try {
+      audioContext = new AudioContextClass();
+      void audioContext.resume().then(() => {
+        if (!stopped) ring();
+      }).catch(() => {
+        // Some browsers require a user gesture before allowing call audio.
+      });
+      intervalId = window.setInterval(ring, call.status === 'incoming' ? 1800 : 2200);
+    } catch {
+      // Audio is optional; the visual call status remains available.
+    }
+
+    return () => {
+      stopped = true;
+      if (intervalId !== undefined) window.clearInterval(intervalId);
+      if (audioContext && audioContext.state !== 'closed') {
+        void audioContext.close().catch(() => undefined);
+      }
+    };
+  }, [call.callId, call.status]);
+
   useEffect(() => {
     if (call.status !== 'accepted') return;
     let cancelled = false;
