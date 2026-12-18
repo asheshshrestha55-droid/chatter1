@@ -318,7 +318,7 @@ async function startServer() {
     res.json({
       status: 'ok',
       uptimeSec: Math.round(process.uptime()),
-      storage: 'sqlite-wal',
+      storage: 'neon-postgres',
       objectStorage: isObjectStorageS3Enabled() ? 's3' : 'local',
       emailProvider: process.env.RESEND_API_KEY?.trim() ? 'resend' : 'preview',
       vapidConfigured: isVapidEnvConfigured(),
