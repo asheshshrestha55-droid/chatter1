@@ -201,7 +201,7 @@ export type WsClientEvent =
         userId: string;
       };
     }
-  | { type: 'call:invite' | 'call:accept' | 'call:decline' | 'call:end'; payload: { callId: string; conversationId: string; targetUserId: string; media: 'audio' | 'video' } }
+  | { type: 'call:invite' | 'call:accept' | 'call:decline' | 'call:end'; payload: { callId: string; conversationId: string; targetUserId: string; media: 'audio' | 'video' } }\n  | { type: 'call:signal'; payload: { callId: string; conversationId: string; targetUserId: string; kind: 'description' | 'candidate'; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } }
   | {
       type: 'typing:start' | 'typing:stop';
       payload: {
@@ -224,5 +224,5 @@ export type WsServerEvent =
   | { type: 'feed:post:deleted'; payload: { postId: string } }
   | { type: 'notification:created'; payload: { notification: NotificationItem } }
   | { type: 'typing:update'; payload: { conversationId: string; userId: string; isTyping: boolean } }
-  | { type: 'call:invite' | 'call:accept' | 'call:decline' | 'call:end'; payload: { callId: string; conversationId: string; fromUserId: string; media: 'audio' | 'video' } }
+  | { type: 'call:invite' | 'call:accept' | 'call:decline' | 'call:end'; payload: { callId: string; conversationId: string; fromUserId: string; media: 'audio' | 'video' } }\n  | { type: 'call:signal'; payload: { callId: string; conversationId: string; fromUserId: string; kind: 'description' | 'candidate'; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } }
   | { type: 'error'; payload: { message: string } };
