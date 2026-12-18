@@ -2,7 +2,7 @@ import nodemailer from 'nodemailer';
 
 export interface MailDeliveryResult {
   delivered: boolean;
-  provider: 'gmail' | 'resend' | 'preview';
+  provider: 'smtp' | 'gmail' | 'resend' | 'preview';
   previewCode?: string;
 }
 
@@ -13,42 +13,76 @@ export async function sendVerificationOrResetEmail(params: {
   code: string;
   recipientName: string;
 }): Promise<MailDeliveryResult> {
-  const gmailUser = process.env.GMAIL_USER?.trim();
-  const gmailAppPassword = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, '');
   const heading =
     params.purpose === 'verify'
       ? 'Verify your Chatter email address'
       : 'Reset your Chatter password';
   const bodyText = `${heading}\n\nHi ${params.recipientName},\n\nYour 6-digit Chatter code is: ${params.code}\nThis code expires in 15 minutes. If you did not request this, you can ignore this email.`;
 
-  // Gmail SMTP works without a custom domain. Use a Google App Password,
-  // never the account's normal password.
-  if (gmailUser && gmailAppPassword) {
+  // Generic SMTP supports Brevo and other SMTP providers.
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpPort = Number(process.env.SMTP_PORT || 587);
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+  const smtpFrom = process.env.SMTP_FROM?.trim();
+
+  if (smtpHost && smtpUser && smtpPass && smtpFrom && Number.isFinite(smtpPort)) {
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpPort === 465,
+      requireTLS: smtpPort === 587,
+      auth: { user: smtpUser, pass: smtpPass },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
+    });
     try {
-      const transporter = nodemailer.createTransport({
-        host: 'smtp.gmail.com',
-        port: 465,
-        secure: true,
-        auth: { user: gmailUser, pass: gmailAppPassword },
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
+      await transporter.sendMail({
+        from: smtpFrom,
+        to: params.to,
+        subject: params.subject,
+        text: bodyText,
       });
+      return { delivered: true, provider: 'smtp' };
+    } catch (error) {
+      console.error('SMTP provider rejected Chatter email:', error);
+      return { delivered: false, provider: 'smtp' };
+    } finally {
+      transporter.close();
+    }
+  }
+
+  // Gmail SMTP remains available as an alternative.
+  const gmailUser = process.env.GMAIL_USER?.trim();
+  const gmailAppPassword = process.env.GMAIL_APP_PASSWORD?.replace(/\\s+/g, '');
+  if (gmailUser && gmailAppPassword) {
+    const transporter = nodemailer.createTransport({
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      auth: { user: gmailUser, pass: gmailAppPassword },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
+    });
+    try {
       await transporter.sendMail({
         from: `Chatter <${gmailUser}>`,
         to: params.to,
         subject: params.subject,
         text: bodyText,
       });
-      transporter.close();
       return { delivered: true, provider: 'gmail' };
     } catch (error) {
       console.error('Gmail SMTP rejected Chatter email:', error);
       return { delivered: false, provider: 'gmail' };
+    } finally {
+      transporter.close();
     }
   }
 
-  // Keep Resend as an optional alternative when Gmail SMTP is not configured.
+  // Resend remains an optional alternative.
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const fromAddress = process.env.EMAIL_FROM?.trim();
   if (apiKey && fromAddress) {
