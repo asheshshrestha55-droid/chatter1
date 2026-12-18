@@ -86,7 +86,6 @@ export function AuthModal({
         throw new Error(payload.error ?? 'Unable to sign in.');
       }
       onAuthSuccess(payload.token, payload.user);
-      onClose();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to sign in.');
     } finally {
@@ -190,7 +189,6 @@ export function AuthModal({
         throw new Error(payload.error ?? 'Unable to verify your email.');
       }
       onAuthSuccess(verificationToken, payload.user);
-      onClose();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to verify your email.');
     } finally {
@@ -257,7 +255,6 @@ export function AuthModal({
         throw new Error(payload.error ?? 'Unable to reset password.');
       }
       onAuthSuccess(payload.token, payload.user);
-      onClose();
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Unable to reset password.'
