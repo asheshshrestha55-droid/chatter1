@@ -281,7 +281,7 @@ async function startServer() {
     recipientId: string;
     actorId: string;
     type: NotificationType;
-    targetType: 'conversation' | 'post' | 'admin';
+    targetType: 'conversation' | 'post' | 'story' | 'admin';
     targetId: string;
     previewText: string;
   }) => {
@@ -1495,6 +1495,17 @@ async function startServer() {
     story.reactions = existing?.emoji === emoji
       ? reactions.filter((item) => item.userId !== claims.userId)
       : [...reactions.filter((item) => item.userId !== claims.userId), { userId: claims.userId, emoji }];
+    if (existing?.emoji !== emoji) {
+      const actor = data.users.find((user) => user.id === claims.userId);
+      emitNotification({
+        recipientId: story.authorId,
+        actorId: claims.userId,
+        type: 'story_reaction',
+        targetType: 'story',
+        targetId: story.id,
+        previewText: `${actor?.name ?? 'Someone'} reacted ${emoji} to your Story.`,
+      });
+    }
     store.persist();
     res.json({ story });
   });
@@ -2339,7 +2350,20 @@ async function startServer() {
         if (!msg || msg.conversationId !== conversationId ||
             !isConversationParticipant(conversation, authedUserId) ||
             typeof emoji !== 'string' || emoji.trim().length === 0) return;
-        msg.reactions = toggleReaction(msg.reactions, authedUserId, emoji.trim());
+        const normalizedEmoji = emoji.trim();
+        const previousReaction = msg.reactions.find((reaction) => reaction.userId === authedUserId);
+        msg.reactions = toggleReaction(msg.reactions, authedUserId, normalizedEmoji);
+        if (previousReaction?.emoji !== normalizedEmoji) {
+          const actor = data.users.find((user) => user.id === authedUserId);
+          emitNotification({
+            recipientId: msg.senderId,
+            actorId: authedUserId,
+            type: 'message_reaction',
+            targetType: 'conversation',
+            targetId: msg.conversationId,
+            previewText: `${actor?.name ?? 'Someone'} reacted ${normalizedEmoji} to your message.`,
+          });
+        }
         store.persist();
         broadcastToConversation(msg.conversationId, { type: 'message:updated', payload: { message: msg } });
         return;

@@ -1037,6 +1037,8 @@ export default function App() {
       setMobileShowThread(true);
     } else if (notif.targetType === 'post') {
       setActiveTab('feed');
+    } else if (notif.targetType === 'story') {
+      setActiveTab('stories');
     } else if (notif.targetType === 'admin') {
       setActiveTab('admin');
     }
