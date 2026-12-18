@@ -523,11 +523,15 @@ export default function App() {
     }
   }, []);
 
-  const { sendEvent } = useMessengerSocket({
+  const { sendEvent, connectionState } = useMessengerSocket({
     authToken,
     onServerEvent: handleServerEvent,
     onReconnectSync: fetchBootstrap,
   });
+  useEffect(() => {
+    if (connectionState === 'connected' && authToken) sendEvent({ type: 'live:list' });
+  }, [connectionState, authToken, sendEvent]);
+
   const startCall = (media: 'audio' | 'video') => {
     if (!selectedConversation || selectedConversation.type !== 'direct' || !currentUser) return;
     const peerId = selectedConversation.participantIds.find((id) => id !== currentUser.id);
