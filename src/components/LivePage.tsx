@@ -74,7 +74,10 @@ export function LivePage({ currentUser, rooms, events, sendEvent }: LivePageProp
     const peer = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
     peersRef.current.set(targetUserId, peer);
     if (stream) stream.getTracks().forEach((track) => peer.addTrack(track, stream));
-    else peer.addTransceiver('video', { direction: 'recvonly' });
+    else {
+      peer.addTransceiver('video', { direction: 'recvonly' });
+      peer.addTransceiver('audio', { direction: 'recvonly' });
+    }
     peer.ontrack = (event) => {
       const incoming = event.streams[0];
       if (incoming) setRemoteStream(incoming);
