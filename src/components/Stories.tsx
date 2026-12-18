@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ChevronLeft, ChevronRight, Eye, ImagePlus, Plus, Send, X } from 'lucide-react';
 import type { StoryPost, UserProfile } from '../shared/types';
 import { uploadImageFile } from '../utils/imageResize';
@@ -85,7 +85,7 @@ export function Stories({ authToken, currentUser, usersById, onSendReply }: Stor
     }
   };
 
-  const sendStoryReply = async (event: React.FormEvent<HTMLFormElement>) => {
+  const sendStoryReply = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!activeStory || activeStory.authorId === currentUser.id || !replyDraft.trim() || sendingReply) return;
     setSendingReply(true);
