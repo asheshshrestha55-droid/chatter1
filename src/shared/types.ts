@@ -49,6 +49,7 @@ export interface Message {
   text: string;
   imageUrl?: string;
   imageCaption?: string;
+  audioUrl?: string;
   replyToId?: string;
   createdAt: number;
   editedAt?: number;
@@ -179,6 +180,7 @@ export type WsClientEvent =
         text: string;
         imageUrl?: string;
         imageCaption?: string;
+        audioUrl?: string;
         replyToId?: string;
       };
     }
