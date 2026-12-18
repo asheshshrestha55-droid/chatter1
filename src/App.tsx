@@ -306,11 +306,22 @@ export default function App() {
         setLiveEvents((prev) => [...prev, event].slice(-80));
         break;
       }
+      case 'live:request-received':
+      case 'live:request-status':
       case 'live:joined':
       case 'live:peer-joined':
       case 'live:peer-left':
       case 'live:signal':
-      case 'live:comment':
+      case 'live:comment': {
+        setLiveRooms((prev) => prev.map((room) => room.id === event.payload.roomId ? { ...room, feedComments: [...room.feedComments, event.payload.comment].slice(-100) } : room));
+        setLiveEvents((prev) => [...prev, event].slice(-80));
+        break;
+      }
+      case 'live:reaction': {
+        setLiveRooms((prev) => prev.map((room) => room.id === event.payload.roomId ? { ...room, reactionUserIds: event.payload.reactionUserIds } : room));
+        setLiveEvents((prev) => [...prev, event].slice(-80));
+        break;
+      }
       case 'live:error': {
         setLiveEvents((prev) => [...prev, event].slice(-80));
         break;
@@ -1303,7 +1314,6 @@ export default function App() {
       {showLiveStudio && (
         <LivePage
           currentUser={currentUser}
-          rooms={liveRooms}
           events={liveEvents}
           sendEvent={sendEvent}
           onClose={() => { setShowLiveStudio(false); setLiveRoomToJoin(null); }}
