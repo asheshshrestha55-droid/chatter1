@@ -86,7 +86,7 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-DNS-Prefetch-Control', 'off');
-    res.setHeader('Permissions-Policy', 'camera=(), geolocation=()');
+    res.setHeader('Permissions-Policy', 'camera=(self), geolocation=()');
     if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
       res.setHeader(
         'Strict-Transport-Security',
@@ -2221,6 +2221,30 @@ async function startServer() {
       const authedUserId = socketToUser.get(ws);
       if (!authedUserId) {
         ws.close(1008, 'Authentication required.');
+        return;
+      }
+
+      if (event.type === 'call:invite' || event.type === 'call:accept' || event.type === 'call:decline' || event.type === 'call:end') {
+        const payload = event.payload;
+        if (!payload || typeof payload.callId !== 'string' || payload.callId.length > 100 ||
+            typeof payload.conversationId !== 'string' || typeof payload.targetUserId !== 'string' ||
+            (payload.media !== 'audio' && payload.media !== 'video')) return;
+        const conv = data.conversations.find((item) => item.id === payload.conversationId);
+        const recipient = data.users.find((item) => item.id === payload.targetUserId);
+        const sender = data.users.find((item) => item.id === authedUserId);
+        const peerId = conv?.participantIds.find((id) => id !== authedUserId);
+        const blocked = (sender?.blockedUserIds ?? []).includes(payload.targetUserId) ||
+          (recipient?.blockedUserIds ?? []).includes(authedUserId);
+        if (!conv || conv.type !== 'direct' || !sender || !recipient || sender.isSuspended ||
+            !conv.participantIds.includes(authedUserId) || peerId !== payload.targetUserId ||
+            !areContacts(authedUserId, payload.targetUserId) || blocked) {
+          ws.send(JSON.stringify({ type: 'error', payload: { message: 'Calls are only available between accepted contacts.' } } satisfies WsServerEvent));
+          return;
+        }
+        sendToUser(payload.targetUserId, {
+          type: event.type,
+          payload: { callId: payload.callId, conversationId: conv.id, fromUserId: authedUserId, media: payload.media },
+        });
         return;
       }
 
