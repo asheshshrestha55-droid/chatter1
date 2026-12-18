@@ -208,15 +208,15 @@ async function startServer() {
       return null;
     }
   };
-  const setSessionCookie = (res: express.Response, token: string) => {
-    const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  const setSessionCookie = (req: express.Request, res: express.Response, token: string) => {
+    const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
     res.setHeader(
       'Set-Cookie',
       `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_COOKIE_MAX_AGE_SECONDS}${secure}`
     );
   };
-  const clearSessionCookie = (res: express.Response) => {
-    const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  const clearSessionCookie = (req: express.Request, res: express.Response) => {
+    const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
     res.setHeader(
       'Set-Cookie',
       `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`
@@ -520,7 +520,7 @@ async function startServer() {
     const token = readSessionCookie(req);
     const claims = authenticateRequest(req);
     if (!token || !claims) {
-      clearSessionCookie(res);
+      clearSessionCookie(req, res);
       res.status(401).json({ error: 'No active session.' });
       return;
     }
@@ -686,7 +686,7 @@ async function startServer() {
       userId: user.id,
       tokenVersion: user.tokenVersion,
     });
-    setSessionCookie(res, token);
+    setSessionCookie(req, res, token);
     res.json({ token, user: sanitizeUser(user) });
   });
 
@@ -765,7 +765,7 @@ async function startServer() {
 
     const sanitized = sanitizeUser(user);
     const sessionToken = extractBearerToken(req.headers.authorization);
-    if (sessionToken) setSessionCookie(res, sessionToken);
+    if (sessionToken) setSessionCookie(req, res, sessionToken);
     broadcast({ type: 'user:updated', payload: { user: sanitized } });
     res.json({ user: sanitized });
   });
