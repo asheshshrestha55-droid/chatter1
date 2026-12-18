@@ -438,8 +438,13 @@ export default function App() {
         setActiveCall((current) => {
           if (event.type === 'call:invite') return { callId: callEvent.callId, conversationId: callEvent.conversationId, peerId: callEvent.fromUserId, media: callEvent.media, status: 'incoming', isCaller: false };
           if (!current || current.callId !== callEvent.callId) return current;
-          return { ...current, status: event.type === 'call:accept' ? 'accepted' : event.type === 'call:decline' ? 'declined' : 'ended' };
+          if (event.type === 'call:decline' || event.type === 'call:end') return null;
+          return { ...current, status: 'accepted' };
         });
+        if (event.type === 'call:decline' || event.type === 'call:end') {
+          setCallSignals([]);
+          setCallError('');
+        }
         break;
       }
       case 'error': {
