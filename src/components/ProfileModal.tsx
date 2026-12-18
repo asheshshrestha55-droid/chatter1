@@ -782,6 +782,18 @@ export function ProfileModal({
                         : 'Log out all other devices'}
                     </span>
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSwitchUser(currentUser);
+                      onClose();
+                    }}
+                    className="flex items-center gap-1.5 rounded-xl border border-red-200 px-3.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/30"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>Sign out of this device</span>
+                  </button>
                 </div>
               </form>
 
