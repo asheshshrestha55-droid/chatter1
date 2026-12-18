@@ -133,8 +133,13 @@ export function ChatThread({
   // Release microphone if the chat changes or the component unmounts.
   useEffect(() => {
     return () => {
-      if (voiceRecorderRef.current?.state === 'recording') voiceRecorderRef.current.stop();
+      const recorder = voiceRecorderRef.current;
+      if (recorder?.state === 'recording') {
+        recorder.onstop = null;
+        recorder.stop();
+      }
       voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
+      voiceRecorderRef.current = null;
     };
   }, [conversation?.id]);
 
@@ -733,7 +738,7 @@ export function ChatThread({
                           </div>
                         )}
 
-                        {message.audioUrl && (
+                        {!message.isDeleted && message.audioUrl && (
                           <div className="mb-1 min-w-[220px] max-w-full rounded-2xl bg-[#F0F2F5] p-2 dark:bg-[#3A3B3C]">
                             <audio controls preload="metadata" src={message.audioUrl} className="max-w-full" aria-label={`Voice message from ${sender?.name ?? 'member'}`} />
                           </div>
