@@ -487,8 +487,20 @@ export default function App() {
     if (!activeCall) return;
     sendEvent({ type: 'call:end', payload: { callId: activeCall.callId, conversationId: activeCall.conversationId, targetUserId: activeCall.peerId, media: activeCall.media } });
     setActiveCall(null);
+    setCallSignal(null);
   };
 
+
+  const sendCallSignal = useCallback((payload: {
+    callId: string;
+    conversationId: string;
+    targetUserId: string;
+    kind: 'description' | 'candidate';
+    description?: RTCSessionDescriptionInit;
+    candidate?: RTCIceCandidateInit;
+  }) => {
+    sendEvent({ type: 'call:signal', payload });
+  }, [sendEvent]);
 
   const usersById = useMemo(() => {
     const map: Record<string, UserProfile> = {};
