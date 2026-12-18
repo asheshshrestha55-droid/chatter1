@@ -132,7 +132,7 @@ export interface AuditLogEntry {
 }
 
 export interface AdminProductionStatus {
-  dbEngine: 'sqlite-wal';
+  dbEngine: 'neon-postgres';
   objectStorageDriver: 's3' | 'local';
   emailProvider: 'resend' | 'preview';
   vapidConfigured: boolean;

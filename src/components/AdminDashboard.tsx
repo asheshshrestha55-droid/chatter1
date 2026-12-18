@@ -1064,9 +1064,9 @@ export function AdminDashboard({
                     Database Engine
                   </p>
                   <p className="mt-1 text-sm font-bold text-[#16A34A]">
-                    {overview?.productionStatus?.dbEngine === 'sqlite-wal'
-                      ? 'SQLite (WAL Mode)'
-                      : 'SQLite (WAL Mode)'}
+                    {overview?.productionStatus?.dbEngine === 'neon-postgres'
+                      ? 'Neon PostgreSQL'
+                      : 'Neon PostgreSQL'}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-[#F7F8FA] p-3.5 dark:border-[#3A3B3C] dark:bg-[#18191A]">

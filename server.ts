@@ -96,7 +96,7 @@ async function startServer() {
   });
   app.use(express.json({ limit: '12mb' }));
 
-  const store = new MessengerStore();
+  const store = await MessengerStore.create();
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
   server.on('upgrade', (request, socket, head) => {
@@ -318,7 +318,7 @@ async function startServer() {
     res.json({
       status: 'ok',
       uptimeSec: Math.round(process.uptime()),
-      storage: 'sqlite-wal',
+      storage: 'neon-postgres',
       objectStorage: isObjectStorageS3Enabled() ? 's3' : 'local',
       emailProvider: process.env.RESEND_API_KEY?.trim() ? 'resend' : 'preview',
       vapidConfigured: isVapidEnvConfigured(),
@@ -335,7 +335,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/push/subscribe', (req, res) => {
+  app.post('/api/push/subscribe', async (req, res) => {
     const claims = authenticateRequest(req);
     if (!claims) {
       res.status(401).json({ error: 'Authentication required.' });
@@ -354,7 +354,7 @@ async function startServer() {
     res.status(201).json({ subscribed: true });
   });
 
-  app.delete('/api/push/subscribe', (req, res) => {
+  app.delete('/api/push/subscribe', async (req, res) => {
     const claims = authenticateRequest(req);
     if (!claims) {
       res.status(401).json({ error: 'Authentication required.' });
@@ -1687,7 +1687,7 @@ async function startServer() {
       process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0
     );
     const productionStatus: AdminProductionStatus = {
-      dbEngine: 'sqlite-wal',
+      dbEngine: 'neon-postgres',
       objectStorageDriver: disk.driver,
       emailProvider: process.env.RESEND_API_KEY?.trim() ? 'resend' : 'preview',
       vapidConfigured: isVapidEnvConfigured(),
@@ -2189,12 +2189,12 @@ async function startServer() {
     }
     wss.close();
     server.close(() => {
-      store.close();
-      process.exit(0);
+      void store.close().catch((error) => {
+        console.error('Error while flushing Chatter storage during shutdown:', error);
+      }).finally(() => process.exit(0));
     });
     setTimeout(() => {
-      store.close();
-      process.exit(0);
+      void store.close().finally(() => process.exit(0));
     }, 5000).unref();
   };
 
