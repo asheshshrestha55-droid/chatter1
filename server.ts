@@ -2223,6 +2223,7 @@ async function startServer() {
         socketToUser.set(ws, user.id);
         user.lastSeenAt = Date.now();
         broadcastPresence();
+        ws.send(JSON.stringify({ type: 'live:list', payload: { rooms: getPublicLiveRooms() } } satisfies WsServerEvent));
         return;
       }
 
