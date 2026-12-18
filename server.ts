@@ -346,7 +346,7 @@ async function startServer() {
       res.status(400).json({ error: check.error });
       return;
     }
-    await store.upsertPushSubscription({
+    store.upsertPushSubscription({
       ...check.subscription,
       userId: claims.userId,
       createdAt: Date.now(),
@@ -366,7 +366,7 @@ async function startServer() {
       res.status(400).json({ error: 'Endpoint is required.' });
       return;
     }
-    await store.removePushSubscription(endpoint, claims.userId);
+    store.removePushSubscription(endpoint, claims.userId);
     res.json({ unsubscribed: true });
   });
 
@@ -1703,7 +1703,7 @@ async function startServer() {
       verifiedUserCount: data.users.filter((u) => Boolean(u.emailVerified)).length,
       uploadCount: disk.uploadCount,
       uploadBytes: disk.uploadBytes,
-      pushSubscriptionCount: await store.countPushSubscriptions(),
+      pushSubscriptionCount: store.countPushSubscriptions(),
       productionStatus,
     };
     res.json({
