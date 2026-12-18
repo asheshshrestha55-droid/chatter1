@@ -687,7 +687,6 @@ async function startServer() {
       tokenVersion: user.tokenVersion,
     });
     setSessionCookie(res, token);
-    setSessionCookie(res, token);
     res.json({ token, user: sanitizeUser(user) });
   });
 
