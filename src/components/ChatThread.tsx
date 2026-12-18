@@ -225,8 +225,23 @@ export function ChatThread({
       voiceRecorderRef.current = recorder;
       recorder.start();
       setIsRecordingVoice(true);
-    } catch {
-      setVoiceError('Microphone permission was denied or unavailable.');
+    } catch (error) {
+      const name = error instanceof DOMException ? error.name : '';
+      const message =
+        name === 'NotAllowedError' || name === 'PermissionDeniedError'
+          ? 'Chrome blocked microphone access. Allow Microphone for chatter-133o.onrender.com in Chrome site settings, then reload the page.'
+          : name === 'NotFoundError' || name === 'DevicesNotFoundError'
+            ? 'No microphone was found. Check that your phone has a working microphone.'
+            : name === 'NotReadableError' || name === 'TrackStartError'
+              ? 'The microphone is busy or unavailable. Close other apps using it and try again.'
+              : name === 'SecurityError'
+                ? 'The browser blocked microphone access for security reasons. Open Chatter using its HTTPS address.'
+                : name === 'OverconstrainedError'
+                  ? 'The microphone does not support the requested audio settings. Try another microphone.'
+                  : error instanceof Error
+                    ? `Could not start microphone: ${error.name || error.message}`
+                    : 'Could not start microphone. Check Chrome microphone permission and try again.';
+      setVoiceError(message);
       voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
       voiceStreamRef.current = null;
     }
