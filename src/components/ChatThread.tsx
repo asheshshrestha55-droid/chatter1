@@ -86,6 +86,7 @@ export function ChatThread({
   onReactMessage,
   onTypingChange,
   onOpenImageLightbox,
+  onStartCall,
 }: ChatThreadProps) {
   const [draft, setDraft] = useState('');
   const [pendingImageUrl, setPendingImageUrl] = useState<string | null>(null);
