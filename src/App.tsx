@@ -10,6 +10,7 @@ import { NavRail, type NavTab } from './components/NavRail';
 import { NewConversationModal } from './components/NewConversationModal';
 import { NewsFeed } from './components/NewsFeed';
 import { Stories } from './components/Stories';
+import { LivePage } from './components/LivePage';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { OfflineBanner } from './components/OfflineBanner';
 import { ProfileModal } from './components/ProfileModal';
@@ -28,6 +29,7 @@ import type {
   PostAudience,
   ReportReason,
   UserProfile,
+  LiveRoom,
   WsServerEvent,
 } from './shared/types';
 import { playNotificationChime } from './utils/soundAlert';
@@ -41,6 +43,8 @@ export default function App() {
   const [feedPosts, setFeedPosts] = useState<FeedPost[]>([]);
   const [friendRequests, setFriendRequests] = useState<FriendRequest[]>([]);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
+  const [liveRooms, setLiveRooms] = useState<LiveRoom[]>([]);
+  const [liveEvents, setLiveEvents] = useState<WsServerEvent[]>([]);
   const [typingByConv, setTypingByConv] = useState<Record<string, string[]>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -291,6 +295,30 @@ export default function App() {
 
   const handleServerEvent = useCallback((event: WsServerEvent) => {
     switch (event.type) {
+      case 'live:list': {
+        setLiveRooms(event.payload.rooms);
+        setLiveEvents((prev) => [...prev, event].slice(-80));
+        break;
+      }
+      case 'live:started': {
+        setLiveRooms((prev) => prev.some((room) => room.id === event.payload.room.id) ? prev : [...prev, event.payload.room]);
+        setLiveEvents((prev) => [...prev, event].slice(-80));
+        break;
+      }
+      case 'live:joined':
+      case 'live:peer-joined':
+      case 'live:peer-left':
+      case 'live:signal':
+      case 'live:comment':
+      case 'live:error': {
+        setLiveEvents((prev) => [...prev, event].slice(-80));
+        break;
+      }
+      case 'live:ended': {
+        setLiveRooms((prev) => prev.filter((room) => room.id !== event.payload.roomId));
+        setLiveEvents((prev) => [...prev, event].slice(-80));
+        break;
+      }
       case 'presence:update': {
         setOnlineUserIds(new Set(event.payload.onlineUserIds));
         break;
@@ -1236,7 +1264,7 @@ export default function App() {
             onOpenImageLightbox={(msg) => setLightboxMessage(msg)}
           />
           <div className="md:hidden flex items-center justify-around border-t border-slate-200 bg-white px-2 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
-            {(['chats', 'feed', 'stories', 'people', 'media', 'admin'] as NavTab[]).map(
+            {(['chats', 'feed', 'stories', 'live', 'people', 'media', 'admin'] as NavTab[]).map(
               (t) => (
                 <button
                   key={t}
@@ -1265,6 +1293,15 @@ export default function App() {
             ))}
           </div>
         </div>
+      )}
+
+      {activeTab === 'live' && (
+        <LivePage
+          currentUser={currentUser}
+          rooms={liveRooms}
+          events={liveEvents}
+          sendEvent={sendEvent}
+        />
       )}
 
       {/* Full-width Admin Console View */}
