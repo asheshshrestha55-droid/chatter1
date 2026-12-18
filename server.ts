@@ -2189,7 +2189,9 @@ async function startServer() {
     }
     wss.close();
     server.close(() => {
-      void store.close().finally(() => process.exit(0));
+      void store.close().catch((error) => {
+        console.error('Error while flushing Chatter storage during shutdown:', error);
+      }).finally(() => process.exit(0));
     });
     setTimeout(() => {
       void store.close().finally(() => process.exit(0));
