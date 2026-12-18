@@ -29,6 +29,7 @@ export function AuthModal({
   // Sign-in state
   const [loginIdentifier, setLoginIdentifier] = useState(prefillIdentifier);
   const [loginPassword, setLoginPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
 
   // Create account state
   const [regName, setRegName] = useState('');
@@ -62,6 +63,7 @@ export function AuthModal({
         body: JSON.stringify({
           identifier: loginIdentifier.trim(),
           password: loginPassword,
+          rememberMe,
         }),
       });
       const payload = (await response.json()) as {
@@ -550,6 +552,16 @@ export function AuthModal({
                   className="w-full rounded-xl border border-slate-200 bg-[#F7F8FA] px-3 py-2 text-sm text-[#050505] focus:border-[#0084FF] focus:bg-white focus:outline-none dark:border-[#3A3B3C] dark:bg-[#18191A] dark:text-[#E4E6EB]"
                 />
               </div>
+
+              <label className="flex items-center gap-2 text-xs text-[#65676B] dark:text-[#B0B3B8]">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-[#0084FF] focus:ring-[#0084FF]"
+                />
+                Remember me for 7 days
+              </label>
 
               <div className="flex items-center justify-between text-xs">
                 <button
