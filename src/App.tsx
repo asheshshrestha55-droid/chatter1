@@ -8,6 +8,7 @@ import { InfoDrawer } from './components/InfoDrawer';
 import { NavRail, type NavTab } from './components/NavRail';
 import { NewConversationModal } from './components/NewConversationModal';
 import { NewsFeed } from './components/NewsFeed';
+import { Stories } from './components/Stories';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { OfflineBanner } from './components/OfflineBanner';
 import { ProfileModal } from './components/ProfileModal';
@@ -1084,7 +1085,7 @@ export default function App() {
             onOpenImageLightbox={(msg) => setLightboxMessage(msg)}
           />
           <div className="md:hidden flex items-center justify-around border-t border-slate-200 bg-white px-2 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
-            {(['chats', 'feed', 'people', 'media', 'admin'] as NavTab[]).map(
+            {(['chats', 'feed', 'stories', 'people', 'media', 'admin'] as NavTab[]).map(
               (t) => (
                 <button
                   key={t}
@@ -1100,6 +1101,17 @@ export default function App() {
                 </button>
               )
             )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'stories' && (
+        <div className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
+          <Stories authToken={authToken ?? ''} currentUser={currentUser} usersById={usersById} />
+          <div className="md:hidden flex items-center justify-around border-t border-slate-200 bg-white px-1 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
+            {(['chats', 'feed', 'stories', 'people', 'media', 'admin'] as NavTab[]).map((t) => (
+              <button key={t} type="button" onClick={() => setActiveTab(t)} className={`min-h-[40px] flex-1 rounded-lg text-[10px] font-semibold capitalize ${activeTab === t ? 'text-[#0084FF]' : 'text-[#65676B] dark:text-[#B0B3B8]'}`}>{t}</button>
+            ))}
           </div>
         </div>
       )}
