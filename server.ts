@@ -447,6 +447,7 @@ async function startServer() {
       conversations: visible.conversations,
       messages: visible.messages,
       feedPosts: data.feedPosts.filter((post) => post.audience !== 'contacts' || post.authorId === claims.userId),
+      stories: (data.stories ?? []).filter((story) => story.expiresAt > Date.now() && canViewStory(story, claims.userId)),
       onlineUserIds: getOnlineUserIds(),
       friendRequests: data.friendRequests.filter((request) => request.senderId === claims.userId || request.recipientId === claims.userId),
     });
