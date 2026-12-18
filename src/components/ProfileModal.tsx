@@ -123,7 +123,8 @@ export function ProfileModal({
     setErrorMsg(null);
     setIsUploadingAvatar(true);
     try {
-      const url = await uploadImageFile(file, 640);
+      if (!authToken) throw new Error('Please sign in again before uploading a profile picture.');
+      const url = await uploadImageFile(file, 640, authToken);
       setAvatarUrl(url);
     } catch (err) {
       setErrorMsg(
