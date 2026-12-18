@@ -117,7 +117,6 @@ async function startServer() {
   const socketToUser = new Map<WebSocket, string>();
   const liveRooms = new Map<string, { room: LiveRoom; participants: Set<string> }>();
   const getPublicLiveRooms = (): LiveRoom[] => Array.from(liveRooms.values()).map(({ room }) => ({ ...room, viewerIds: [...room.viewerIds] }));
-  const broadcastLiveRooms = () => broadcast({ type: 'live:list', payload: { rooms: getPublicLiveRooms() } });
   const rateLimitBuckets = new Map<string, number[]>();
 
   const enforceRateLimit = (
@@ -193,6 +192,8 @@ async function startServer() {
     }
     return delivered;
   };
+
+  const broadcastLiveRooms = () => broadcast({ type: 'live:list', payload: { rooms: getPublicLiveRooms() } });
 
   const broadcastPresence = () => {
     broadcast({
