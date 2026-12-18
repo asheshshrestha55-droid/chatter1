@@ -26,6 +26,7 @@ import type {
   Conversation,
   FeedComment,
   FeedPost,
+  StoryPost,
   FriendRequest,
   Message,
   ModerationReport,
@@ -1323,6 +1324,73 @@ async function startServer() {
     store.persist();
     broadcastToConversation(msg.conversationId, { type: 'message:updated', payload: { message: msg } });
     res.json({ message: msg });
+  });
+
+  // --- 24-hour Stories ---
+  const canViewStory = (story: StoryPost, viewerId: string): boolean => {
+    if (story.authorId === viewerId) return true;
+    const data = store.getSnapshot();
+    const author = data.users.find((user) => user.id === story.authorId);
+    const viewer = data.users.find((user) => user.id === viewerId);
+    if (!author || !viewer || (author.blockedUserIds ?? []).includes(viewerId) || (viewer.blockedUserIds ?? []).includes(story.authorId)) return false;
+    return areContacts(story.authorId, viewerId);
+  };
+
+  app.get('/api/stories', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) { res.status(401).json({ error: 'Authentication required.' }); return; }
+    const data = store.getSnapshot();
+    const now = Date.now();
+    const active = data.stories.filter((story) => story.expiresAt > now);
+    if (active.length !== data.stories.length) { data.stories = active; store.persist(); }
+    res.json({ stories: active.filter((story) => canViewStory(story, claims.userId)) });
+  });
+
+  app.post('/api/stories', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) { res.status(401).json({ error: 'Authentication required.' }); return; }
+    const body = req.body as { imageUrl?: unknown };
+    const imageUrl = typeof body.imageUrl === 'string' ? body.imageUrl.trim() : '';
+    if (!imageUrl || imageUrl.length > 2048 || !(imageUrl.startsWith('/api/uploads/') || /^https:\/\//i.test(imageUrl))) {
+      res.status(400).json({ error: 'Please upload a valid story photo.' }); return;
+    }
+    const now = Date.now();
+    const story: StoryPost = {
+      id: `story_${now}_${crypto.randomBytes(4).toString('hex')}`,
+      authorId: claims.userId,
+      imageUrl,
+      createdAt: now,
+      expiresAt: now + 24 * 60 * 60_000,
+      viewerIds: [],
+    };
+    const data = store.getSnapshot();
+    data.stories = [...(data.stories ?? []).filter((item) => item.expiresAt > now), story];
+    store.persist();
+    res.status(201).json({ story });
+  });
+
+  app.post('/api/stories/:id/view', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) { res.status(401).json({ error: 'Authentication required.' }); return; }
+    const data = store.getSnapshot();
+    const story = (data.stories ?? []).find((item) => item.id === req.params.id && item.expiresAt > Date.now());
+    if (!story || !canViewStory(story, claims.userId)) { res.status(404).json({ error: 'Story not found.' }); return; }
+    if (story.authorId !== claims.userId && !story.viewerIds.includes(claims.userId)) {
+      story.viewerIds.push(claims.userId);
+      store.persist();
+    }
+    res.json({ viewed: true, viewerIds: story.viewerIds });
+  });
+
+  app.delete('/api/stories/:id', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) { res.status(401).json({ error: 'Authentication required.' }); return; }
+    const data = store.getSnapshot();
+    const index = (data.stories ?? []).findIndex((item) => item.id === req.params.id && item.authorId === claims.userId);
+    if (index < 0) { res.status(404).json({ error: 'Story not found.' }); return; }
+    data.stories.splice(index, 1);
+    store.persist();
+    res.json({ deleted: true });
   });
 
   // --- News Feed Routes ---
