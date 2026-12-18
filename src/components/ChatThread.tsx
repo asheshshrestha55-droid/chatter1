@@ -179,6 +179,19 @@ export function ChatThread({
 
   const startVoiceRecording = async () => {
     setVoiceError(null);
+    // If the browser has already blocked this site's microphone, it will not
+    // show a new permission prompt until the user changes the site permission.
+    try {
+      const permission = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+      if (permission.state === 'denied') {
+        setVoiceError(
+          'Chatter cannot access your microphone yet. In Chrome, tap the site icon beside the address, open Permissions, set Microphone to Allow, then reload Chatter and try again.'
+        );
+        return;
+      }
+    } catch {
+      // Continue to getUserMedia on browsers that do not expose microphone permission status.
+    }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       const reason = !window.isSecureContext
         ? 'This page is not in a secure HTTPS context.'
@@ -256,7 +269,11 @@ export function ChatThread({
                 : name === 'OverconstrainedError'
                   ? 'The microphone does not support the requested audio settings.'
                   : `Microphone request failed: ${name}: ${detail}`;
-      setVoiceError(`Chatter microphone diagnostic — ${message} Details: ${environment}. Error: ${name} — ${detail}`);
+      setVoiceError(
+        name === 'NotAllowedError' || name === 'PermissionDeniedError'
+          ? 'Chrome did not allow microphone access. Tap the site icon beside the address, open Permissions, set Microphone to Allow, reload Chatter, and try again.'
+          : `Microphone problem: ${message} (${name}: ${detail})`
+      );
       voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
       voiceStreamRef.current = null;
     }
