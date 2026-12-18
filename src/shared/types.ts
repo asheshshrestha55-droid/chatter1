@@ -76,6 +76,15 @@ export interface FeedComment {
 
 export type PostAudience = 'public' | 'contacts';
 
+export interface StoryPost {
+  id: string;
+  authorId: string;
+  imageUrl: string;
+  createdAt: number;
+  expiresAt: number;
+  viewerIds: string[];
+}
+
 export interface FeedPost {
   id: string;
   authorId: string;
@@ -154,6 +163,7 @@ export interface BootstrapPayload {
   conversations: Conversation[];
   messages: Message[];
   feedPosts: FeedPost[];
+  stories: StoryPost[];
   onlineUserIds: string[];
   friendRequests: FriendRequest[];
 }
