@@ -178,13 +178,16 @@ async function startServer() {
     }
   };
 
-  const sendToUser = (userId: string, event: WsServerEvent) => {
+  const sendToUser = (userId: string, event: WsServerEvent): boolean => {
     const encoded = JSON.stringify(event);
+    let delivered = false;
     for (const [client, mappedUserId] of socketToUser.entries()) {
       if (mappedUserId === userId && client.readyState === WebSocket.OPEN) {
         client.send(encoded);
+        delivered = true;
       }
     }
+    return delivered;
   };
 
   const broadcastPresence = () => {
@@ -2277,10 +2280,16 @@ async function startServer() {
           ws.send(JSON.stringify({ type: 'error', payload: { message: 'Calls are only available between accepted contacts.' } } satisfies WsServerEvent));
           return;
         }
-        sendToUser(payload.targetUserId, {
+        const delivered = sendToUser(payload.targetUserId, {
           type: event.type,
           payload: { callId: payload.callId, conversationId: conv.id, fromUserId: authedUserId, media: payload.media },
         });
+        if (event.type === 'call:invite' && !delivered) {
+          ws.send(JSON.stringify({
+            type: 'error',
+            payload: { message: 'That person is not connected to Chatter right now. Ask them to open Chatter and try again.' },
+          } satisfies WsServerEvent));
+        }
         return;
       }
 
