@@ -3,6 +3,7 @@ import {
   Flag,
   Radio,
   Globe,
+  Share2,
   Heart,
   ImagePlus,
   Lock,
@@ -14,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -45,7 +47,6 @@ interface NewsFeedProps {
   liveEvents: WsServerEvent[];
   sendLiveEvent: (event: WsClientEvent) => boolean;
   onStartLive: () => void;
-  onJoinLive: (roomId: string) => void;
   conversations: Conversation[];
   usersById: Record<string, UserProfile>;
   onlineUserIds: Set<string>;
@@ -77,7 +78,6 @@ export function NewsFeed({
   liveEvents,
   sendLiveEvent,
   onStartLive,
-  onJoinLive,
   conversations,
   usersById,
   onlineUserIds,
@@ -105,6 +105,14 @@ export function NewsFeed({
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [liveRequestStatus, setLiveRequestStatus] = useState<Record<string, 'pending' | 'approved' | 'denied'>>({});
+  const [liveCommentDrafts, setLiveCommentDrafts] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    for (const event of liveEvents) {
+      if (event.type === 'live:request-status') setLiveRequestStatus((prev) => ({ ...prev, [event.payload.roomId]: event.payload.status }));
+    }
+  }, [liveEvents]);
 
   // Inline post editing state
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
@@ -439,7 +447,7 @@ export function NewsFeed({
               </div>
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-600 px-2.5 py-1 text-xs font-bold text-white"><span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" /> LIVE</span>
             </div>
-            <div className="px-4 pb-4"><h2 className="mb-3 text-base font-semibold text-[#050505] dark:text-[#E4E6EB]">{room.title}</h2><button type="button" onClick={() => onJoinLive(room.id)} className="w-full rounded-xl bg-[#0084FF] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0073E6]">Join Live</button></div>
+            <div className="px-4 pb-4"><h2 className="mb-3 text-base font-semibold text-[#050505] dark:text-[#E4E6EB]">{room.title}</h2><div className="flex flex-wrap items-center gap-2"><button type="button" onClick={() => sendLiveEvent({ type: 'live:request', payload: { roomId: room.id } })} disabled={liveRequestStatus[room.id] === 'pending' || room.viewerIds.length >= 3} className="flex-1 rounded-xl bg-[#0084FF] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0073E6] disabled:opacity-50">{liveRequestStatus[room.id] === 'pending' ? 'Request sent' : room.viewerIds.length >= 3 ? 'Live is full' : 'Request to join'}</button><button type="button" onClick={() => sendLiveEvent({ type: 'live:react', payload: { roomId: room.id, emoji: '❤️' } })} className="rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-[#3A3B3C]">❤️ {room.reactionUserIds?.['❤️']?.length ?? 0}</button><button type="button" onClick={() => { const text = liveCommentDrafts[room.id]?.trim(); if (text) { sendLiveEvent({ type: 'live:comment', payload: { roomId: room.id, text } }); setLiveCommentDrafts((prev) => ({ ...prev, [room.id]: '' })); } }} className="rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-[#3A3B3C]">Comment</button><button type="button" onClick={() => { const share = navigator.share?.({ title: room.title, text: `${room.hostName} is live on Chatter`, url: window.location.href }); if (share) void share.catch(() => undefined); else void navigator.clipboard?.writeText(window.location.href); }} className="rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-[#3A3B3C]"><Share2 className="inline h-4 w-4" /> Share</button></div><input value={liveCommentDrafts[room.id] ?? ''} maxLength={240} onChange={(e) => setLiveCommentDrafts((prev) => ({ ...prev, [room.id]: e.target.value }))} placeholder="Comment on this live…" className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-[#3A3B3C] dark:bg-[#18191A] dark:text-white" />{room.feedComments?.slice(-3).map((comment) => <p key={comment.id} className="mt-1 text-xs text-slate-600 dark:text-slate-300"><strong>{comment.userName}: </strong>{comment.text}</p>)}</div>
           </article>
         ))}
 
