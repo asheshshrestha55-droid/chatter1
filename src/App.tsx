@@ -487,7 +487,7 @@ export default function App() {
     if (!activeCall) return;
     sendEvent({ type: 'call:end', payload: { callId: activeCall.callId, conversationId: activeCall.conversationId, targetUserId: activeCall.peerId, media: activeCall.media } });
     setActiveCall(null);
-    setCallSignal(null);
+    setCallSignals([]);
   };
 
 
@@ -1370,6 +1370,7 @@ export default function App() {
               onReactMessage={handleReactMessage}
               onTypingChange={handleTypingChange}
               onOpenImageLightbox={(msg) => setLightboxMessage(msg)}
+              onStartCall={startCall}
             />
           </div>
 
@@ -1499,7 +1500,7 @@ export default function App() {
           onAccept={() => respondToCall(true)}
           onDecline={() => respondToCall(false)}
           onEnd={endCall}
-          onClose={() => { setActiveCall(null); setCallSignal(null); }}
+          onClose={() => { setActiveCall(null); setCallSignals([]); }}
         />
       )}
 
