@@ -22,7 +22,7 @@ export function LivePage({ currentUser, events, sendEvent, onClose }: LivePagePr
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
-  const lastEventIndex = useRef(events.length);
+  const lastEventIndex = useRef(events.length > 0 && events[events.length - 1].type === 'live:joined' ? events.length - 1 : events.length);
   const activeRoomRef = useRef<LiveRoom | null>(null);
   const isHostRef = useRef(false);
   const streamRef = useRef<MediaStream | null>(null);
