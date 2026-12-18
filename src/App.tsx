@@ -307,7 +307,10 @@ export default function App() {
         break;
       }
       case 'live:request-received':
-      case 'live:request-status':
+      case 'live:request-status': {
+        setLiveEvents((prev) => [...prev, event].slice(-80));
+        break;
+      }
       case 'live:joined': {
         setShowLiveStudio(true);
         setLiveEvents((prev) => [...prev, event].slice(-80));
@@ -315,7 +318,10 @@ export default function App() {
       }
       case 'live:peer-joined':
       case 'live:peer-left':
-      case 'live:signal':
+      case 'live:signal': {
+        setLiveEvents((prev) => [...prev, event].slice(-80));
+        break;
+      }
       case 'live:comment': {
         setLiveRooms((prev) => prev.map((room) => room.id === event.payload.roomId ? { ...room, feedComments: [...room.feedComments, event.payload.comment].slice(-100) } : room));
         setLiveEvents((prev) => [...prev, event].slice(-80));
