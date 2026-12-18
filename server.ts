@@ -2224,6 +2224,42 @@ async function startServer() {
         return;
       }
 
+      if (event.type === 'call:signal') {
+        const payload = event.payload;
+        if (!payload || typeof payload.callId !== 'string' || payload.callId.length > 100 ||
+            typeof payload.conversationId !== 'string' || typeof payload.targetUserId !== 'string' ||
+            (payload.kind !== 'description' && payload.kind !== 'candidate')) return;
+        if (payload.kind === 'description' &&
+            (!payload.description || (payload.description.type !== 'offer' && payload.description.type !== 'answer') ||
+             typeof payload.description.sdp !== 'string' || payload.description.sdp.length > 100_000)) return;
+        if (payload.kind === 'candidate' &&
+            (!payload.candidate || typeof payload.candidate.candidate !== 'string' ||
+             payload.candidate.candidate.length > 5_000)) return;
+
+        const conv = data.conversations.find((item) => item.id === payload.conversationId);
+        const recipient = data.users.find((item) => item.id === payload.targetUserId);
+        const sender = data.users.find((item) => item.id === authedUserId);
+        const peerId = conv?.participantIds.find((id) => id !== authedUserId);
+        const blocked = (sender?.blockedUserIds ?? []).includes(payload.targetUserId) ||
+          (recipient?.blockedUserIds ?? []).includes(authedUserId);
+        if (!conv || conv.type !== 'direct' || !sender || !recipient || sender.isSuspended ||
+            !conv.participantIds.includes(authedUserId) || peerId !== payload.targetUserId ||
+            !areContacts(authedUserId, payload.targetUserId) || blocked) return;
+
+        sendToUser(payload.targetUserId, {
+          type: 'call:signal',
+          payload: {
+            callId: payload.callId,
+            conversationId: conv.id,
+            fromUserId: authedUserId,
+            kind: payload.kind,
+            description: payload.description,
+            candidate: payload.candidate,
+          },
+        });
+        return;
+      }
+
       if (event.type === 'call:invite' || event.type === 'call:accept' || event.type === 'call:decline' || event.type === 'call:end') {
         const payload = event.payload;
         if (!payload || typeof payload.callId !== 'string' || payload.callId.length > 100 ||
