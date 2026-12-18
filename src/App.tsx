@@ -1327,6 +1327,7 @@ export default function App() {
                 setAuthModalState({ open: true, tab: 'register' })
               }
               onOpenImageLightbox={(msg) => setLightboxMessage(msg)}
+              onStartCall={startCall}
               isDark={isDark}
               onToggleTheme={() => setIsDark((prev) => !prev)}
               totalUnread={totalUnread}
