@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Eye, ImagePlus, Plus, X } from 'lucide-react';
 import type { StoryPost, UserProfile } from '../shared/types';
 import { uploadImageFile } from '../utils/imageResize';
@@ -17,7 +17,7 @@ export function Stories({ authToken, currentUser, usersById }: StoriesProps) {
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const loadStories = async () => {
+  const loadStories = useCallback(async () => {
     try {
       const response = await fetch('/api/stories', { headers: { Authorization: `Bearer ${authToken}` } });
       const payload = await response.json() as { stories?: StoryPost[]; error?: string };
@@ -26,9 +26,9 @@ export function Stories({ authToken, currentUser, usersById }: StoriesProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load stories.');
     }
-  };
+  }, [authToken]);
 
-  useEffect(() => { void loadStories(); }, [authToken]);
+  useEffect(() => { void loadStories(); }, [loadStories]);
 
   const createStory = async (file?: File) => {
     if (!file) return;
