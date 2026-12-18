@@ -84,6 +84,7 @@ export interface StoryPost {
   createdAt: number;
   expiresAt: number;
   viewerIds: string[];
+  reactions?: MessageReaction[];
 }
 
 export interface FeedPost {
