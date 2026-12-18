@@ -766,6 +766,8 @@ export default function App() {
   };
 
   const handleAuthSuccess = (token: string, user: UserProfile) => {
+    // Close the sign-in/register modal as soon as authentication succeeds.
+    setAuthModalState((prev) => ({ ...prev, open: false }));
     setIsLoading(true);
     setAuthToken(token);
     setAdminToken(null);
