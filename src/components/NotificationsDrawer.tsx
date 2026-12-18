@@ -166,7 +166,7 @@ export function NotificationsDrawer({
                 All caught up
               </p>
               <p className="mt-1 text-xs text-[#65676B] dark:text-[#B0B3B8]">
-                Mentions, News Feed likes, comments, and new message alerts appear here in real time.
+                New messages, message and Story reactions, Story replies, post likes, comments, and mentions appear here in real time.
               </p>
             </div>
           ) : (
