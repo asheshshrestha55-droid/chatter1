@@ -49,11 +49,18 @@ export async function fileToUploadDataUrl(
   });
 }
 
-export async function uploadImageFile(file: File, maxDimension = 1600): Promise<string> {
+export async function uploadImageFile(
+  file: File,
+  maxDimension = 1600,
+  authToken: string
+): Promise<string> {
   const dataUrl = await fileToUploadDataUrl(file, maxDimension);
   const response = await fetch('/api/uploads', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${authToken}`,
+    },
     body: JSON.stringify({ dataUrl, filename: file.name }),
   });
   const payload = (await response.json()) as { url?: string; error?: string };
