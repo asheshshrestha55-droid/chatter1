@@ -2344,8 +2344,11 @@ async function startServer() {
         const author = data.users.find((user) => user.id === authedUserId);
         if (!author) return;
         const comment = { id: crypto.randomUUID(), userId: authedUserId, userName: author.name, text, createdAt: Date.now() };
+        entry.room.feedComments.push(comment);
+        entry.room.feedComments = entry.room.feedComments.slice(-100);
         const outgoing: WsServerEvent = { type: 'live:comment', payload: { roomId: entry.room.id, comment } };
         broadcast(outgoing);
+        broadcastLiveRooms();
         return;
       }
 
