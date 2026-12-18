@@ -174,8 +174,7 @@ export type WsClientEvent =
   | { type: 'auth:identify'; token: string }
   | { type: 'live:list' }
   | { type: 'live:start'; payload: { title: string } }
-  | { type: 'live:request' | 'live:leave'; payload: { roomId: string } }
-  | { type: 'live:approve' | 'live:deny'; payload: { roomId: string; targetUserId: string } }
+  | { type: 'live:join' | 'live:leave'; payload: { roomId: string } }
   | { type: 'live:react'; payload: { roomId: string; emoji: string } }
   | { type: 'live:signal'; payload: { roomId: string; targetUserId: string; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } }
   | { type: 'live:comment'; payload: { roomId: string; text: string } }
