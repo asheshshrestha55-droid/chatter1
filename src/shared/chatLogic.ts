@@ -117,13 +117,15 @@ export function isValidImageUrl(url: string): boolean {
 
 export function validateMessagePayload(
   text: string,
-  imageUrl?: string
+  imageUrl?: string,
+  audioUrl?: string
 ): ValidationResult {
   const trimmedText = text.trim();
   const hasImage = Boolean(imageUrl && imageUrl.trim().length > 0);
+  const hasAudio = Boolean(audioUrl && audioUrl.trim().length > 0);
 
-  if (!trimmedText && !hasImage) {
-    return { valid: false, error: 'Message text or an image attachment is required.' };
+  if (!trimmedText && !hasImage && !hasAudio) {
+    return { valid: false, error: 'Message text or an attachment is required.' };
   }
   if (trimmedText.length > MAX_MESSAGE_LENGTH) {
     return {
@@ -133,6 +135,9 @@ export function validateMessagePayload(
   }
   if (hasImage && imageUrl && !isValidImageUrl(imageUrl)) {
     return { valid: false, error: 'Unsupported image attachment format.' };
+  }
+  if (hasAudio && audioUrl && !/^\/api\/uploads\/[a-zA-Z0-9._-]+$/.test(audioUrl.trim())) {
+    return { valid: false, error: 'Unsupported voice message attachment.' };
   }
   return { valid: true };
 }

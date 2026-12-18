@@ -588,6 +588,7 @@ export default function App() {
     text: string;
     imageUrl?: string;
     imageCaption?: string;
+    audioUrl?: string;
     replyToId?: string;
   }) => {
     if (!selectedConversation || !currentUser || !authToken) return;
@@ -599,6 +600,7 @@ export default function App() {
       text: payload.text,
       imageUrl: payload.imageUrl,
       imageCaption: payload.imageCaption,
+      audioUrl: payload.audioUrl,
       replyToId: payload.replyToId,
       createdAt: Date.now(),
       reactions: [],
@@ -615,6 +617,7 @@ export default function App() {
         text: payload.text,
         imageUrl: payload.imageUrl,
         imageCaption: payload.imageCaption,
+        audioUrl: payload.audioUrl,
         replyToId: payload.replyToId,
       },
     });
