@@ -99,6 +99,8 @@ export default function App() {
   const desktopAlertsRef = useRef(desktopAlertsEnabled);
   desktopAlertsRef.current = desktopAlertsEnabled;
 
+  const [activeCall, setActiveCall] = useState<{ callId: string; conversationId: string; peerId: string; media: 'audio' | 'video'; status: 'calling' | 'incoming' | 'accepted' | 'declined' | 'ended' } | null>(null);
+
   const [reportTarget, setReportTarget] = useState<{
     targetType: 'post' | 'message' | 'user';
     targetId: string;
@@ -420,6 +422,18 @@ export default function App() {
         }
         break;
       }
+      case 'call:invite':
+      case 'call:accept':
+      case 'call:decline':
+      case 'call:end': {
+        const callEvent = event.payload;
+        setActiveCall((current) => {
+          if (event.type === 'call:invite') return { callId: callEvent.callId, conversationId: callEvent.conversationId, peerId: callEvent.fromUserId, media: callEvent.media, status: 'incoming' };
+          if (!current || current.callId !== callEvent.callId) return current;
+          return { ...current, status: event.type === 'call:accept' ? 'accepted' : event.type === 'call:decline' ? 'declined' : 'ended' };
+        });
+        break;
+      }
       case 'typing:update': {
         const { conversationId, userId, isTyping } = event.payload;
         setTypingByConv((prev) => {
@@ -446,6 +460,26 @@ export default function App() {
     onServerEvent: handleServerEvent,
     onReconnectSync: fetchBootstrap,
   });
+  const startCall = (media: 'audio' | 'video') => {
+    if (!selectedConversation || selectedConversation.type !== 'direct' || !currentUser) return;
+    const peerId = selectedConversation.participantIds.find((id) => id !== currentUser.id);
+    if (!peerId) return;
+    const callId = `call_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+    setActiveCall({ callId, conversationId: selectedConversation.id, peerId, media, status: 'calling' });
+    sendEvent({ type: 'call:invite', payload: { callId, conversationId: selectedConversation.id, targetUserId: peerId, media } });
+  };
+  const respondToCall = (accept: boolean) => {
+    if (!activeCall) return;
+    const eventType = accept ? 'call:accept' : 'call:decline';
+    sendEvent({ type: eventType, payload: { callId: activeCall.callId, conversationId: activeCall.conversationId, targetUserId: activeCall.peerId, media: activeCall.media } });
+    setActiveCall((current) => current ? { ...current, status: accept ? 'accepted' : 'declined' } : null);
+  };
+  const endCall = () => {
+    if (!activeCall) return;
+    sendEvent({ type: 'call:end', payload: { callId: activeCall.callId, conversationId: activeCall.conversationId, targetUserId: activeCall.peerId, media: activeCall.media } });
+    setActiveCall(null);
+  };
+
 
   const usersById = useMemo(() => {
     const map: Record<string, UserProfile> = {};
@@ -1432,6 +1466,25 @@ export default function App() {
           onClose={() => setShowNewConversationModal(false)}
           onCreateConversation={handleCreateConversation}
         />
+      )}
+
+      {activeCall && (
+        <div className="fixed inset-x-4 bottom-4 z-[90] mx-auto max-w-sm rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl dark:border-[#3A3B3C] dark:bg-[#242526]">
+          <p className="font-semibold text-[#050505] dark:text-[#E4E6EB]">
+            {activeCall.status === 'incoming' ? 'Incoming' : activeCall.status === 'calling' ? 'Calling' : activeCall.status === 'accepted' ? 'Call accepted' : activeCall.status === 'declined' ? 'Call declined' : 'Call ended'} {activeCall.media} call
+          </p>
+          <p className="mt-1 text-sm text-[#65676B] dark:text-[#B0B3B8]">
+            {usersById[activeCall.peerId]?.name ?? 'Chatter contact'}
+          </p>
+          {activeCall.status === 'incoming' ? (
+            <div className="mt-3 flex gap-2">
+              <button type="button" onClick={() => respondToCall(true)} className="flex-1 rounded-xl bg-[#16A34A] px-4 py-2 text-sm font-semibold text-white">Accept</button>
+              <button type="button" onClick={() => respondToCall(false)} className="flex-1 rounded-xl bg-[#DC2626] px-4 py-2 text-sm font-semibold text-white">Decline</button>
+            </div>
+          ) : (
+            <button type="button" onClick={endCall} className="mt-3 w-full rounded-xl bg-[#DC2626] px-4 py-2 text-sm font-semibold text-white">{activeCall.status === 'calling' ? 'Cancel call' : 'Close call'}</button>
+          )}
+        </div>
       )}
 
       {/* Full-Resolution Image Lightbox */}
