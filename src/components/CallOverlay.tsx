@@ -22,6 +22,7 @@ interface CallOverlayProps {
   currentUserId: string;
   peerName: string;
   signal: CallSignal | null;
+  isCaller: boolean;
   onSignal: (signal: Omit<CallSignal, 'callId' | 'fromUserId' | 'sequence'> & { callId: string; targetUserId: string }) => void;
   onAccept: () => void;
   onDecline: () => void;
@@ -34,6 +35,7 @@ export function CallOverlay({
   currentUserId,
   peerName,
   signal,
+  isCaller,
   onSignal,
   onAccept,
   onDecline,
@@ -47,6 +49,8 @@ export function CallOverlay({
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const pendingSignalsRef = useRef<CallSignal[]>([]);
+  const [peerReady, setPeerReady] = useState(false);
   const handledSignalRef = useRef<number>(0);
   const [mediaError, setMediaError] = useState('');
   const [isMuted, setIsMuted] = useState(false);
@@ -77,6 +81,7 @@ export function CallOverlay({
           iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
         });
         peerRef.current = peer;
+        setPeerReady(true);
         const remote = new MediaStream();
         remoteStreamRef.current = remote;
         if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
@@ -117,7 +122,7 @@ export function CallOverlay({
         };
 
         // The caller creates the offer. The recipient waits for it.
-        if (currentUserId < call.peerId && call.status === 'accepted') {
+        if (isCaller && call.status === 'accepted') {
           const offer = await peer.createOffer();
           await peer.setLocalDescription(offer);
           onSignal({
@@ -141,20 +146,25 @@ export function CallOverlay({
       localStreamRef.current = null;
       remoteStreamRef.current = null;
     };
-  }, [call.callId, call.media, call.peerId, call.status, currentUserId, onSignal]);
+  }, [call.callId, call.media, call.peerId, call.status, isCaller, onSignal]);
 
   useEffect(() => {
     if (!signal || signal.callId !== call.callId || signal.fromUserId !== call.peerId) return;
     if (signal.sequence <= handledSignalRef.current) return;
     handledSignalRef.current = signal.sequence;
-
+    if (!peerRef.current) {
+      pendingSignalsRef.current.push(signal);
+      return;
+    }
+    const signals = [...pendingSignalsRef.current.splice(0), signal];
     const applySignal = async () => {
       const peer = peerRef.current;
       if (!peer) return;
       try {
-        if (signal.kind === 'description' && signal.description) {
-          await peer.setRemoteDescription(signal.description);
-          if (signal.description.type === 'offer') {
+        for (const incoming of signals) {
+        if (incoming.kind === 'description' && incoming.description) {
+          await peer.setRemoteDescription(incoming.description);
+          if (incoming.description.type === 'offer') {
             const answer = await peer.createAnswer();
             await peer.setLocalDescription(answer);
             onSignal({
@@ -167,23 +177,26 @@ export function CallOverlay({
           for (const candidate of pendingCandidatesRef.current.splice(0)) {
             await peer.addIceCandidate(candidate);
           }
-        } else if (signal.kind === 'candidate' && signal.candidate) {
+        } else if (incoming.kind === 'candidate' && incoming.candidate) {
           if (peer.remoteDescription) {
-            await peer.addIceCandidate(signal.candidate);
+            await peer.addIceCandidate(incoming.candidate);
           } else {
-            pendingCandidatesRef.current.push(signal.candidate);
+            pendingCandidatesRef.current.push(incoming.candidate);
           }
         }
       } catch (error) {
         setMediaError(error instanceof Error ? error.message : 'Could not negotiate the call connection.');
       }
-    };
+        }
+      };
     void applySignal();
-  }, [signal, call.callId, call.peerId, onSignal]);
+  }, [signal, peerReady, call.callId, call.peerId, onSignal]);
 
   useEffect(() => {
     handledSignalRef.current = 0;
     pendingCandidatesRef.current = [];
+    pendingSignalsRef.current = [];
+    setPeerReady(false);
     setMediaError('');
     setIsMuted(false);
     setIsCameraOff(false);
