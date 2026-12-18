@@ -3,6 +3,8 @@ import {
   Flag,
   ImagePlus,
   Info,
+  Mic,
+  Square,
   Pencil,
   Reply,
   Search,
@@ -51,6 +53,7 @@ interface ChatThreadProps {
     text: string;
     imageUrl?: string;
     imageCaption?: string;
+    audioUrl?: string;
     replyToId?: string;
   }) => void;
   onEditMessage: (messageId: string, text: string) => Promise<void>;
@@ -85,6 +88,9 @@ export function ChatThread({
   const [pendingImageUrl, setPendingImageUrl] = useState<string | null>(null);
   const [imageCaption, setImageCaption] = useState('');
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [isUploadingVoice, setIsUploadingVoice] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [replyToMessage, setReplyToMessage] = useState<Message | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -98,6 +104,8 @@ export function ChatThread({
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const voiceRecorderRef = useRef<MediaRecorder | null>(null);
+  const voiceStreamRef = useRef<MediaStream | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const typingTimeoutRef = useRef<number | null>(null);
   const isTypingActiveRef = useRef(false);
@@ -121,6 +129,14 @@ export function ChatThread({
     }
     return map;
   }, [messages]);
+
+  // Release microphone if the chat changes or the component unmounts.
+  useEffect(() => {
+    return () => {
+      if (voiceRecorderRef.current?.state === 'recording') voiceRecorderRef.current.stop();
+      voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, [conversation?.id]);
 
   // Reset transient composer state when switching conversations
   useEffect(() => {
@@ -155,6 +171,67 @@ export function ChatThread({
       stopTypingSignal();
     };
   }, [conversation?.id]);
+
+  const startVoiceRecording = async () => {
+    setVoiceError(null);
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setVoiceError('Voice recording is not supported by this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      voiceStreamRef.current = stream;
+      const preferredType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((type) => MediaRecorder.isTypeSupported(type));
+      const recorder = new MediaRecorder(stream, preferredType ? { mimeType: preferredType } : undefined);
+      const chunks: BlobPart[] = [];
+      recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data); };
+      recorder.onerror = () => setVoiceError('Recording failed. Please try again.');
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        stream.getTracks().forEach((track) => track.stop());
+        voiceStreamRef.current = null;
+        if (blob.size === 0) return;
+        if (blob.size > 8 * 1024 * 1024) {
+          setVoiceError('Recording is too large. Please record a shorter message.');
+          return;
+        }
+        setIsUploadingVoice(true);
+        const reader = new FileReader();
+        reader.onerror = () => { setVoiceError('Could not read the voice recording.'); setIsUploadingVoice(false); };
+        reader.onload = async () => {
+          try {
+            const response = await fetch('/api/uploads/audio', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+              body: JSON.stringify({ dataUrl: reader.result }),
+            });
+            const payload = (await response.json()) as { url?: string; error?: string };
+            if (!response.ok || !payload.url) throw new Error(payload.error ?? 'Voice upload failed.');
+            onSendMessage({ text: '', audioUrl: payload.url, replyToId: replyToMessage?.id });
+            setReplyToMessage(null);
+          } catch (error) {
+            setVoiceError(error instanceof Error ? error.message : 'Voice upload failed.');
+          } finally {
+            setIsUploadingVoice(false);
+          }
+        };
+        reader.readAsDataURL(blob);
+      };
+      voiceRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecordingVoice(true);
+    } catch {
+      setVoiceError('Microphone permission was denied or unavailable.');
+      voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
+      voiceStreamRef.current = null;
+    }
+  };
+
+  const stopVoiceRecording = () => {
+    if (voiceRecorderRef.current?.state === 'recording') voiceRecorderRef.current.stop();
+    voiceRecorderRef.current = null;
+    setIsRecordingVoice(false);
+  };
 
   const handleDraftChange = (value: string) => {
     setDraft(value);
@@ -651,8 +728,14 @@ export function ChatThread({
                               :{' '}
                             </span>
                             <span className="line-clamp-1">
-                              {repliedMsg.text || (repliedMsg.imageUrl ? 'Photo' : '')}
+                              {repliedMsg.text || (repliedMsg.audioUrl ? 'Voice message' : repliedMsg.imageUrl ? 'Photo' : '')}
                             </span>
+                          </div>
+                        )}
+
+                        {message.audioUrl && (
+                          <div className="mb-1 min-w-[220px] max-w-full rounded-2xl bg-[#F0F2F5] p-2 dark:bg-[#3A3B3C]">
+                            <audio controls preload="metadata" src={message.audioUrl} className="max-w-full" aria-label={`Voice message from ${sender?.name ?? 'member'}`} />
                           </div>
                         )}
 
@@ -934,7 +1017,7 @@ export function ChatThread({
                   : usersById[replyToMessage.senderId]?.name ?? 'member'}
               </p>
               <p className="truncate text-[#65676B] dark:text-[#B0B3B8]">
-                {replyToMessage.text || (replyToMessage.imageUrl ? 'Photo' : '')}
+                {replyToMessage.text || (replyToMessage.audioUrl ? 'Voice message' : replyToMessage.imageUrl ? 'Photo' : '')}
               </p>
             </div>
             <button
@@ -1002,6 +1085,7 @@ export function ChatThread({
           </div>
         )}
 
+        {voiceError && <p role="alert" className="mb-2 text-xs text-red-600 dark:text-red-400">{voiceError}</p>}
         <div className="relative flex items-end gap-2">
           <input
             ref={fileInputRef}
@@ -1075,15 +1159,15 @@ export function ChatThread({
             >
               <SendHorizontal className="h-5 w-5" />
             </button>
+          ) : isRecordingVoice ? (
+            <button type="button" onClick={stopVoiceRecording} aria-label="Stop recording voice message" title="Stop recording" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-600 text-white hover:bg-red-700">
+              <Square className="h-4 w-4 fill-current" />
+            </button>
+          ) : isUploadingVoice ? (
+            <span className="flex h-10 items-center px-2 text-xs text-[#65676B] dark:text-[#B0B3B8]">Sending…</span>
           ) : (
-            <button
-              type="button"
-              onClick={() => onSendMessage({ text: '👍' })}
-              aria-label="Send thumbs up"
-              style={{ color: themeColor }}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[#F0F2F5] focus-visible:outline-2 focus-visible:outline-[#0084FF] dark:hover:bg-[#3A3B3C]"
-            >
-              <ThumbsUp className="h-5 w-5" />
+            <button type="button" onClick={() => void startVoiceRecording()} aria-label="Record voice message" title="Record voice message" style={{ color: themeColor }} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[#F0F2F5] focus-visible:outline-2 focus-visible:outline-[#0084FF] dark:hover:bg-[#3A3B3C]">
+              <Mic className="h-5 w-5" />
             </button>
           )}
         </div>
