@@ -66,14 +66,11 @@ export function NavRail({
           title="Chatter"
           className="flex flex-col items-center gap-1"
         >
-          <div
-            aria-hidden="true"
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0084FF] text-white shadow-sm"
-          >
-            <svg viewBox="0 0 24 24" className="h-5 w-5 fill-current">
-              <path d="M12 2C6.477 2 2 6.145 2 11.259c0 2.912 1.454 5.512 3.727 7.213V22l3.405-1.869c.91.252 1.874.388 2.868.388 5.523 0 10-4.145 10-9.26C22 6.145 17.523 2 12 2zm1.003 12.466l-2.548-2.718-4.97 2.718 5.467-5.802 2.61 2.718 4.908-2.718-5.467 5.802z" />
-            </svg>
-          </div>
+          <img
+            src="/chatter-logo.svg"
+            alt="Chatter"
+            className="h-11 w-11 rounded-xl object-cover shadow-[0_0_18px_rgba(125,83,255,0.22)]"
+          />
           <span className="font-display text-[11px] font-bold tracking-tight text-[#050505] dark:text-[#E4E6EB]">
             Chatter
           </span>
@@ -91,7 +88,7 @@ export function NavRail({
                 aria-label={item.label}
                 aria-current={isActive ? 'page' : undefined}
                 title={item.label}
-                className={`relative flex h-11 w-11 items-center justify-center rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-[#0084FF] ${
+                className={`relative flex h-11 w-11 items-center justify-center rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-[#8B5CF6] ${
                   isActive
                     ? 'bg-[#E7F3FF] text-[#0084FF] dark:bg-[#0084FF]/20 dark:text-[#4599FF]'
                     : 'text-[#65676B] hover:bg-slate-100 hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C] dark:hover:text-[#E4E6EB]'
