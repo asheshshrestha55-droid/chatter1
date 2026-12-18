@@ -3,6 +3,8 @@ import {
   Flag,
   ImagePlus,
   Info,
+  Phone,
+  Video,
   Mic,
   Square,
   Pencil,
@@ -61,7 +63,8 @@ interface ChatThreadProps {
   onReportMessage: (message: Message) => void;
   onReactMessage: (messageId: string, emoji: string) => void;
   onTypingChange: (isTyping: boolean) => void;
-  onOpenImageLightbox: (message: Message) => void;\n  onStartCall: (media: 'audio' | 'video') => void;
+  onOpenImageLightbox: (message: Message) => void;
+  onStartCall: (media: 'audio' | 'video') => void;
 }
 
 export function ChatThread({
