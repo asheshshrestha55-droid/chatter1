@@ -166,6 +166,32 @@ export default function App() {
     void fetchBootstrap();
   }, [fetchBootstrap]);
 
+  // Keep incoming and outgoing contact requests in sync while the app stays open.
+  useEffect(() => {
+    if (!authToken) return;
+    let isActive = true;
+    const refreshFriendRequests = async () => {
+      try {
+        const response = await fetch('/api/friend-requests', {
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        if (!response.ok) return;
+        const data = (await response.json()) as { friendRequests?: FriendRequest[] };
+        if (isActive && Array.isArray(data.friendRequests)) {
+          setFriendRequests(data.friendRequests);
+        }
+      } catch {
+        // Keep the last known requests if the network is temporarily unavailable.
+      }
+    };
+    void refreshFriendRequests();
+    const intervalId = window.setInterval(() => void refreshFriendRequests(), 4000);
+    return () => {
+      isActive = false;
+      window.clearInterval(intervalId);
+    };
+  }, [authToken]);
+
   useEffect(() => {
     if (!authToken) {
       setNotifications([]);
