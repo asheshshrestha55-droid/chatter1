@@ -86,6 +86,7 @@ export class MessengerStore {
   private data: MessengerStoreData;
   private pendingWrite: Promise<void> = Promise.resolve();
   private lastWriteError: unknown = null;
+  private closePromise: Promise<void> | null = null;
   private pushSubscriptions = new Map<string, StoredPushSubscription>();
 
   private constructor(
@@ -260,11 +261,16 @@ export class MessengerStore {
     return this.pushSubscriptions.size;
   }
 
-  public async close(): Promise<void> {
-    try {
-      await this.flush();
-    } finally {
-      await this.pool.end();
+  public close(): Promise<void> {
+    if (!this.closePromise) {
+      this.closePromise = (async () => {
+        try {
+          await this.flush();
+        } finally {
+          await this.pool.end();
+        }
+      })();
     }
+    return this.closePromise;
   }
 }
