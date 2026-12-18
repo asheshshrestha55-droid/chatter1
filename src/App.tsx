@@ -99,7 +99,9 @@ export default function App() {
   const desktopAlertsRef = useRef(desktopAlertsEnabled);
   desktopAlertsRef.current = desktopAlertsEnabled;
 
-  const [activeCall, setActiveCall] = useState<{ callId: string; conversationId: string; peerId: string; media: 'audio' | 'video'; status: 'calling' | 'incoming' | 'accepted' | 'declined' | 'ended' } | null>(null);\n\n  const [reportTarget, setReportTarget] = useState<{
+  const [activeCall, setActiveCall] = useState<{ callId: string; conversationId: string; peerId: string; media: 'audio' | 'video'; status: 'calling' | 'incoming' | 'accepted' | 'declined' | 'ended' } | null>(null);
+
+  const [reportTarget, setReportTarget] = useState<{
     targetType: 'post' | 'message' | 'user';
     targetId: string;
     targetLabel: string;
@@ -420,7 +422,19 @@ export default function App() {
         }
         break;
       }
-      case 'call:invite':\n      case 'call:accept':\n      case 'call:decline':\n      case 'call:end': {\n        const callEvent = event.payload;\n        setActiveCall((current) => {\n          if (event.type === 'call:invite') return { callId: callEvent.callId, conversationId: callEvent.conversationId, peerId: callEvent.fromUserId, media: callEvent.media, status: 'incoming' };\n          if (!current || current.callId !== callEvent.callId) return current;\n          return { ...current, status: event.type === 'call:accept' ? 'accepted' : event.type === 'call:decline' ? 'declined' : 'ended' };\n        });\n        break;\n      }\n      case 'typing:update': {
+      case 'call:invite':
+      case 'call:accept':
+      case 'call:decline':
+      case 'call:end': {
+        const callEvent = event.payload;
+        setActiveCall((current) => {
+          if (event.type === 'call:invite') return { callId: callEvent.callId, conversationId: callEvent.conversationId, peerId: callEvent.fromUserId, media: callEvent.media, status: 'incoming' };
+          if (!current || current.callId !== callEvent.callId) return current;
+          return { ...current, status: event.type === 'call:accept' ? 'accepted' : event.type === 'call:decline' ? 'declined' : 'ended' };
+        });
+        break;
+      }
+      case 'typing:update': {
         const { conversationId, userId, isTyping } = event.payload;
         setTypingByConv((prev) => {
           const list = prev[conversationId] ?? [];
