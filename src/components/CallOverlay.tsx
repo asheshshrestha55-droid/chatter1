@@ -20,7 +20,7 @@ export type CallSignal = {
 interface CallOverlayProps {
   call: ActiveCall;
   peerName: string;
-  signal: CallSignal | null;
+  signals: CallSignal[];
   isCaller: boolean;
   onSignal: (signal: { callId: string; conversationId: string; targetUserId: string; kind: 'description' | 'candidate'; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => void;
   onAccept: () => void;
@@ -32,7 +32,7 @@ interface CallOverlayProps {
 export function CallOverlay({
   call,
   peerName,
-  signal,
+  signals,
   isCaller,
   onSignal,
   onAccept,
@@ -47,7 +47,6 @@ export function CallOverlay({
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
-  const pendingSignalsRef = useRef<CallSignal[]>([]);
   const [peerReady, setPeerReady] = useState(false);
   const handledSignalRef = useRef<number>(0);
   const [mediaError, setMediaError] = useState('');
@@ -149,23 +148,20 @@ export function CallOverlay({
   }, [call.callId, call.media, call.peerId, call.status, isCaller, onSignal]);
 
   useEffect(() => {
-    if (!signal || signal.callId !== call.callId || signal.fromUserId !== call.peerId) return;
-    if (signal.sequence <= handledSignalRef.current) return;
-    if (!peerRef.current) {
-      pendingSignalsRef.current.push(signal);
-      return;
-    }
-    handledSignalRef.current = signal.sequence;
-    const queuedSignals = pendingSignalsRef.current.splice(0);
-    const signals = queuedSignals.some((item) => item.sequence === signal.sequence)
-      ? queuedSignals
-      : [...queuedSignals, signal];
+    if (!peerRef.current) return;
+    const incomingSignals = signals.filter((item) =>
+      item.callId === call.callId &&
+      item.fromUserId === call.peerId &&
+      item.sequence > handledSignalRef.current
+    );
+    if (incomingSignals.length === 0) return;
+    handledSignalRef.current = incomingSignals[incomingSignals.length - 1].sequence;
 
     const applySignals = async () => {
       const peer = peerRef.current;
       if (!peer) return;
       try {
-        for (const incoming of signals) {
+        for (const incoming of incomingSignals) {
           if (incoming.kind === 'description' && incoming.description) {
             await peer.setRemoteDescription(incoming.description);
             if (incoming.description.type === 'offer') {
@@ -195,12 +191,11 @@ export function CallOverlay({
       }
     };
     void applySignals();
-  }, [signal, peerReady, call.callId, call.conversationId, call.peerId, onSignal]);
+  }, [signals, peerReady, call.callId, call.conversationId, call.peerId, onSignal]);
 
   useEffect(() => {
     handledSignalRef.current = 0;
     pendingCandidatesRef.current = [];
-    pendingSignalsRef.current = [];
     setPeerReady(false);
     setMediaError('');
     setIsMuted(false);
