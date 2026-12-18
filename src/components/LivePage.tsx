@@ -213,7 +213,7 @@ export function LivePage({ currentUser, rooms, events, sendEvent, initialRoomId,
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-rose-100 text-rose-600 dark:bg-rose-500/15"><Radio className="h-6 w-6" /></div>
               <div><h1 className="text-xl font-bold text-slate-900 dark:text-white">Chatter Live</h1><p className="text-sm text-slate-500 dark:text-slate-400">Public live video from your News Feed.</p></div>
             </div>
-            <button type="button" onClick={onClose} aria-label="Close live window" className="rounded-full p-2 text-slate-500 hover:bg-slate-200 dark:hover:bg-[#3A3B3C]"><X className="h-5 w-5" /></button>
+            <button type="button" onClick={() => activeRoom ? leaveLive() : onClose()} aria-label="Close live window" className="rounded-full p-2 text-slate-500 hover:bg-slate-200 dark:hover:bg-[#3A3B3C]"><X className="h-5 w-5" /></button>
           </header>
 
           {error && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">{error}</div>}
@@ -256,5 +256,5 @@ export function LivePage({ currentUser, rooms, events, sendEvent, initialRoomId,
           )}
         </div>
       </main>
-    </div>
+    </div>  );
 }
