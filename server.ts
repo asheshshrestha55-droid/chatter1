@@ -96,7 +96,7 @@ async function startServer() {
   });
   app.use(express.json({ limit: '12mb' }));
 
-  const store = new MessengerStore();
+  const store = await MessengerStore.create();
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
   server.on('upgrade', (request, socket, head) => {
@@ -335,7 +335,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/push/subscribe', (req, res) => {
+  app.post('/api/push/subscribe', async (req, res) => {
     const claims = authenticateRequest(req);
     if (!claims) {
       res.status(401).json({ error: 'Authentication required.' });
@@ -346,7 +346,7 @@ async function startServer() {
       res.status(400).json({ error: check.error });
       return;
     }
-    store.upsertPushSubscription({
+    await store.upsertPushSubscription({
       ...check.subscription,
       userId: claims.userId,
       createdAt: Date.now(),
@@ -354,7 +354,7 @@ async function startServer() {
     res.status(201).json({ subscribed: true });
   });
 
-  app.delete('/api/push/subscribe', (req, res) => {
+  app.delete('/api/push/subscribe', async (req, res) => {
     const claims = authenticateRequest(req);
     if (!claims) {
       res.status(401).json({ error: 'Authentication required.' });
@@ -366,7 +366,7 @@ async function startServer() {
       res.status(400).json({ error: 'Endpoint is required.' });
       return;
     }
-    store.removePushSubscription(endpoint, claims.userId);
+    await store.removePushSubscription(endpoint, claims.userId);
     res.json({ unsubscribed: true });
   });
 
@@ -1703,7 +1703,7 @@ async function startServer() {
       verifiedUserCount: data.users.filter((u) => Boolean(u.emailVerified)).length,
       uploadCount: disk.uploadCount,
       uploadBytes: disk.uploadBytes,
-      pushSubscriptionCount: store.countPushSubscriptions(),
+      pushSubscriptionCount: await store.countPushSubscriptions(),
       productionStatus,
     };
     res.json({
@@ -2189,12 +2189,10 @@ async function startServer() {
     }
     wss.close();
     server.close(() => {
-      store.close();
-      process.exit(0);
+      void store.close().finally(() => process.exit(0));
     });
     setTimeout(() => {
-      store.close();
-      process.exit(0);
+      void store.close().finally(() => process.exit(0));
     }, 5000).unref();
   };
 
