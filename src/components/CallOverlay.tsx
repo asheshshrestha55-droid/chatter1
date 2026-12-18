@@ -151,7 +151,15 @@ export function CallOverlay({
   useEffect(() => {
     if (!signal || signal.callId !== call.callId || signal.fromUserId !== call.peerId) return;
     if (signal.sequence <= handledSignalRef.current) return;
-    if (!peerRef.current) {\n      pendingSignalsRef.current.push(signal);\n      return;\n    }\n    handledSignalRef.current = signal.sequence;\n    const queuedSignals = pendingSignalsRef.current.splice(0);\n    const signals = queuedSignals.some((item) => item.sequence === signal.sequence)\n      ? queuedSignals\n      : [...queuedSignals, signal];
+    if (!peerRef.current) {
+      pendingSignalsRef.current.push(signal);
+      return;
+    }
+    handledSignalRef.current = signal.sequence;
+    const queuedSignals = pendingSignalsRef.current.splice(0);
+    const signals = queuedSignals.some((item) => item.sequence === signal.sequence)
+      ? queuedSignals
+      : [...queuedSignals, signal];
     const applySignal = async () => {
       const peer = peerRef.current;
       if (!peer) return;
