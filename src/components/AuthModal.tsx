@@ -68,7 +68,20 @@ export function AuthModal({
         token?: string;
         user?: UserProfile;
         error?: string;
+        verificationRequired?: boolean;
+        verificationToken?: string;
+        email?: string;
       };
+      if (response.status === 403 && payload.verificationRequired && payload.verificationToken) {
+        setVerificationToken(payload.verificationToken);
+        setRegEmail(payload.email ?? loginIdentifier.trim());
+        setPreviewVerificationCode(null);
+        setVerificationCode('');
+        setVerificationStep(true);
+        setTab('register');
+        setStatusMsg('Please verify your email before signing in. You can request a new code below.');
+        return;
+      }
       if (!response.ok || !payload.token || !payload.user) {
         throw new Error(payload.error ?? 'Unable to sign in.');
       }
@@ -102,6 +115,8 @@ export function AuthModal({
         token?: string;
         user?: UserProfile;
         verificationPreviewCode?: string;
+        verificationEmailSent?: boolean;
+        message?: string;
         error?: string;
       };
       if (!response.ok || !payload.token || !payload.user) {
@@ -110,11 +125,42 @@ export function AuthModal({
       setVerificationToken(payload.token);
       setPreviewVerificationCode(payload.verificationPreviewCode ?? null);
       setVerificationStep(true);
-      setStatusMsg(`We sent a 6-digit verification code to ${regEmail.trim()}. Check your inbox and spam folder.`);
+      setStatusMsg(payload.message ?? (payload.verificationEmailSent
+        ? `Verification code sent to ${regEmail.trim()}. Check your inbox and spam folder.`
+        : 'Your account is pending verification. Email delivery failed; use Resend code to try again.'));
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Unable to create account.'
       );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setIsSubmitting(true);
+    try {
+      if (!verificationToken) throw new Error('Please sign in again to request a new code.');
+      const response = await fetch('/api/auth/verify-request', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${verificationToken}` },
+      });
+      const payload = (await response.json()) as {
+        message?: string;
+        emailSent?: boolean;
+        previewCode?: string;
+        alreadyVerified?: boolean;
+        error?: string;
+      };
+      if (!response.ok) throw new Error(payload.error ?? 'Unable to resend verification code.');
+      setPreviewVerificationCode(payload.previewCode ?? null);
+      setStatusMsg(payload.message ?? (payload.emailSent
+        ? 'A new verification code was sent. Check your inbox and spam folder.'
+        : 'Email delivery failed. Please try again later.'));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to resend verification code.');
     } finally {
       setIsSubmitting(false);
     }
@@ -338,6 +384,9 @@ export function AuthModal({
               <button type="submit" disabled={isSubmitting || verificationCode.length !== 6} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0084FF] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0073E6] disabled:opacity-50">
                 <Check className="h-4 w-4" />
                 <span>{isSubmitting ? 'Verifying...' : 'Verify Email'}</span>
+              </button>
+              <button type="button" onClick={handleResendVerification} disabled={isSubmitting} className="w-full rounded-xl px-3 py-2 text-xs font-semibold text-[#0084FF] hover:bg-[#F0F2F5] disabled:opacity-50 dark:hover:bg-[#3A3B3C]">
+                {isSubmitting ? 'Sending...' : 'Resend code'}
               </button>
               <button type="button" onClick={() => { setVerificationStep(false); setVerificationCode(''); setStatusMsg(null); }} className="w-full rounded-xl px-3 py-2 text-xs font-semibold text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]">
                 Back to sign up
