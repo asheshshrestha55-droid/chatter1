@@ -674,6 +674,23 @@ export function ProfileModal({
                 </div>
               </form>
 
+              <section className="mt-5 border-t border-slate-200 pt-4 dark:border-[#3A3B3C]">
+                <h3 className="mb-2 font-display text-sm font-bold text-[#050505] dark:text-[#E4E6EB]">
+                  Account
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSwitchUser(currentUser);
+                    onClose();
+                  }}
+                  className="flex items-center gap-1.5 rounded-xl border border-red-200 px-3.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/30"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Sign out of this device</span>
+                </button>
+              </section>
+
               {/* Password & Security */}
               <form
                 onSubmit={handlePasswordUpdate}
@@ -781,18 +798,6 @@ export function ProfileModal({
                         ? 'Signing out...'
                         : 'Log out all other devices'}
                     </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSwitchUser(currentUser);
-                      onClose();
-                    }}
-                    className="flex items-center gap-1.5 rounded-xl border border-red-200 px-3.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/30"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                    <span>Sign out of this device</span>
                   </button>
                 </div>
               </form>
