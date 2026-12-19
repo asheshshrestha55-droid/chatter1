@@ -388,6 +388,7 @@ async function startServer() {
       body: notification.previewText,
       data: { type: 'message', targetType: params.targetType, targetId: params.targetId },
       priority: 'high',
+      channelId: 'chatter_messages_custom',
     });
   };
 
