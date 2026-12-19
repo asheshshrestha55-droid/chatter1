@@ -55,6 +55,8 @@ export function CallOverlay({
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [connectionState, setConnectionState] = useState('Connecting…');
+  const [isFullScreen, setIsFullScreen] = useState(false);
+  const [isMinimized, setIsMinimized] = useState(false);
 
   // Play a short repeating ringtone while a call is ringing. Stop it as soon
   // as the call is answered, declined, or ended.
@@ -263,6 +265,18 @@ export function CallOverlay({
     setIsCameraOff(false);
   }, [call.callId]);
 
+  useEffect(() => {
+    if (call.media === 'video' && call.status === 'accepted' && connectionState === 'Connected') {
+      setIsFullScreen(true);
+      setIsMinimized(false);
+    }
+  }, [call.callId, call.media, call.status, connectionState]);
+
+  useEffect(() => {
+    setIsFullScreen(false);
+    setIsMinimized(false);
+  }, [call.callId]);
+
   const toggleMute = () => {
     const next = !isMuted;
     localStreamRef.current?.getAudioTracks().forEach((track) => { track.enabled = !next; });
@@ -276,20 +290,49 @@ export function CallOverlay({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-3 sm:p-6">
-      <section className="w-full max-w-3xl overflow-hidden rounded-3xl border border-white/10 bg-[#17191f] text-white shadow-2xl">
-        <header className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
+    <div className={isMinimized
+      ? 'fixed bottom-4 right-4 z-[100] w-[min(88vw,320px)] overflow-hidden rounded-2xl border border-white/20 bg-[#17191f] text-white shadow-2xl'
+      : isFullScreen
+        ? 'fixed inset-0 z-[100] flex flex-col bg-black text-white'
+        : 'fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-3 sm:p-6'
+    }>
+      <section className={isMinimized
+        ? 'flex w-full flex-col'
+        : isFullScreen
+          ? 'flex h-full w-full flex-col overflow-hidden bg-black'
+          : 'w-full max-w-3xl overflow-hidden rounded-3xl border border-white/10 bg-[#17191f] text-white shadow-2xl'
+      }>
+        <header className={`flex items-center justify-between gap-3 px-4 py-3 ${isFullScreen ? 'border-b border-white/10 bg-[#17191f] sm:px-6' : ''}`}>
           <div className="min-w-0">
             <h2 className="truncate text-base font-semibold">{call.media === 'video' ? 'Video call' : 'Voice call'} · {peerName}</h2>
             <p className="text-xs text-white/65">{call.status === 'incoming' ? 'Incoming call' : call.status === 'calling' ? 'Calling…' : connectionState}</p>
           </div>
-          <button type="button" onClick={() => call.status === 'incoming' ? onDecline() : call.status === 'calling' || call.status === 'accepted' ? onEnd() : onClose()} aria-label="Close call window" className="rounded-full px-3 py-1.5 text-sm text-white/75 hover:bg-white/10">Close</button>
+          <div className="flex shrink-0 items-center gap-2">
+            {call.media === 'video' && call.status === 'accepted' && (
+              <>
+                {isMinimized ? (
+                  <button type="button" onClick={() => { setIsMinimized(false); setIsFullScreen(true); }} className="rounded-full bg-white/10 px-3 py-2 text-xs font-semibold hover:bg-white/20">Open</button>
+                ) : (
+                  <>
+                    {isFullScreen && <button type="button" onClick={() => setIsFullScreen(false)} className="rounded-full bg-white/10 px-3 py-2 text-xs font-semibold hover:bg-white/20">Back</button>}
+                    <button type="button" onClick={() => { setIsMinimized(true); setIsFullScreen(false); }} aria-label="Minimize video call" className="rounded-full bg-white/10 px-3 py-2 text-xs font-semibold hover:bg-white/20">Minimize</button>
+                  </>
+                )}
+              </>
+            )}
+            <button type="button" onClick={() => call.status === 'incoming' ? onDecline() : call.status === 'calling' || call.status === 'accepted' ? onEnd() : onClose()} aria-label="Close call window" className="rounded-full px-3 py-1.5 text-sm text-white/75 hover:bg-white/10">{isMinimized ? 'End' : 'Close'}</button>
+          </div>
         </header>
 
         {call.media === 'video' && (
-          <div className="relative aspect-video bg-black">
+          <div className={isMinimized
+            ? 'relative aspect-video w-full bg-black'
+            : isFullScreen
+              ? 'relative min-h-0 flex-1 bg-black'
+              : 'relative aspect-video bg-black'
+          }>
             <video ref={remoteVideoRef} autoPlay playsInline className="h-full w-full object-contain" />
-            <video ref={localVideoRef} autoPlay muted playsInline style={{ transform: "scaleX(-1)" }} className="absolute bottom-3 right-3 w-1/4 max-w-40 rounded-xl border border-white/30 bg-black object-cover shadow-lg" />
+            <video ref={localVideoRef} autoPlay muted playsInline style={{ transform: "scaleX(-1)" }} className={`absolute bottom-3 right-3 w-1/4 max-w-40 rounded-xl border border-white/30 bg-black object-cover shadow-lg ${isMinimized ? 'max-w-20' : ''}`} />
             {call.status !== 'accepted' && <div className="absolute inset-0 flex items-center justify-center text-sm text-white/75">{call.status === 'incoming' ? 'Incoming video call' : 'Waiting for answer…'}</div>}
           </div>
         )}
@@ -301,10 +344,10 @@ export function CallOverlay({
         )}
         {call.media === 'audio' && <audio ref={remoteAudioRef} autoPlay />}
 
-        {callError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-200 sm:mx-6">{callError}</p>}
-        {mediaError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-200 sm:mx-6">{mediaError}</p>}
+        {!isMinimized && callError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-200 sm:mx-6">{callError}</p>}
+        {!isMinimized && mediaError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-200 sm:mx-6">{mediaError}</p>}
 
-        <footer className="flex flex-wrap items-center justify-center gap-3 px-4 py-5">
+        <footer className={`flex flex-wrap items-center justify-center gap-3 px-4 ${isMinimized ? 'py-2' : 'py-5'}`}>
           {call.status === 'incoming' ? (
             <>
               <button type="button" onClick={onAccept} className="rounded-full bg-green-600 px-6 py-3 text-sm font-semibold hover:bg-green-500">Accept</button>
@@ -314,9 +357,9 @@ export function CallOverlay({
             <button type="button" onClick={onEnd} className="rounded-full bg-red-600 px-6 py-3 text-sm font-semibold hover:bg-red-500">Cancel call</button>
           ) : call.status === 'accepted' ? (
             <>
-              <button type="button" onClick={toggleMute} className="rounded-full bg-white/10 px-5 py-3 text-sm font-semibold hover:bg-white/20">{isMuted ? 'Unmute' : 'Mute'}</button>
-              {call.media === 'video' && <button type="button" onClick={toggleCamera} className="rounded-full bg-white/10 px-5 py-3 text-sm font-semibold hover:bg-white/20">{isCameraOff ? 'Turn camera on' : 'Turn camera off'}</button>}
-              <button type="button" onClick={onEnd} className="rounded-full bg-red-600 px-6 py-3 text-sm font-semibold hover:bg-red-500">End call</button>
+              <button type="button" onClick={toggleMute} className="rounded-full bg-white/10 px-4 py-2 text-xs font-semibold hover:bg-white/20">{isMuted ? 'Unmute' : 'Mute'}</button>
+              {call.media === 'video' && <button type="button" onClick={toggleCamera} className="rounded-full bg-white/10 px-4 py-2 text-xs font-semibold hover:bg-white/20">{isCameraOff ? 'Camera on' : 'Camera off'}</button>}
+              <button type="button" onClick={onEnd} className="rounded-full bg-red-600 px-5 py-2 text-xs font-semibold hover:bg-red-500">End call</button>
             </>
           ) : (
             <button type="button" onClick={onClose} className="rounded-full bg-white/10 px-6 py-3 text-sm font-semibold hover:bg-white/20">Close</button>
