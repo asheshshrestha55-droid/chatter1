@@ -132,19 +132,29 @@ export default function App() {
     return () => window.removeEventListener('chatter:fcm-action', handleFcmAction);
   }, []);
 
-  // A native Android bubble stores its conversation ID before this WebView loads.
+  // A native Android bubble stores its conversation ID for this WebView to consume.
   useEffect(() => {
-    if (!authToken || conversations.length === 0) return;
-    try {
-      const conversationId = localStorage.getItem('chatter_bubble_conversation');
-      if (!conversationId || !conversations.some((conversation) => conversation.id === conversationId)) return;
-      localStorage.removeItem('chatter_bubble_conversation');
-      setActiveTab('chats');
-      setSelectedConversationId(conversationId);
-      setMobileShowThread(true);
-    } catch {
-      // Ignore unavailable local storage in embedded Android windows.
-    }
+    if (!authToken) return;
+    const openBubbleConversation = () => {
+      try {
+        const conversationId = localStorage.getItem('chatter_bubble_conversation');
+        if (!conversationId || !conversations.some((conversation) => conversation.id === conversationId)) return false;
+        localStorage.removeItem('chatter_bubble_conversation');
+        setActiveTab('chats');
+        setSelectedConversationId(conversationId);
+        setMobileShowThread(true);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (openBubbleConversation()) return;
+    let attempts = 0;
+    const intervalId = window.setInterval(() => {
+      attempts += 1;
+      if (openBubbleConversation() || attempts >= 24) window.clearInterval(intervalId);
+    }, 250);
+    return () => window.clearInterval(intervalId);
   }, [authToken, conversations]);
 
   const soundAlertsRef = useRef(soundAlertsEnabled);
