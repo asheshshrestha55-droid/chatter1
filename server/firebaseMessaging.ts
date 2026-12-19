@@ -99,7 +99,7 @@ export async function sendFcmToUser(
             android: {
               priority: payload.priority ?? 'high',
               ttl: payload.data?.type === 'incoming_call' ? '60s' : '3600s',
-              notification: { channel_id: payload.channelId || 'chatter_messages', sound: 'default' },
+              notification: { channel_id: payload.channelId || 'chatter_messages_custom', sound: payload.channelId === 'chatter_calls' ? 'default' : 'chatter_notification' },
             },
           },
         }),
