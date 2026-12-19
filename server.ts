@@ -132,6 +132,17 @@ async function startServer() {
   const socketToUser = new Map<WebSocket, string>();
   const liveRooms = new Map<string, { room: LiveRoom; participants: Set<string>; pendingRequests: Set<string> }>();
   const ludoRooms = new Map<string, LudoRoom>();
+  const savedLudoRooms = await store.loadLudoRooms();
+  const knownUserIds = new Set(store.getSnapshot().users.map((user) => user.id));
+  const ludoRoomCutoff = Date.now() - 6 * 60 * 60_000;
+  for (const room of savedLudoRooms) {
+    if (room.updatedAt >= ludoRoomCutoff && room.players.length > 0 &&
+        room.players.every((player) => knownUserIds.has(player.userId))) {
+      ludoRooms.set(room.id, room);
+    } else {
+      store.deleteLudoRoom(room.id);
+    }
+  }
   const getPublicLiveRooms = (): LiveRoom[] => Array.from(liveRooms.values()).map(({ room }) => ({ ...room, viewerIds: [...room.viewerIds] }));
   const rateLimitBuckets = new Map<string, number[]>();
 
@@ -214,6 +225,7 @@ async function startServer() {
     ws.send(JSON.stringify({ type: 'ludo:error', payload: { message } } satisfies WsServerEvent));
   };
   const sendLudoRoom = (room: LudoRoom) => {
+    store.saveLudoRoom(room);
     const event: WsServerEvent = { type: 'ludo:room', payload: { room } };
     for (const player of room.players) sendToUser(player.userId, event);
   };
@@ -223,9 +235,10 @@ async function startServer() {
   const ludoStarts = [0, 13, 26, 39] as const;
   const ludoSafeSquares = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
   const getLudoMovableTokens = (room: LudoRoom, player: LudoRoom['players'][number]) => {
-    if (room.dice === null) return [];
+    const dice = room.dice;
+    if (dice === null) return [];
     return player.tokens.map((steps, index) =>
-      (steps === -1 && room.dice === 6) || (steps >= 0 && steps + room.dice <= 57) ? index : -1
+      (steps === -1 && dice === 6) || (steps >= 0 && steps + dice <= 57) ? index : -1
     ).filter((index) => index >= 0);
   };
   const makeLudoCode = () => {
@@ -2339,7 +2352,7 @@ async function startServer() {
         if (!creator) return;
         if (ludoRooms.size >= 100) {
           const cutoff = Date.now() - 6 * 60 * 60_000;
-          for (const [id, room] of ludoRooms) if (room.updatedAt < cutoff) ludoRooms.delete(id);
+          for (const [id, room] of ludoRooms) if (room.updatedAt < cutoff) { ludoRooms.delete(id); store.deleteLudoRoom(id); }
         }
         if (ludoRooms.size >= 100) {
           sendLudoError(ws, 'Too many active Ludo rooms. Try again in a moment.');
@@ -2476,7 +2489,7 @@ async function startServer() {
 
       if (event.type === 'ludo:move') {
         const room = ludoRooms.get(event.payload?.roomId ?? '');
-        const tokenIndex = event.payload?.tokenIndex;
+        const tokenIndex = event.payload.tokenIndex;
         if (!room || room.status !== 'playing' || room.winnerId ||
             room.players[room.turnIndex]?.userId !== authedUserId ||
             room.dice === null || !Number.isInteger(tokenIndex) ||
@@ -2548,10 +2561,12 @@ async function startServer() {
         room.players.splice(leavingIndex, 1);
         if (room.players.length === 0) {
           ludoRooms.delete(room.id);
-          ws.send(JSON.stringify({ type: 'ludo:room-closed', payload: { roomId: room.id } } satisfies WsServerEvent));
+          store.deleteLudoRoom(room.id);
+          sendToUser(authedUserId, { type: 'ludo:room-closed', payload: { roomId: room.id } });
           return;
         }
         if (room.hostId === authedUserId) room.hostId = room.players[0].userId;
+        if (leavingIndex === room.turnIndex) { room.dice = null; room.movableTokenIndexes = []; }
         if (leavingIndex < room.turnIndex) room.turnIndex -= 1;
         room.turnIndex %= room.players.length;
         if (room.status === 'playing' && room.players.length < 2) {
@@ -2563,7 +2578,7 @@ async function startServer() {
         }
         room.statusMessage = 'A player left. ' + (room.status === 'waiting' ? 'Invite another friend to continue.' : 'The game continues.');
         room.updatedAt = Date.now();
-        ws.send(JSON.stringify({ type: 'ludo:room-closed', payload: { roomId: room.id } } satisfies WsServerEvent));
+        sendToUser(authedUserId, { type: 'ludo:room-closed', payload: { roomId: room.id } });
         sendLudoRoom(room);
         return;
       }
