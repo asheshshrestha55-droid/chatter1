@@ -370,9 +370,43 @@ export function ChatThread({
     }
   };
 
+  // A short, soft confirmation tone for text messages. It is created only
+  // after a user gesture, so browsers' audio autoplay protections are respected.
+  const playSendSound = () => {
+    try {
+      const AudioContextConstructor = window.AudioContext;
+      if (!AudioContextConstructor) return;
+      const audioContext = new AudioContextConstructor();
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      const startAt = audioContext.currentTime;
+
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(660, startAt);
+      oscillator.frequency.exponentialRampToValueAtTime(880, startAt + 0.07);
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.035, startAt + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.13);
+
+      oscillator.connect(gain);
+      gain.connect(audioContext.destination);
+      oscillator.start(startAt);
+      oscillator.stop(startAt + 0.14);
+      oscillator.onended = () => {
+        void audioContext.close();
+      };
+      if (audioContext.state === 'suspended') {
+        void audioContext.resume();
+      }
+    } catch {
+      // Sending messages must continue normally if audio is unavailable.
+    }
+  };
+
   const submitMessage = () => {
     const trimmed = draft.trim();
     if (!trimmed && !pendingImageUrl) return;
+    if (trimmed) playSendSound();
     onSendMessage({
       text: trimmed,
       imageUrl: pendingImageUrl ?? undefined,
