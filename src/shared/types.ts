@@ -170,8 +170,48 @@ export interface BootstrapPayload {
   friendRequests: FriendRequest[];
 }
 
+export type LudoColor = 'red' | 'green' | 'yellow' | 'blue';
+
+export interface LudoPlayer {
+  userId: string;
+  name: string;
+  color: LudoColor;
+  tokens: number[];
+}
+
+export interface LudoChatMessage {
+  id: string;
+  userId: string;
+  userName: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface LudoRoom {
+  id: string;
+  code: string;
+  hostId: string;
+  status: 'waiting' | 'playing';
+  players: LudoPlayer[];
+  turnIndex: number;
+  dice: number | null;
+  movableTokenIndexes: number[];
+  winnerId?: string;
+  chat: LudoChatMessage[];
+  statusMessage: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export type WsClientEvent =
   | { type: 'auth:identify'; token: string }
+  | { type: 'ludo:create' }
+  | { type: 'ludo:join'; payload: { code: string } }
+  | { type: 'ludo:leave'; payload: { roomId: string } }
+  | { type: 'ludo:start' | 'ludo:roll'; payload: { roomId: string } }
+  | { type: 'ludo:move'; payload: { roomId: string; tokenIndex: number } }
+  | { type: 'ludo:chat'; payload: { roomId: string; text: string } }
+  | { type: 'ludo:invite'; payload: { roomId: string; targetUserId: string } }
   | { type: 'live:list' }
   | { type: 'live:start'; payload: { title: string } }
   | { type: 'live:join' | 'live:leave'; payload: { roomId: string } }
@@ -230,6 +270,10 @@ export type WsServerEvent =
   | { type: 'live:comment'; payload: { roomId: string; comment: LiveComment } }
   | { type: 'live:ended'; payload: { roomId: string } }
   | { type: 'live:error'; payload: { message: string } }
+  | { type: 'ludo:room'; payload: { room: LudoRoom } }
+  | { type: 'ludo:invite-received'; payload: { roomId: string; roomCode: string; fromUser: { id: string; name: string; avatarUrl?: string } } }
+  | { type: 'ludo:error'; payload: { message: string } }
+  | { type: 'ludo:room-closed'; payload: { roomId: string } }
   | { type: 'message:created'; payload: { message: Message; clientTempId?: string } }
   | { type: 'message:updated'; payload: { message: Message } }
   | { type: 'message:deleted'; payload: { messageId: string; conversationId: string } }
