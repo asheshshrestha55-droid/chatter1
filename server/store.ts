@@ -20,6 +20,14 @@ const LEGACY_JSON_PATH = path.join(DATA_DIR, 'messenger-store.json');
 const SQLITE_DB_PATH = path.join(DATA_DIR, 'chatter.db');
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 
+export interface StoredFcmToken {
+  token: string;
+  userId: string;
+  platform: 'android';
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface StoredPushSubscription {
   endpoint: string;
   userId: string;
@@ -89,15 +97,18 @@ export class MessengerStore {
   private lastWriteError: unknown = null;
   private closePromise: Promise<void> | null = null;
   private pushSubscriptions = new Map<string, StoredPushSubscription>();
+  private fcmTokens = new Map<string, StoredFcmToken>();
 
   private constructor(
     pool: Pool,
     data: MessengerStoreData,
-    pushSubscriptions: StoredPushSubscription[]
+    pushSubscriptions: StoredPushSubscription[],
+    fcmTokens: StoredFcmToken[]
   ) {
     this.pool = pool;
     this.data = data;
     this.pushSubscriptions = new Map(pushSubscriptions.map((item) => [item.endpoint, item]));
+    this.fcmTokens = new Map(fcmTokens.map((item) => [item.token, item]));
   }
 
   private enqueueWrite(label: string, write: () => Promise<unknown>): void {
@@ -142,6 +153,8 @@ export class MessengerStore {
         )
       `);
       await pool.query('CREATE INDEX IF NOT EXISTS idx_chatter_push_user ON chatter_push_subscriptions (user_id)');
+      await pool.query(`CREATE TABLE IF NOT EXISTS chatter_fcm_tokens (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'android', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)`);
+      await pool.query('CREATE INDEX IF NOT EXISTS idx_chatter_fcm_user ON chatter_fcm_tokens (user_id)');
 
       const result = await pool.query<{ data: MessengerStoreData }>(
         'SELECT data FROM chatter_state WHERE id = 1'
@@ -187,8 +200,10 @@ export class MessengerStore {
         auth: row.auth,
         createdAt: Number(row.created_at),
       }));
+      const fcmResult = await pool.query<{ token: string; user_id: string; platform: string; created_at: string; updated_at: string }>('SELECT token, user_id, platform, created_at, updated_at FROM chatter_fcm_tokens');
+      const fcmTokens: StoredFcmToken[] = fcmResult.rows.map((row) => ({ token: row.token, userId: row.user_id, platform: 'android', createdAt: Number(row.created_at), updatedAt: Number(row.updated_at) }));
       const cleaned = removeBundledDemoRecords(data);
-      const store = new MessengerStore(pool, cleaned, subscriptions);
+      const store = new MessengerStore(pool, cleaned, subscriptions, fcmTokens);
       if (!result.rows[0]?.data || cleaned !== data) {
         store.persist();
         await store.flush();
@@ -251,6 +266,29 @@ export class MessengerStore {
           [endpoint]
         )
     );
+  }
+
+  public upsertFcmToken(entry: StoredFcmToken): void {
+    this.fcmTokens.set(entry.token, { ...entry });
+    this.enqueueWrite('FCM token', () => this.pool.query(
+      `INSERT INTO chatter_fcm_tokens (token, user_id, platform, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, platform = EXCLUDED.platform, updated_at = EXCLUDED.updated_at`,
+      [entry.token, entry.userId, entry.platform, entry.createdAt, entry.updatedAt]
+    ));
+  }
+
+  public removeFcmToken(token: string, userId?: string): void {
+    const existing = this.fcmTokens.get(token);
+    if (!existing || (userId && existing.userId !== userId)) return;
+    this.fcmTokens.delete(token);
+    this.enqueueWrite('FCM token removal', () => userId
+      ? this.pool.query('DELETE FROM chatter_fcm_tokens WHERE token = $1 AND user_id = $2', [token, userId])
+      : this.pool.query('DELETE FROM chatter_fcm_tokens WHERE token = $1', [token]));
+  }
+
+  public getFcmTokensForUser(userId: string): StoredFcmToken[] {
+    return Array.from(this.fcmTokens.values()).filter((item) => item.userId === userId).map((item) => ({ ...item }));
   }
 
   public getPushSubscriptionsForUser(userId: string): StoredPushSubscription[] {

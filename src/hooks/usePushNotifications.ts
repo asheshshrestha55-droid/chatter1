@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { PushNotifications } from '@capacitor/push-notifications';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -18,8 +20,80 @@ export function usePushNotifications(authToken: string | null) {
   const [isBusy, setIsBusy] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('unsupported');
   const [error, setError] = useState<string | null>(null);
+  const fcmTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (Capacitor.isNativePlatform()) {
+      setIsSupported(true);
+      let active = true;
+      const listeners: Array<{ remove: () => Promise<void> }> = [];
+      const registerListeners = async () => {
+        try {
+          await PushNotifications.createChannel({
+            id: 'chatter_messages',
+            name: 'Messages',
+            description: 'New Chatter messages',
+            importance: 5,
+            sound: 'default',
+            vibration: true,
+          });
+          await PushNotifications.createChannel({
+            id: 'chatter_calls',
+            name: 'Incoming calls',
+            description: 'Incoming Chatter calls',
+            importance: 5,
+            sound: 'default',
+            vibration: true,
+          });
+        } catch {
+          // Older Android versions may not need explicit notification channels.
+        }
+        const registration = await PushNotifications.addListener('registration', async (token) => {
+          if (!active || !authToken) return;
+          fcmTokenRef.current = token.value;
+          try {
+            const response = await fetch('/api/push/fcm-token', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+              body: JSON.stringify({ token: token.value, platform: 'android' }),
+            });
+            if (response.ok && active) {
+              setIsSubscribed(true);
+              setError(null);
+            } else if (!response.ok) {
+              setError('Could not save this phone for push notifications.');
+            }
+          } catch {
+            if (active) setError('Could not connect to save the notification token.');
+          }
+        });
+        listeners.push(registration);
+        const registrationError = await PushNotifications.addListener('registrationError', () => {
+          if (active) setError('Android could not register this device for notifications.');
+        });
+        listeners.push(registrationError);
+        const action = await PushNotifications.addListener('pushNotificationActionPerformed', (event) => {
+          window.dispatchEvent(new CustomEvent('chatter:fcm-action', { detail: event.notification.data }));
+        });
+        listeners.push(action);
+        if (!active || !authToken) return;
+        try {
+          let permission = await PushNotifications.checkPermissions();
+          if (permission.receive !== 'granted') permission = await PushNotifications.requestPermissions();
+          setPermission(permission.receive === 'granted' ? 'granted' : 'denied');
+          if (permission.receive === 'granted') await PushNotifications.register();
+          else setError('Allow notifications for Chatter in Android settings.');
+        } catch {
+          if (active) setError('Could not request Android notification permission.');
+        }
+      };
+      void registerListeners();
+      return () => {
+        active = false;
+        for (const listener of listeners) void listener.remove();
+      };
+    }
+
     const supported =
       typeof window !== 'undefined' &&
       'serviceWorker' in navigator &&
@@ -44,11 +118,39 @@ export function usePushNotifications(authToken: string | null) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [authToken]);
 
   const togglePush = useCallback(async () => {
     if (!isSupported || !authToken || isBusy) return;
     setError(null);
+    if (Capacitor.isNativePlatform()) {
+      setIsBusy(true);
+      try {
+        if (isSubscribed && fcmTokenRef.current) {
+          await fetch('/api/push/fcm-token', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+            body: JSON.stringify({ token: fcmTokenRef.current }),
+          });
+          await PushNotifications.unregister();
+          fcmTokenRef.current = null;
+          setIsSubscribed(false);
+          return;
+        }
+        const permission = await PushNotifications.requestPermissions();
+        setPermission(permission.receive === 'granted' ? 'granted' : 'denied');
+        if (permission.receive !== 'granted') {
+          setError('Allow notifications for Chatter in Android settings.');
+          return;
+        }
+        await PushNotifications.register();
+      } catch {
+        setError('Unable to enable Android push notifications.');
+      } finally {
+        setIsBusy(false);
+      }
+      return;
+    }
     setIsBusy(true);
 
     try {

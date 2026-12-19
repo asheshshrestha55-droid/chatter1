@@ -48,6 +48,7 @@ import {
   type SessionClaims,
 } from './server/auth.ts';
 import { sendVerificationOrResetEmail } from './server/mailer.ts';
+import { isFirebaseMessagingConfigured, sendFcmToUser } from './server/firebaseMessaging.ts';
 import {
   getUploadStorageStats,
   isObjectStorageS3Enabled,
@@ -341,6 +342,12 @@ async function startServer() {
       tag: `${params.targetType}:${params.targetId}`,
       url: '/',
     });
+    void sendFcmToUser(store, params.recipientId, {
+      title: 'Chatter',
+      body: notification.previewText,
+      data: { type: 'message', targetType: params.targetType, targetId: params.targetId },
+      priority: 'high',
+    });
   };
 
   const notifyMentionedUsers = (params: {
@@ -384,6 +391,7 @@ async function startServer() {
       objectStorage: isObjectStorageS3Enabled() ? 's3' : 'local',
       emailProvider: process.env.RESEND_API_KEY?.trim() ? 'resend' : 'preview',
       vapidConfigured: isVapidEnvConfigured(),
+      firebaseMessagingConfigured: isFirebaseMessagingConfigured(),
       activeSockets: wss.clients.size,
     });
   });
@@ -430,6 +438,45 @@ async function startServer() {
     }
     store.removePushSubscription(endpoint, claims.userId);
     res.json({ unsubscribed: true });
+  });
+
+  // Register Android FCM tokens against the authenticated account only.
+  app.post('/api/push/fcm-token', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const body = req.body as { token?: unknown; platform?: unknown };
+    if (typeof body?.token !== 'string' || body.token.length < 20 || body.token.length > 4096 ||
+        (body.platform !== undefined && body.platform !== 'android')) {
+      res.status(400).json({ error: 'A valid Android FCM token is required.' });
+      return;
+    }
+    const now = Date.now();
+    store.upsertFcmToken({
+      token: body.token,
+      userId: claims.userId,
+      platform: 'android',
+      createdAt: now,
+      updatedAt: now,
+    });
+    res.status(201).json({ registered: true });
+  });
+
+  app.delete('/api/push/fcm-token', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const body = req.body as { token?: unknown };
+    if (typeof body?.token !== 'string' || body.token.length < 20 || body.token.length > 4096) {
+      res.status(400).json({ error: 'A valid FCM token is required.' });
+      return;
+    }
+    store.removeFcmToken(body.token, claims.userId);
+    res.json({ removed: true });
   });
 
   // Serve uploaded images safely (local disk or S3-compatible proxy) with immutable caching
@@ -2403,7 +2450,23 @@ async function startServer() {
           type: event.type,
           payload: { callId: payload.callId, conversationId: conv.id, fromUserId: authedUserId, media: payload.media },
         });
-        if (event.type === 'call:invite' && !delivered) {
+        if (event.type === 'call:invite') {
+          void sendFcmToUser(store, payload.targetUserId, {
+            title: 'Incoming Chatter call',
+            body: `${sender.name} is calling you`,
+            data: {
+              type: 'incoming_call',
+              callId: payload.callId,
+              conversationId: conv.id,
+              fromUserId: authedUserId,
+              media: payload.media,
+            },
+            priority: 'high',
+            channelId: 'chatter_calls',
+          });
+        }
+        const hasRegisteredPushDevice = store.getFcmTokensForUser(payload.targetUserId).length > 0;
+        if (event.type === 'call:invite' && !delivered && !hasRegisteredPushDevice) {
           ws.send(JSON.stringify({
             type: 'error',
             payload: { message: 'That person is not connected to Chatter right now. Ask them to open Chatter and try again.' },
