@@ -143,7 +143,7 @@ jobs:
               xml = xml.replace('</application>', bubble_activity + '\n    </application>', 1)
           # Replace the Capacitor FCM service with one that can create native bubbles
           # while still forwarding push events to the Capacitor plugin.
-          if 'android:name="app.chatter.messenger.ChatterMessagingService"' not in xml:
+          if 'android:name="com.capacitorjs.plugins.pushnotifications.ChatterMessagingService"' not in xml:
               xml = xml.replace(
                   '</application>',
                   '''
@@ -202,8 +202,10 @@ jobs:
               }
           }
           ''')
-          (java_dir / "ChatterMessagingService.java").write_text(r'''
-          package app.chatter.messenger;
+          push_java_dir = Path("android/app/src/main/java/com/capacitorjs/plugins/pushnotifications")
+          push_java_dir.mkdir(parents=True, exist_ok=True)
+          (push_java_dir / "ChatterMessagingService.java").write_text(r'''
+          package com.capacitorjs.plugins.pushnotifications;
 
           import android.app.Notification;
           import android.app.NotificationChannel;
