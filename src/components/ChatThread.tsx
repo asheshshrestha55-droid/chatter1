@@ -32,7 +32,7 @@ import {
   groupMessagesByCluster,
 } from '../shared/chatLogic';
 import type { Conversation, Message, UserProfile } from '../shared/types';
-import { uploadImageFile } from '../utils/imageResize';
+import { resolveMediaUrl, uploadImageFile } from '../utils/imageResize';
 import { Avatar, GroupAvatar } from './Avatar';
 import { RichMessageText } from './RichMessageText';
 
@@ -824,7 +824,7 @@ export function ChatThread({
                                 className="block overflow-hidden focus-visible:outline-2 focus-visible:outline-[#0084FF]"
                               >
                                 <img
-                                  src={message.imageUrl}
+                                  src={resolveMediaUrl(message.imageUrl)}
                                   alt={
                                     message.imageCaption ||
                                     `Photo from ${sender?.name ?? 'member'}`
@@ -1121,7 +1121,7 @@ export function ChatThread({
                 <div className="flex items-center gap-3">
                   <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-slate-200">
                     <img
-                      src={pendingImageUrl}
+                      src={resolveMediaUrl(pendingImageUrl)}
                       alt="Attachment preview"
                       className="h-full w-full object-cover"
                     />
