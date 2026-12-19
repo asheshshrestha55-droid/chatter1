@@ -20,6 +20,7 @@ export type CallSignal = {
 interface CallOverlayProps {
   call: ActiveCall;
   peerName: string;
+  authToken: string;
   callError?: string;
   signals: CallSignal[];
   isCaller: boolean;
@@ -33,6 +34,7 @@ interface CallOverlayProps {
 export function CallOverlay({
   call,
   peerName,
+  authToken,
   callError = '',
   signals,
   isCaller,
