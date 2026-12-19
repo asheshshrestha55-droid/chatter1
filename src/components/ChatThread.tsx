@@ -509,7 +509,7 @@ export function ChatThread({
         setIsDraggingFile(false);
       }}
       onDrop={handleDrop}
-      className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#18191A]"
+      className="chatter-chat relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#18191A]"
     >
       {/* Drag-and-drop overlay */}
       {isDraggingFile && (
@@ -524,7 +524,7 @@ export function ChatThread({
       )}
 
       {/* Conversation Header */}
-      <header className="flex min-h-[64px] pt-safe shrink-0 items-center justify-between gap-4 border-b border-slate-200 px-3 sm:px-5 dark:border-[#3A3B3C] dark:bg-[#242526]">
+      <header className="chatter-chat-header flex min-h-[64px] pt-safe shrink-0 items-center justify-between gap-4 border-b border-slate-200 px-3 sm:px-5 dark:border-[#3A3B3C] dark:bg-[#242526]">
         <div className="flex min-w-0 items-center gap-2.5">
           <button
             type="button"
@@ -662,7 +662,7 @@ export function ChatThread({
       {/* Scrollable Messages Viewport */}
       <div
         ref={messagesViewportRef}
-        className="chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5"
+        className="chatter-chat-scroll chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5"
         onScroll={(event) => {
           const element = event.currentTarget;
           wasAtBottomRef.current =
@@ -675,7 +675,7 @@ export function ChatThread({
         <div className="flex min-h-full flex-col">
         {/* Conversation Intro Banner */}
         {!chatSearchQuery && (
-          <div className="mx-auto mb-6 flex max-w-md flex-col items-center pt-4 pb-2 text-center">
+          <div className="chatter-chat-intro mx-auto mb-6 flex max-w-md flex-col items-center pt-4 pb-2 text-center">
             {conversation.type === 'group' ? (
               <GroupAvatar participants={groupParticipants} size="lg" />
             ) : (
@@ -972,9 +972,9 @@ export function ChatThread({
                                   ? { backgroundColor: themeColor }
                                   : undefined
                               }
-                              className={`px-3.5 py-2 text-[15px] leading-snug whitespace-pre-wrap break-words ${bubbleRadiusClass} ${
+                              className={`chatter-chat-bubble px-3.5 py-2 text-[15px] leading-snug whitespace-pre-wrap break-words ${bubbleRadiusClass} ${
                                 isOwn
-                                  ? 'text-white'
+                                  ? 'chatter-chat-bubble-own text-white'
                                   : 'bg-[#F0F2F5] text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]'
                               }`}
                             >
@@ -1122,7 +1122,7 @@ export function ChatThread({
       </div>
 
       {/* Composer Footer */}
-      <footer className="shrink-0 border-t border-slate-200 bg-white px-3 sm:px-4 pt-2.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
+      <footer className="chatter-chat-composer shrink-0 border-t border-slate-200 bg-white px-3 sm:px-4 pt-2.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
         {dmBlocked ? (
           <div className="flex items-center justify-between gap-3 rounded-xl bg-[#F0F2F5] px-4 py-2.5 text-xs dark:bg-[#3A3B3C]">
             <div className="flex items-center gap-2 text-[#65676B] dark:text-[#B0B3B8]">
@@ -1243,7 +1243,7 @@ export function ChatThread({
             <ImagePlus className="h-5 w-5" />
           </button>
 
-          <div className="relative flex flex-1 items-end rounded-3xl bg-[#F0F2F5] px-3.5 py-1.5 dark:bg-[#3A3B3C]">
+          <div className="chatter-chat-composer-field relative flex flex-1 items-end rounded-3xl bg-[#F0F2F5] px-3.5 py-1.5 dark:bg-[#3A3B3C]">
             <textarea
               rows={1}
               value={draft}
