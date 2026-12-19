@@ -13,6 +13,7 @@ import type {
   Message,
   ModerationReport,
   NotificationItem,
+  LudoRoom,
 } from '../src/shared/types.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -155,6 +156,15 @@ export class MessengerStore {
       await pool.query('CREATE INDEX IF NOT EXISTS idx_chatter_push_user ON chatter_push_subscriptions (user_id)');
       await pool.query(`CREATE TABLE IF NOT EXISTS chatter_fcm_tokens (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'android', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)`);
       await pool.query('CREATE INDEX IF NOT EXISTS idx_chatter_fcm_user ON chatter_fcm_tokens (user_id)');
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS chatter_ludo_rooms (
+          room_id TEXT PRIMARY KEY,
+          room_code TEXT NOT NULL UNIQUE,
+          data JSONB NOT NULL,
+          updated_at BIGINT NOT NULL
+        )
+      `);
+      await pool.query('CREATE INDEX IF NOT EXISTS idx_chatter_ludo_rooms_updated ON chatter_ludo_rooms (updated_at)');
 
       const result = await pool.query<{ data: MessengerStoreData }>(
         'SELECT data FROM chatter_state WHERE id = 1'
@@ -213,6 +223,29 @@ export class MessengerStore {
       await pool.end().catch(() => undefined);
       throw error;
     }
+  }
+
+  public async loadLudoRooms(): Promise<LudoRoom[]> {
+    const result = await this.pool.query<{ data: LudoRoom }>(
+      'SELECT data FROM chatter_ludo_rooms ORDER BY updated_at DESC LIMIT 100'
+    );
+    return result.rows.map((row) => row.data);
+  }
+
+  public saveLudoRoom(room: LudoRoom): void {
+    this.enqueueWrite('Ludo room', () => this.pool.query(
+      `INSERT INTO chatter_ludo_rooms (room_id, room_code, data, updated_at)
+       VALUES ($1, $2, $3::jsonb, $4)
+       ON CONFLICT (room_id) DO UPDATE SET room_code = EXCLUDED.room_code,
+         data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+      [room.id, room.code, JSON.stringify(room), room.updatedAt]
+    ));
+  }
+
+  public deleteLudoRoom(roomId: string): void {
+    this.enqueueWrite('Ludo room removal', () =>
+      this.pool.query('DELETE FROM chatter_ludo_rooms WHERE room_id = $1', [roomId])
+    );
   }
 
   public getSnapshot(): MessengerStoreData {
