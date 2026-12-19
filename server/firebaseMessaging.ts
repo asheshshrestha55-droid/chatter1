@@ -77,6 +77,7 @@ export async function sendFcmToUser(
     data?: Record<string, string>;
     priority?: 'normal' | 'high';
     channelId?: string;
+    dataOnly?: boolean;
   }
 ): Promise<void> {
   const account = getServiceAccount();
@@ -95,11 +96,15 @@ export async function sendFcmToUser(
           message: {
             token,
             notification: { title: payload.title.slice(0, 80), body: payload.body.slice(0, 180) },
-            data: payload.data ?? {},
+            data: {
+              ...(payload.data ?? {}),
+              ...(payload.dataOnly ? { notificationTitle: payload.title.slice(0, 80), notificationBody: payload.body.slice(0, 180) } : {}),
+            },
+            ...(payload.dataOnly ? {} : { notification: { title: payload.title.slice(0, 80), body: payload.body.slice(0, 180) } }),
             android: {
               priority: payload.priority ?? 'high',
               ttl: payload.data?.type === 'incoming_call' ? '60s' : '3600s',
-              notification: { channel_id: payload.channelId || 'chatter_messages_custom', sound: payload.channelId === 'chatter_calls' ? 'default' : 'chatter_notification' },
+              ...(payload.dataOnly ? {} : { notification: { channel_id: payload.channelId || 'chatter_messages_custom', sound: payload.channelId === 'chatter_calls' ? 'default' : 'chatter_notification' } }),
             },
           },
         }),
