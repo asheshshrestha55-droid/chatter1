@@ -1227,7 +1227,7 @@ export function ChatThread({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
+            accept="image/*"
             onChange={(e) => handleFileInputChange(e.target.files)}
             aria-label="Upload image file"
             className="hidden"
