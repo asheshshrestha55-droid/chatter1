@@ -47,6 +47,7 @@ export default function App() {
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [liveRooms, setLiveRooms] = useState<LiveRoom[]>([]);
   const [liveEvents, setLiveEvents] = useState<WsServerEvent[]>([]);
+  const [ludoEvents, setLudoEvents] = useState<WsServerEvent[]>([]);
   const [typingByConv, setTypingByConv] = useState<Record<string, string[]>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -362,6 +363,13 @@ export default function App() {
       case 'live:ended': {
         setLiveRooms((prev) => prev.filter((room) => room.id !== event.payload.roomId));
         setLiveEvents((prev) => [...prev, event].slice(-80));
+        break;
+      }
+      case 'ludo:room':
+      case 'ludo:invite-received':
+      case 'ludo:error':
+      case 'ludo:room-closed': {
+        setLudoEvents((prev) => [...prev, event].slice(-100));
         break;
       }
       case 'presence:update': {
@@ -1397,7 +1405,17 @@ export default function App() {
 
       {activeTab === 'games' && (
         <div className="flex h-full min-w-0 flex-1 flex-col">
-          <LudoGame />
+          <LudoGame
+            currentUser={currentUser}
+            friends={users.filter((user) => friendRequests.some((request) =>
+              request.status === 'accepted' &&
+              ((request.senderId === currentUser.id && request.recipientId === user.id) ||
+               (request.recipientId === currentUser.id && request.senderId === user.id))
+            ))}
+            onlineUserIds={onlineUserIds}
+            sendEvent={sendEvent}
+            events={ludoEvents}
+          />
           <div className="md:hidden mobile-tab-bar flex items-center justify-around border-t border-slate-200 bg-white px-1 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
             {(['chats', 'feed', 'stories', 'people', 'media', 'games', 'admin'] as NavTab[]).map((t) => (
               <button key={t} type="button" onClick={() => setActiveTab(t)} className={`mobile-tab-button min-h-[44px] flex-1 min-w-0 rounded-lg text-[9px] font-semibold capitalize ${activeTab === t ? 'text-[#0084FF]' : 'text-[#65676B] dark:text-[#B0B3B8]'}`}>{t}</button>
