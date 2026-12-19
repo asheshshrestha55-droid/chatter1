@@ -132,6 +132,21 @@ export default function App() {
     return () => window.removeEventListener('chatter:fcm-action', handleFcmAction);
   }, []);
 
+  // A native Android bubble stores its conversation ID before this WebView loads.
+  useEffect(() => {
+    if (!authToken || conversations.length === 0) return;
+    try {
+      const conversationId = localStorage.getItem('chatter_bubble_conversation');
+      if (!conversationId || !conversations.some((conversation) => conversation.id === conversationId)) return;
+      localStorage.removeItem('chatter_bubble_conversation');
+      setActiveTab('chats');
+      setSelectedConversationId(conversationId);
+      setMobileShowThread(true);
+    } catch {
+      // Ignore unavailable local storage in embedded Android windows.
+    }
+  }, [authToken, conversations]);
+
   const soundAlertsRef = useRef(soundAlertsEnabled);
   soundAlertsRef.current = soundAlertsEnabled;
   const desktopAlertsRef = useRef(desktopAlertsEnabled);
