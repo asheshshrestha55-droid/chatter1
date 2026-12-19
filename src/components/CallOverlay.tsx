@@ -138,9 +138,26 @@ export function CallOverlay({
         localStreamRef.current = stream;
         if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
-        const peer = new RTCPeerConnection({
-          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-        });
+        let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+        try {
+          const turnResponse = await fetch('/api/turn/ice-servers', {
+            headers: { Authorization: `Bearer ${authToken}` },
+            credentials: 'same-origin',
+          });
+          if (turnResponse.ok) {
+            const turnConfig = await turnResponse.json() as { iceServers?: RTCIceServer[] };
+            if (Array.isArray(turnConfig.iceServers) && turnConfig.iceServers.length > 0) {
+              iceServers = turnConfig.iceServers;
+            }
+          }
+        } catch {
+          // Keep STUN as a fallback if TURN is temporarily unavailable.
+        }
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        const peer = new RTCPeerConnection({ iceServers });
         peerRef.current = peer;
         setPeerReady(true);
         const remote = new MediaStream();
@@ -222,7 +239,7 @@ export function CallOverlay({
       localStreamRef.current = null;
       remoteStreamRef.current = null;
     };
-  }, [call.callId, call.media, call.peerId, call.status, isCaller, onSignal]);
+  }, [authToken, call.callId, call.media, call.peerId, call.status, isCaller, onSignal]);
 
   useEffect(() => {
     if (!peerRef.current) return;
