@@ -144,7 +144,7 @@ jobs:
               xml = xml.replace('<manifest ', '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
           # Use the existing Capacitor MainActivity as the bubble Activity.
           # Reusing its WebView preserves the signed-in React runtime and loaded app state.
-          main_activity_match = re.search(r'<activity\\b(?=[^>]*android:name="\\.MainActivity")[^>]*>', xml, re.S)
+          main_activity_match = re.search(r'<activity\b(?=[^>]*android:name="\.MainActivity")[^>]*>', xml, re.S)
           if not main_activity_match:
               raise SystemExit("Could not find the generated Capacitor MainActivity in AndroidManifest.xml")
           activity_tag = main_activity_match.group(0)
