@@ -261,7 +261,7 @@ jobs:
           import android.graphics.drawable.Icon;
           import android.net.Uri;
           import android.os.Build;
-          import app.chatter.messenger.BubbleActivity;
+          import app.chatter.messenger.MainActivity;
           import androidx.annotation.NonNull;
           import com.google.firebase.messaging.FirebaseMessagingService;
           import com.google.firebase.messaging.RemoteMessage;
