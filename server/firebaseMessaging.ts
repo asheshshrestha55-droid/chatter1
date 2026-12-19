@@ -76,6 +76,7 @@ export async function sendFcmToUser(
     body: string;
     data?: Record<string, string>;
     priority?: 'normal' | 'high';
+    channelId?: string;
   }
 ): Promise<void> {
   const account = getServiceAccount();
@@ -98,7 +99,7 @@ export async function sendFcmToUser(
             android: {
               priority: payload.priority ?? 'high',
               ttl: '60s',
-              notification: { channel_id: 'chatter_messages', sound: 'default' },
+              notification: { channel_id: payload.channelId || 'chatter_messages', sound: 'default' },
             },
           },
         }),
