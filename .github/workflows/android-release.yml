@@ -92,6 +92,35 @@ jobs:
               source = source.replace("<application", lines + "    <application", 1)
               path.write_text(source)
           print("Android call permissions declared:", ", ".join(permissions))
+
+          # Android notification channels require a bundled audio resource.
+          import math, struct, wave
+          sound_dir = Path("android/app/src/main/res/raw")
+          sound_dir.mkdir(parents=True, exist_ok=True)
+          sound_path = sound_dir / "chatter_notification.wav"
+          sample_rate = 44100
+          duration = 0.62
+          frames = []
+          for index in range(int(sample_rate * duration)):
+              t = index / sample_rate
+              if t < 0.24:
+                  frequency = 587.33
+                  local_t = t
+              elif t < 0.52:
+                  frequency = 880.0
+                  local_t = t - 0.24
+              else:
+                  frequency = 880.0
+                  local_t = t - 0.24
+              envelope = min(1.0, local_t / 0.012) * max(0.0, min(1.0, (duration - t) / 0.10))
+              sample = int(11000 * envelope * math.sin(2 * math.pi * frequency * t))
+              frames.append(struct.pack("<h", sample))
+          with wave.open(str(sound_path), "wb") as audio:
+              audio.setnchannels(1)
+              audio.setsampwidth(2)
+              audio.setframerate(sample_rate)
+              audio.writeframes(b"".join(frames))
+          print("Created custom Chatter notification sound:", sound_path)
           PY
 
       - name: Configure release signing and version
