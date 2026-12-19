@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
 
@@ -20,6 +20,7 @@ export function usePushNotifications(authToken: string | null) {
   const [isBusy, setIsBusy] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('unsupported');
   const [error, setError] = useState<string | null>(null);
+  const fcmTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) {
@@ -49,6 +50,7 @@ export function usePushNotifications(authToken: string | null) {
         }
         const registration = await PushNotifications.addListener('registration', async (token) => {
           if (!active || !authToken) return;
+          fcmTokenRef.current = token.value;
           try {
             const response = await fetch('/api/push/fcm-token', {
               method: 'POST',
@@ -124,6 +126,17 @@ export function usePushNotifications(authToken: string | null) {
     if (Capacitor.isNativePlatform()) {
       setIsBusy(true);
       try {
+        if (isSubscribed && fcmTokenRef.current) {
+          await fetch('/api/push/fcm-token', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+            body: JSON.stringify({ token: fcmTokenRef.current }),
+          });
+          await PushNotifications.unregister();
+          fcmTokenRef.current = null;
+          setIsSubscribed(false);
+          return;
+        }
         const permission = await PushNotifications.requestPermissions();
         setPermission(permission.receive === 'granted' ? 'granted' : 'denied');
         if (permission.receive !== 'granted') {
