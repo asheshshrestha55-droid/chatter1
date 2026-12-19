@@ -171,7 +171,7 @@ export function ConversationSidebar({
       className="flex h-full w-full md:w-[348px] lg:w-[360px] shrink-0 flex-col border-r border-slate-200 bg-white dark:border-[#3A3B3C] dark:bg-[#242526]"
     >
       {/* Top Header */}
-      <div className="flex items-center justify-between px-4 pt-4 pb-2">
+      <div className="mobile-header-safe flex items-center justify-between pb-2">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -621,7 +621,7 @@ export function ConversationSidebar({
       {/* Mobile Bottom Tab Bar (<= 768px) */}
       <nav
         aria-label="Mobile navigation"
-        className="flex md:hidden items-center justify-around border-t border-slate-200 bg-white px-1 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]"
+        className="mobile-bottom-safe flex md:hidden items-center justify-around border-t border-slate-200 bg-white pt-1.5 dark:border-[#3A3B3C] dark:bg-[#242526]"
       >
         <button
           type="button"
