@@ -1622,6 +1622,7 @@ export default function App() {
       {activeCall && (
         <CallOverlay
           call={activeCall}
+          authToken={authToken ?? ''}
           peerName={usersById[activeCall.peerId]?.name ?? 'Chatter contact'}
           callError={callError}
           signals={callSignals}
