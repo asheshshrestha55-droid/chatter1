@@ -412,7 +412,7 @@ async function startServer() {
       url: '/',
     });
     void sendFcmToUser(store, params.recipientId, {
-      title: 'Chatter',
+      title: data.users.find((user) => user.id === params.actorId)?.name || 'Chatter',
       body: notification.previewText,
       data: { type: 'message', targetType: params.targetType, targetId: params.targetId },
       priority: 'high',
