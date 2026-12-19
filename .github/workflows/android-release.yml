@@ -150,8 +150,12 @@ jobs:
                       android:name=".BubbleActivity"
                       android:label="Chatter"
                       android:exported="false"
+                      android:theme="@style/AppTheme.NoActionBarLaunch"
                       android:allowEmbedded="true"
                       android:resizeableActivity="true"
+                      android:hardwareAccelerated="true"
+                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
+                      android:windowSoftInputMode="adjustResize"
                       android:documentLaunchMode="always" />
           '''
               xml = xml.replace('</application>', bubble_activity + '\n    </application>', 1)
@@ -181,6 +185,8 @@ jobs:
           (java_dir / "BubbleActivity.java").write_text(r'''
           package app.chatter.messenger;
 
+          import android.graphics.Color;
+          import android.graphics.drawable.ColorDrawable;
           import android.os.Bundle;
           import android.os.Handler;
           import android.os.Looper;
@@ -195,6 +201,14 @@ jobs:
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  // Use the same non-launch Activity theme as the main Capacitor screen.
+                  // This prevents the embedded bubble window from inheriting a blank/black
+                  // window surface while its WebView is being attached.
+                  getWindow().setBackgroundDrawable(new ColorDrawable(Color.WHITE));
+                  Bridge bridge = getBridge();
+                  if (bridge != null && bridge.getWebView() != null) {
+                      bridge.getWebView().setBackgroundColor(Color.WHITE);
+                  }
                   rememberConversationWhenReady();
               }
 
