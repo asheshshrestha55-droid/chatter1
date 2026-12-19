@@ -110,7 +110,9 @@ export function ChatThread({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const voiceRecorderRef = useRef<MediaRecorder | null>(null);
   const voiceStreamRef = useRef<MediaStream | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesViewportRef = useRef<HTMLDivElement | null>(null);
+  const wasAtBottomRef = useRef(true);
+  const lastConversationIdRef = useRef<string | null>(null);
   const typingTimeoutRef = useRef<number | null>(null);
   const isTypingActiveRef = useRef(false);
 
@@ -159,22 +161,33 @@ export function ChatThread({
     setEditDraft('');
   }, [conversation?.id]);
 
-  // Keep the newest message (and its delivery/read receipt) above the composer.
-  // The visual viewport can change when Android opens or closes the keyboard.
+  // Follow new messages only while the reader is already at the bottom.
+  // A conversation switch starts at the latest message; prepending older history
+  // while the reader is scrolled up does not pull the viewport away.
   useEffect(() => {
+    const viewport = messagesViewportRef.current;
+    if (!viewport) return;
+
+    const conversationChanged = lastConversationIdRef.current !== conversation?.id;
+    if (conversationChanged) {
+      lastConversationIdRef.current = conversation?.id ?? null;
+      wasAtBottomRef.current = true;
+    }
+    if (!wasAtBottomRef.current) return;
+
     const scrollToLatest = () => {
-      messagesEndRef.current?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'end',
-      });
+      const current = messagesViewportRef.current;
+      if (current && wasAtBottomRef.current) {
+        current.scrollTop = current.scrollHeight;
+      }
     };
     const frame = window.requestAnimationFrame(scrollToLatest);
-    const viewport = window.visualViewport;
-    viewport?.addEventListener('resize', scrollToLatest);
+    const visualViewport = window.visualViewport;
+    visualViewport?.addEventListener('resize', scrollToLatest);
     window.addEventListener('resize', scrollToLatest);
     return () => {
       window.cancelAnimationFrame(frame);
-      viewport?.removeEventListener('resize', scrollToLatest);
+      visualViewport?.removeEventListener('resize', scrollToLatest);
       window.removeEventListener('resize', scrollToLatest);
     };
   }, [conversation?.id, messages]);
@@ -496,7 +509,7 @@ export function ChatThread({
         setIsDraggingFile(false);
       }}
       onDrop={handleDrop}
-      className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-[#18191A]"
+      className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#18191A]"
     >
       {/* Drag-and-drop overlay */}
       {isDraggingFile && (
@@ -648,9 +661,18 @@ export function ChatThread({
 
       {/* Scrollable Messages Viewport */}
       <div
-        className="chat-scroll flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 py-4 sm:px-5"
+        ref={messagesViewportRef}
+        className="chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5"
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          wasAtBottomRef.current =
+            element.scrollHeight - element.clientHeight - element.scrollTop <= 120;
+        }}
         onClick={() => setOpenReactionForId(null)}
       >
+        {/* This full-height content column is the alignment surface. The auto
+            margin on the message list now consumes space above short threads. */}
+        <div className="flex min-h-full flex-col">
         {/* Conversation Intro Banner */}
         {!chatSearchQuery && (
           <div className="mx-auto mb-6 flex max-w-md flex-col items-center pt-4 pb-2 text-center">
@@ -1094,9 +1116,9 @@ export function ChatThread({
                 );
               }
             )}
-            <div ref={messagesEndRef} />
           </div>
         )}
+        </div>
       </div>
 
       {/* Composer Footer */}
