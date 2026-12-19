@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import { StatusBar } from '@capacitor/status-bar';
 import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
@@ -25,6 +26,12 @@ if (Capacitor.isNativePlatform()) {
 
 if ('serviceWorker' in navigator) {
   registerSW({immediate: true});
+}
+
+// Keep Android's system status bar outside the WebView content area.
+// This prevents the app header and profile avatar from drawing under the clock.
+if (Capacitor.getPlatform() === 'android') {
+  await StatusBar.setOverlaysWebView({ overlay: false });
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
