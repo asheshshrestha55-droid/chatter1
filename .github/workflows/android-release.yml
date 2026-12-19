@@ -62,7 +62,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          RELEASE_VERSION: ${GITHUB_REF_NAME#v}
+          RELEASE_VERSION: ${{ github.ref_name }}
           VERSION_CODE: ${{ github.run_number }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 --decode > android/app/chatter-release.keystore
@@ -85,7 +85,8 @@ jobs:
               source = source.replace("    buildTypes {", signing + "\n    buildTypes {", 1)
           source = re.sub(r"(buildTypes\s*\{\s*release\s*\{)", r"\1\n            signingConfig signingConfigs.release", source, count=1)
           source = re.sub(r"versionCode\s+\d+", "versionCode " + os.environ["VERSION_CODE"], source, count=1)
-          source = re.sub(r'versionName\s+"[^"]+"', 'versionName "' + os.environ["RELEASE_VERSION"] + '"', source, count=1)
+          release_version = os.environ["RELEASE_VERSION"].removeprefix("v")
+          source = re.sub(r'versionName\s+"[^"]+"', 'versionName "' + release_version + '"', source, count=1)
           path.write_text(source)
           PY
 

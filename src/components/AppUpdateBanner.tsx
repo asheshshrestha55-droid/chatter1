@@ -55,6 +55,9 @@ export function AppUpdateBanner() {
 
   if (!release || dismissed) return null;
 
+  const releaseTag = release.tag_name;
+  if (!releaseTag) return null;
+
   const apk = release.assets?.find((asset) => asset.name.toLowerCase().endsWith('.apk'));
   if (!apk) return null;
 
@@ -70,7 +73,7 @@ export function AppUpdateBanner() {
       <div className="min-w-0 flex-1">
         <p className="text-sm font-bold">Chatter update available</p>
         <p className="text-xs text-slate-600 dark:text-slate-300">
-          Version {release.tag_name.replace(/^v/i, '')} is ready to install.
+          Version {releaseTag.replace(/^v/i, '')} is ready to install.
         </p>
         <a
           href={apk.browser_download_url}
