@@ -239,3 +239,116 @@ select:focus-visible {
     animation: none !important;
   }
 }
+
+
+/* Chatter signature identity: midnight ink, iris violet, and electric sky. */
+:root {
+  --chatter-ink: #17152b;
+  --chatter-violet: #7657f6;
+  --chatter-sky: #36b8f4;
+  --chatter-canvas: #f7f6fc;
+  --chatter-line: #e9e6f2;
+  --chatter-muted: #77758b;
+  --chatter-accent: var(--chatter-violet);
+  --chatter-focus: rgba(118, 87, 246, 0.34);
+}
+
+.dark {
+  --chatter-canvas: #11101b;
+  --chatter-line: #29263b;
+  --chatter-ink: #f3f0ff;
+  --chatter-muted: #aaa5c0;
+}
+
+.chatter-chat {
+  background:
+    radial-gradient(ellipse at 50% -18%, rgba(118, 87, 246, 0.075), transparent 58%),
+    var(--chatter-canvas);
+  color: var(--chatter-ink);
+}
+
+.dark .chatter-chat {
+  background:
+    radial-gradient(ellipse at 50% -18%, rgba(118, 87, 246, 0.13), transparent 58%),
+    var(--chatter-canvas);
+}
+
+.chatter-chat-header {
+  border-color: var(--chatter-line) !important;
+  background: color-mix(in srgb, var(--chatter-canvas) 88%, transparent);
+  backdrop-filter: blur(18px);
+}
+
+.chatter-chat-header h2,
+.chatter-chat-intro h3 {
+  letter-spacing: -0.025em;
+}
+
+.chatter-chat-scroll {
+  scrollbar-color: rgba(118, 87, 246, 0.25) transparent;
+  scrollbar-width: thin;
+}
+
+.chatter-chat-intro {
+  animation: chatter-surface-in 300ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.chatter-chat-bubble {
+  box-shadow: 0 2px 8px rgba(34, 27, 70, 0.045);
+  transition: box-shadow 180ms ease, transform 180ms ease;
+}
+
+.chatter-chat-bubble:hover {
+  box-shadow: 0 5px 16px rgba(34, 27, 70, 0.075);
+}
+
+.chatter-chat-bubble-own {
+  background-image: linear-gradient(135deg, #8065fa 0%, #6545e8 58%, #4c62e9 100%);
+  box-shadow: 0 4px 14px rgba(101, 69, 232, 0.2);
+}
+
+.dark .chatter-chat-bubble:not(.chatter-chat-bubble-own) {
+  background: #272438 !important;
+  color: #f0edff !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+
+.chatter-chat-composer {
+  border-color: var(--chatter-line) !important;
+  background: color-mix(in srgb, var(--chatter-canvas) 92%, transparent) !important;
+  backdrop-filter: blur(18px);
+}
+
+.chatter-chat-composer-field {
+  border: 1px solid transparent;
+  background: #eeecf6 !important;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
+}
+
+.chatter-chat-composer-field:focus-within {
+  border-color: rgba(118, 87, 246, 0.38);
+  box-shadow: 0 0 0 3px rgba(118, 87, 246, 0.09);
+  background: #fff !important;
+}
+
+.dark .chatter-chat-composer-field {
+  background: #252238 !important;
+}
+
+.dark .chatter-chat-composer-field:focus-within {
+  background: #2c2842 !important;
+}
+
+.chatter-chat-action {
+  color: var(--chatter-violet) !important;
+}
+
+.chatter-chat-action:hover {
+  background: rgba(118, 87, 246, 0.09) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chatter-chat-intro {
+    animation: none !important;
+  }
+}
