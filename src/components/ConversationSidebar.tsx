@@ -8,6 +8,7 @@ import {
   Newspaper,
   Search,
   ShieldCheck,
+  Dices,
   SquarePen,
   Sun,
   Users,
@@ -674,6 +675,15 @@ export function ConversationSidebar({
         >
           <ImageIcon className="h-4.5 w-4.5" />
           <span>Media</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onSelectTab('games')}
+          aria-current={activeTab === 'games' ? 'page' : undefined}
+          className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-semibold ${activeTab === 'games' ? 'text-[#0084FF]' : 'text-[#65676B] dark:text-[#B0B3B8]'}`}
+        >
+          <Dices className="h-4.5 w-4.5" />
+          <span>Games</span>
         </button>
         <button
           type="button"
