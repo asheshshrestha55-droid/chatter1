@@ -84,16 +84,20 @@ jobs:
               }
           """
           if "signingConfigs {" not in source:
-              source = source.replace("    buildTypes {", signing + "\n    buildTypes {", 1)
-          source = re.sub(r"(buildTypes\s*\{\s*release\s*\{)", r"\1\n            signingConfig signingConfigs.release", source, count=1)
-          source = re.sub(r"versionCode\s+\d+", "versionCode " + os.environ["VERSION_CODE"], source, count=1)
+              source = source.replace("    buildTypes {", signing + "\\n    buildTypes {", 1)
+          source = re.sub(r"(buildTypes\\s*\\{\\s*release\\s*\\{)", r"\\1\\n            signingConfig signingConfigs.release", source, count=1)
+          source = re.sub(r"versionCode\\s+\\d+", "versionCode " + os.environ["VERSION_CODE"], source, count=1)
           release_version = os.environ["RELEASE_VERSION"].removeprefix("v")
-          source = re.sub(r'versionName\s+"[^"]+"', 'versionName "' + release_version + '"', source, count=1)
+          source = re.sub(r'versionName\\s+"[^"]+"', 'versionName "' + release_version + '"', source, count=1)
           path.write_text(source)
           PY
 
       - name: Build signed APK
         working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew assembleRelease
 
       - name: Publish APK to GitHub Release
