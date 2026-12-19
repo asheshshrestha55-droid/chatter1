@@ -2462,6 +2462,7 @@ async function startServer() {
               media: payload.media,
             },
             priority: 'high',
+            channelId: 'chatter_calls',
           });
         }
         if (event.type === 'call:invite' && !delivered) {
