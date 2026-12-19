@@ -150,7 +150,7 @@ jobs:
                       android:name=".BubbleActivity"
                       android:label="Chatter"
                       android:exported="false"
-                      android:theme="@style/AppTheme.NoActionBarLaunch"
+                      android:theme="@style/AppTheme.NoActionBar"
                       android:allowEmbedded="true"
                       android:resizeableActivity="true"
                       android:hardwareAccelerated="true"
