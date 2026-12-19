@@ -83,7 +83,20 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  const capacitorOrigins = new Set(['https://localhost', 'capacitor://localhost']);
   app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && capacitorOrigins.has(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    }
+    if (req.method === 'OPTIONS') {
+      res.sendStatus(origin && capacitorOrigins.has(origin) ? 204 : 403);
+      return;
+    }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-DNS-Prefetch-Control', 'off');
@@ -226,14 +239,16 @@ async function startServer() {
     const maxAge = rememberMe ? `; Max-Age=${SESSION_COOKIE_MAX_AGE_SECONDS}` : '';
     res.setHeader(
       'Set-Cookie',
-      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/${maxAge}${secure}`
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=${sameSite}; Path=/${maxAge}${secure}`
     );
   };
   const clearSessionCookie = (req: express.Request, res: express.Response) => {
-    const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    const isCapacitorOrigin = capacitorOrigins.has(req.headers.origin ?? '');
+    const secure = isCapacitorOrigin || req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    const sameSite = isCapacitorOrigin ? 'None' : 'Lax';
     res.setHeader(
       'Set-Cookie',
-      `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`
+      `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=0${secure}`
     );
   };
 
