@@ -1243,7 +1243,7 @@ export function ChatThread({
             <ImagePlus className="h-5 w-5" />
           </button>
 
-          <div className="chatter-chat-composer-field relative flex flex-1 items-end rounded-3xl bg-[#F0F2F5] px-3.5 py-1.5 dark:bg-[#3A3B3C]">
+          <div className="chatter-chat-composer-field relative flex min-w-0 flex-1 items-end rounded-3xl bg-[#F0F2F5] px-3.5 py-1.5 dark:bg-[#3A3B3C]">
             <textarea
               rows={1}
               value={draft}
@@ -1252,7 +1252,7 @@ export function ChatThread({
               onPaste={handlePaste}
               placeholder="Aa"
               aria-label="Message input"
-              className="max-h-28 flex-1 resize-none bg-transparent py-1 text-base sm:text-[15px] text-[#050505] placeholder-[#65676B] focus:outline-none dark:text-[#E4E6EB] dark:placeholder-[#B0B3B8]"
+              className="max-h-28 min-w-0 w-full flex-1 resize-none bg-transparent py-1 text-base sm:text-[15px] text-[#050505] placeholder-[#65676B] focus:outline-none dark:text-[#E4E6EB] dark:placeholder-[#B0B3B8]"
             />
 
             <button
