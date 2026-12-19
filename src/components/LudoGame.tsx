@@ -1,133 +1,118 @@
-import { useMemo, useState } from 'react';
-import { Dices, MessageCircle, Mic, Users, Volume2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
+import { Copy, Crown, Dices, DoorOpen, Gamepad2, MessageCircle, Send, Users, Wifi } from 'lucide-react';
+import type { LudoRoom, UserProfile, WsClientEvent, WsServerEvent } from '../shared/types';
 
-type Player = { id: number; name: string; color: string; start: number };
-type Token = { steps: number | null };
-const PLAYERS: Player[] = [
-  { id: 0, name: 'Red', color: '#ef4444', start: 0 },
-  { id: 1, name: 'Green', color: '#22c55e', start: 13 },
-  { id: 2, name: 'Yellow', color: '#eab308', start: 26 },
-  { id: 3, name: 'Blue', color: '#3b82f6', start: 39 },
+interface Props {
+  currentUser: UserProfile;
+  friends: UserProfile[];
+  onlineUserIds: Set<string>;
+  sendEvent: (event: WsClientEvent) => boolean;
+  events: WsServerEvent[];
+}
+const COLORS = {
+  red: { fill: '#ef4444', soft: '#fee2e2' },
+  green: { fill: '#16a34a', soft: '#dcfce7' },
+  yellow: { fill: '#eab308', soft: '#fef9c3' },
+  blue: { fill: '#2563eb', soft: '#dbeafe' },
+} as const;
+const TRACK: [number,number][] = [
+ [1,6],[2,6],[3,6],[4,6],[5,6],[6,5],[6,4],[6,3],[6,2],[6,1],[6,0],[7,0],[8,0],
+ [8,1],[8,2],[8,3],[8,4],[8,5],[9,6],[10,6],[11,6],[12,6],[13,6],[14,6],[14,7],
+ [14,8],[13,8],[12,8],[11,8],[10,8],[9,8],[8,9],[8,10],[8,11],[8,12],[8,13],[8,14],
+ [7,14],[6,14],[6,13],[6,12],[6,11],[6,10],[6,9],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8],[0,7],[0,6],
 ];
-const TRACK = Array.from({ length: 52 }, (_, i) => {
-  const angle = (i / 52) * Math.PI * 2 - Math.PI / 2;
-  return { x: 300 + Math.cos(angle) * 190, y: 300 + Math.sin(angle) * 190 };
-});
+const STARTS = {red:0,green:13,yellow:26,blue:39} as const;
+const LANES: Record<keyof typeof COLORS,[number,number][]> = {
+ red:[[7,1],[7,2],[7,3],[7,4],[7,5],[7,6]], green:[[1,7],[2,7],[3,7],[4,7],[5,7],[6,7]],
+ yellow:[[7,13],[7,12],[7,11],[7,10],[7,9],[7,8]], blue:[[13,7],[12,7],[11,7],[10,7],[9,7],[8,7]],
+};
+const HOMES: Record<keyof typeof COLORS,[number,number][]> = {
+ red:[[1,1],[1,4],[4,1],[4,4]], green:[[1,10],[1,13],[4,10],[4,13]],
+ yellow:[[10,10],[10,13],[13,10],[13,13]], blue:[[10,1],[10,4],[13,1],[13,4]],
+};
+const SAFE = new Set([0,8,13,21,26,34,39,47]);
+function position(color:keyof typeof COLORS,steps:number,index:number):[number,number] {
+ if(steps<0)return HOMES[color][index];
+ if(steps>=51)return LANES[color][Math.min(5,steps-51)];
+ return TRACK[(STARTS[color]+steps)%52];
+}
+function tileColor(r:number,c:number):string {
+ if(r<6&&c<6)return COLORS.red.soft;
+ if(r<6&&c>8)return COLORS.green.soft;
+ if(r>8&&c>8)return COLORS.yellow.soft;
+ if(r>8&&c<6)return COLORS.blue.soft;
+ for(const [color,cells] of Object.entries(LANES)) if(cells.some(([rr,cc])=>rr===r&&cc===c)) return COLORS[color as keyof typeof COLORS].soft;
+ if(r>=6&&r<=8&&c>=6&&c<=8)return '#ddd6fe';
+ return TRACK.some(([rr,cc])=>rr===r&&cc===c)?'#fff':'#f8fafc';
+}
 
-export function LudoGame() {
-  const [playerCount, setPlayerCount] = useState(4);
-  const [tokens, setTokens] = useState<Token[][]>(() => PLAYERS.map(() => Array.from({ length: 4 }, () => ({ steps: null }))));
-  const [turn, setTurn] = useState(0);
-  const [dice, setDice] = useState<number | null>(null);
-  const [message, setMessage] = useState('Roll the dice to start playing.');
-  const [winner, setWinner] = useState<number | null>(null);
-  const [roomCode, setRoomCode] = useState('');
-  const [chatText, setChatText] = useState('');
-  const [chat, setChat] = useState<string[]>([]);
-  const [voiceEnabled, setVoiceEnabled] = useState(false);
-  const activePlayers = PLAYERS.slice(0, playerCount);
-  const movable = useMemo(() => dice === null ? [] : tokens[turn].map((token, index) =>
-    (token.steps === null && dice === 6) || (token.steps !== null && token.steps + dice <= 57) ? index : -1
-  ).filter(index => index >= 0), [dice, tokens, turn]);
+export function LudoGame({currentUser,friends,onlineUserIds,sendEvent,events}:Props) {
+ const [room,setRoom]=useState<LudoRoom|null>(null);
+ const [code,setCode]=useState('');
+ const [error,setError]=useState('');
+ const [invite,setInvite]=useState<Extract<WsServerEvent,{type:'ludo:invite-received'}>['payload']|null>(null);
+ const [chatText,setChatText]=useState('');
+ const [copied,setCopied]=useState(false);
+ useEffect(()=>{
+  const event=events[events.length-1];
+  if(!event)return;
+  if(event.type==='ludo:room'){setRoom(event.payload.room);setError('');setInvite(null);}
+  if(event.type==='ludo:error')setError(event.payload.message);
+  if(event.type==='ludo:invite-received')setInvite(event.payload);
+  if(event.type==='ludo:room-closed')setRoom(old=>old?.id===event.payload.roomId?null:old);
+ },[events]);
+ const tokens=useMemo(()=>{
+  const map=new Map<string,{userId:string;color:keyof typeof COLORS;index:number}[]>();
+  room?.players.forEach(p=>p.tokens.forEach((steps,index)=>{
+   const [r,c]=position(p.color,steps,index),key=r+'-'+c;
+   map.set(key,[...(map.get(key)??[]),{userId:p.userId,color:p.color,index}]);
+  }));
+  return map;
+ },[room]);
+ const active=room?.players[room.turnIndex],myTurn=active?.userId===currentUser.id,isHost=room?.hostId===currentUser.id;
+ const emit=(event:WsClientEvent)=>{if(!sendEvent(event))setError('Chatter is reconnecting. Try again in a moment.');else setError('');};
+ const leave=()=>{if(room)emit({type:'ludo:leave',payload:{roomId:room.id}});setRoom(null);};
+ const sendChat=(e:FormEvent)=>{e.preventDefault();if(!room||!chatText.trim())return;emit({type:'ludo:chat',payload:{roomId:room.id,text:chatText.trim()}});setChatText('');};
+ const copyCode=async()=>{if(!room)return;try{await navigator.clipboard.writeText(room.code);setCopied(true);window.setTimeout(()=>setCopied(false),1200);}catch{setError('Select the room code and copy it.');}};
 
-  const reset = () => {
-    setTokens(PLAYERS.map(() => Array.from({ length: 4 }, () => ({ steps: null }))));
-    setTurn(0); setDice(null); setWinner(null); setMessage('New game started. Red goes first.');
-  };
-  const rollDice = () => {
-    if (winner !== null || dice !== null) return;
-    const value = Math.floor(Math.random() * 6) + 1;
-    setDice(value);
-    setMessage(value === 6 ? activePlayers[turn].name + ' rolled a 6! Choose a token.' : activePlayers[turn].name + ' rolled ' + value + '. Choose a token to move.');
-    if (!tokens[turn].some(token => token.steps === null ? value === 6 : token.steps + value <= 57)) {
-      setTimeout(() => { setDice(null); setTurn(current => (current + 1) % playerCount); setMessage('No valid move. Next player\'s turn.'); }, 700);
-    }
-  };
-  const moveToken = (tokenIndex: number) => {
-    if (dice === null || !movable.includes(tokenIndex) || winner !== null) return;
-    const roll = dice;
-    const next = tokens.map(row => row.map(token => ({ ...token })));
-    const current = next[turn][tokenIndex];
-    current.steps = current.steps === null ? 0 : current.steps + roll;
-    if (current.steps < 57) {
-      const landing = (activePlayers[turn].start + current.steps) % 52;
-      next.forEach((row, playerIndex) => {
-        if (playerIndex === turn) return;
-        row.forEach(token => {
-          if (token.steps !== null && token.steps < 51 && (activePlayers[playerIndex].start + token.steps) % 52 === landing) token.steps = null;
-        });
-      });
-    }
-    setTokens(next);
-    setDice(null);
-    if (next[turn].every(token => token.steps === 57)) {
-      setWinner(turn); setMessage(activePlayers[turn].name + ' wins the game! 🎉'); return;
-    }
-    if (roll === 6) setMessage(activePlayers[turn].name + ' rolled a 6 and gets another turn.');
-    else { setTurn((turn + 1) % playerCount); setMessage(activePlayers[(turn + 1) % playerCount].name + "'s turn."); }
-  };
-  const tokenPosition = (playerIndex: number, tokenIndex: number) => {
-    const token = tokens[playerIndex][tokenIndex];
-    if (token.steps === null) {
-      const centers = [{x:105,y:105},{x:495,y:105},{x:495,y:495},{x:105,y:495}];
-      const offsets = [{x:-22,y:-22},{x:22,y:-22},{x:-22,y:22},{x:22,y:22}];
-      return { x: centers[playerIndex].x + offsets[tokenIndex].x, y: centers[playerIndex].y + offsets[tokenIndex].y };
-    }
-    if (token.steps >= 57) return { x:300 + (tokenIndex - 1.5) * 13, y:300 + (playerIndex - 1.5) * 13 };
-    const p = TRACK[(activePlayers[playerIndex].start + token.steps) % 52];
-    return { x:p.x, y:p.y };
-  };
-
-  return (
-    <main className="h-full min-w-0 flex-1 overflow-y-auto bg-slate-50 p-3 dark:bg-[#18191A] sm:p-6">
-      <div className="mx-auto max-w-6xl">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div><p className="text-xs font-bold uppercase tracking-[0.2em] text-violet-500">Chatter Games</p><h1 className="text-2xl font-extrabold text-slate-900 dark:text-white sm:text-3xl">Ludo 🎲</h1><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Play together, right inside Chatter.</p></div>
-          <button onClick={reset} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 shadow-sm hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white">New game</button>
-        </div>
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
-          <section className="rounded-3xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-[#242526] sm:p-5">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-200"><Users size={17}/> Local game</div>
-              <select value={playerCount} onChange={e => { setPlayerCount(Number(e.target.value)); reset(); }} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"><option value={2}>2 players</option><option value={3}>3 players</option><option value={4}>4 players</option></select>
-            </div>
-            <div className="mx-auto max-w-[620px] rounded-2xl bg-[#f1eadb] p-2 sm:p-4">
-              <svg viewBox="0 0 600 600" role="img" aria-label="Ludo game board" className="w-full rounded-xl">
-                <rect x="8" y="8" width="584" height="584" rx="28" fill="#fffaf0" stroke="#d6c9ad" strokeWidth="5"/>
-                {([{x:28,y:28,c:'#ef4444'},{x:402,y:28,c:'#22c55e'},{x:402,y:402,c:'#eab308'},{x:28,y:402,c:'#3b82f6'}]).map((home,i)=><g key={i}><rect x={home.x} y={home.y} width="170" height="170" rx="22" fill={home.c} opacity=".18" stroke={home.c} strokeWidth="5"/><rect x={home.x+35} y={home.y+35} width="100" height="100" rx="18" fill="white" stroke={home.c} strokeWidth="4"/></g>)}
-                <circle cx="300" cy="300" r="211" fill="none" stroke="#d8cbb2" strokeWidth="35"/>
-                {TRACK.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r="8" fill={i%13===0?PLAYERS[Math.floor(i/13)].color:'#fff'} stroke="#9b8d76" strokeWidth="2"/>)}
-                <path d="M300 255 L345 300 L300 345 L255 300 Z" fill="#8b5cf6" stroke="#fff" strokeWidth="5"/>
-                {tokens.slice(0,playerCount).map((row,pi)=>row.map((_,ti)=>{const p=tokenPosition(pi,ti);const selectable=turn===pi&&movable.includes(ti);return <g key={pi+'-'+ti} onClick={()=>moveToken(ti)} className={selectable?'cursor-pointer':''}><circle cx={p.x} cy={p.y} r="17" fill={PLAYERS[pi].color} stroke="#fff" strokeWidth={selectable?7:4}/><circle cx={p.x} cy={p.y} r="5" fill="#fff"/>{selectable&&<circle cx={p.x} cy={p.y} r="24" fill="none" stroke={PLAYERS[pi].color} strokeWidth="3" strokeDasharray="5 4"/>}</g>}))}
-              </svg>
-            </div>
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-              <button onClick={rollDice} disabled={dice!==null||winner!==null} className="flex min-w-36 items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 font-bold text-white shadow-lg shadow-violet-600/20 hover:bg-violet-700 disabled:opacity-40"><Dices size={20}/> Roll dice</button>
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl border-2 border-slate-200 bg-white text-2xl font-black text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-white">{dice??'–'}</div>
-            </div>
-            <p className="mt-3 text-center text-sm font-semibold text-slate-600 dark:text-slate-300">{message}</p>
-            {dice!==null&&movable.length>0&&<p className="mt-1 text-center text-xs text-violet-600">Tap one of the highlighted tokens to move it.</p>}
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">{activePlayers.map((player,i)=><div key={player.id} className={`rounded-xl border p-2 text-center ${turn===i?'border-violet-400 bg-violet-50 dark:bg-violet-950/30':'border-slate-200 dark:border-slate-700'}`}><span className="inline-block h-2.5 w-2.5 rounded-full" style={{background:player.color}}/><p className="text-xs font-bold text-slate-700 dark:text-slate-200">{player.name}{turn===i?' • Turn':''}</p><p className="text-[11px] text-slate-500">{tokens[i].filter(t=>t.steps===57).length}/4 home</p></div>)}</div>
-          </section>
-          <aside className="space-y-4">
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-[#242526]">
-              <h2 className="font-bold text-slate-900 dark:text-white">Play with friends</h2>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Online rooms, friend invites and shared game sessions are the next multiplayer step.</p>
-              <div className="mt-3 flex gap-2"><input value={roomCode} onChange={e=>setRoomCode(e.target.value.toUpperCase().slice(0,8))} placeholder="Enter room code" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"/><button onClick={()=>setMessage(roomCode.trim()?'Online rooms are being built next.':'Enter a room code first.')} className="rounded-xl bg-slate-900 px-3 py-2 text-sm font-bold text-white dark:bg-slate-700">Join</button></div>
-            </section>
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-[#242526]">
-              <h2 className="flex items-center gap-2 font-bold text-slate-900 dark:text-white"><MessageCircle size={17}/> Game chat</h2>
-              <div className="mt-3 min-h-20 space-y-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-900">{chat.length?chat.map((line,i)=><p key={i} className="text-sm text-slate-700 dark:text-slate-200">{line}</p>):<p className="text-xs text-slate-400">Chat will be shared with online players in multiplayer rooms.</p>}</div>
-              <form onSubmit={e=>{e.preventDefault();if(chatText.trim()){setChat(old=>[...old,chatText.trim()]);setChatText('');}}} className="mt-2 flex gap-2"><input value={chatText} onChange={e=>setChatText(e.target.value)} placeholder="Try a local chat message" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"/><button className="rounded-xl bg-violet-600 px-3 text-sm font-bold text-white">Send</button></form>
-            </section>
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-[#242526]">
-              <h2 className="flex items-center gap-2 font-bold text-slate-900 dark:text-white"><Mic size={17}/> Voice chat</h2>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Voice rooms will connect players together when online multiplayer is added.</p>
-              <button onClick={()=>setVoiceEnabled(v=>!v)} className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-bold ${voiceEnabled?'bg-emerald-100 text-emerald-700':'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'}`}><Volume2 size={17}/>{voiceEnabled?'Voice preview on':'Voice preview'}</button>
-            </section>
-          </aside>
-        </div>
-      </div>
-    </main>
-  );
+ return <main className="h-full min-w-0 flex-1 overflow-y-auto bg-slate-50 p-3 dark:bg-[#18191A] sm:p-6">
+  <div className="mx-auto max-w-7xl">
+   <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <div><p className="text-xs font-bold uppercase tracking-[.2em] text-violet-500">Chatter Games</p><h1 className="text-2xl font-extrabold text-slate-900 dark:text-white sm:text-3xl">Ludo Arena 🎲</h1><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Play live with Chatter friends.</p></div>
+    <span className="flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700"><Wifi size={14}/> Live multiplayer</span>
+   </header>
+   {error&&<div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+   {!room&&<div className="mx-auto grid max-w-5xl gap-5 lg:grid-cols-2">
+    <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-[#242526]">
+     <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-100 text-violet-700"><Gamepad2 size={28}/></div>
+     <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">Create a private game</h2>
+     <p className="mt-2 text-sm leading-6 text-slate-500">Create a room for up to four players. Share its code or invite accepted contacts.</p>
+     <button onClick={()=>emit({type:'ludo:create'})} className="mt-6 flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-3 font-bold text-white"><Users size={18}/> Create room</button>
+     <div className="my-6 flex items-center gap-3 text-xs font-bold uppercase text-slate-400"><span className="h-px flex-1 bg-slate-200"/>Join with code<span className="h-px flex-1 bg-slate-200"/></div>
+     <form onSubmit={e=>{e.preventDefault();emit({type:'ludo:join',payload:{code}});}} className="flex flex-col gap-2 sm:flex-row">
+      <input value={code} onChange={e=>setCode(e.target.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g,'').slice(0,6))} maxLength={6} placeholder="6-character room code" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold tracking-[.2em] dark:bg-slate-900 dark:text-white"/>
+      <button disabled={code.length!==6} className="rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white disabled:opacity-40">Join room</button>
+     </form>
+     {invite&&<div className="mt-5 rounded-xl border border-violet-200 bg-violet-50 p-4"><p className="font-bold text-violet-900">Game invitation</p><p className="mt-1 text-sm text-violet-700">{invite.fromUser.name} invited you · {invite.roomCode}</p><button onClick={()=>{setCode(invite.roomCode);emit({type:'ludo:join',payload:{code:invite.roomCode}});}} className="mt-3 rounded-lg bg-violet-600 px-4 py-2 text-sm font-bold text-white">Join game</button></div>}
+    </section>
+    <section className="rounded-3xl border border-slate-200 bg-white p-6 dark:border-slate-700 dark:bg-[#242526]"><h2 className="font-extrabold text-slate-900 dark:text-white">Your Chatter friends</h2><p className="mt-1 text-sm text-slate-500">Online friends can be invited from a room.</p>
+     <div className="mt-4 space-y-2">{friends.slice(0,8).map(f=><div key={f.id} className="flex items-center gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-900"><div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-violet-100 font-bold text-violet-700">{f.avatarUrl?<img src={f.avatarUrl} alt="" className="h-full w-full object-cover"/>:f.name[0]?.toUpperCase()}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold dark:text-white">{f.name}</p><p className="text-xs text-slate-500">{onlineUserIds.has(f.id)?'Online':'Offline'}</p></div></div>)}{friends.length===0&&<p className="rounded-xl border border-dashed p-5 text-center text-sm text-slate-500">Add accepted contacts to invite them.</p>}</div>
+    </section>
+   </div>}
+   {room&&<div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+    <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-[#242526] sm:p-5">
+     <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><span className="rounded-full bg-violet-100 px-3 py-1 text-[10px] font-extrabold uppercase text-violet-700">{room.status==='playing'?'Game in progress':'Waiting room'}</span><h2 className="mt-2 text-lg font-extrabold dark:text-white">Room {room.code}</h2></div><div className="flex gap-2"><button onClick={()=>void copyCode()} className="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold dark:border-slate-700 dark:text-white"><Copy size={14}/>{copied?'Copied':'Copy code'}</button><button onClick={leave} className="flex items-center gap-2 rounded-xl border border-red-200 px-3 py-2 text-xs font-bold text-red-600"><DoorOpen size={14}/> Leave</button></div></div>
+     <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">{room.players.map(p=><div key={p.userId} className="flex items-center gap-2 rounded-xl border p-2" style={{borderColor:COLORS[p.color].fill,background:COLORS[p.color].soft}}><span className="h-3 w-3 rounded-full" style={{background:COLORS[p.color].fill}}/><div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-slate-800">{p.name}</p><p className="text-[10px] text-slate-500">{p.userId===room.hostId?'Host':p.userId===currentUser.id?'You':'Player'}</p></div>{p.userId===room.hostId&&<Crown size={13}/>}</div>)}</div>
+     {room.status==='waiting'?<div className="mx-auto flex min-h-[330px] max-w-xl flex-col items-center justify-center rounded-2xl border border-dashed border-violet-200 bg-violet-50 p-7 text-center"><Users size={34} className="text-violet-600"/><h3 className="mt-4 text-xl font-extrabold text-slate-900">Waiting for players</h3><p className="mt-2 text-sm text-slate-500">{room.statusMessage}</p><div className="mt-5 flex flex-wrap justify-center gap-2">{friends.filter(f=>onlineUserIds.has(f.id)&&!room.players.some(p=>p.userId===f.id)).map(f=><button key={f.id} onClick={()=>emit({type:'ludo:invite',payload:{roomId:room.id,targetUserId:f.id}})} className="rounded-full border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-violet-700">+ Invite {f.name.split(' ')[0]}</button>)}</div>{isHost?<button disabled={room.players.length<2} onClick={()=>emit({type:'ludo:start',payload:{roomId:room.id}})} className="mt-6 rounded-xl bg-violet-600 px-7 py-3 font-bold text-white disabled:opacity-40">Start game ({room.players.length}/2 minimum)</button>:<p className="mt-6 text-xs text-slate-500">Waiting for the host to start…</p>}</div>:<>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2"><p className="text-sm font-bold text-slate-700">{room.statusMessage}</p>{active&&<span className="rounded-full px-3 py-1 text-xs font-extrabold" style={{color:COLORS[active.color].fill,background:COLORS[active.color].soft}}>{myTurn?'Your turn':active.name+"'s turn"}</span>}</div>
+      <div className="mx-auto max-w-[620px] rounded-2xl border-4 border-amber-100 bg-amber-50 p-1"><div className="grid aspect-square gap-px overflow-hidden rounded-lg bg-slate-300" style={{gridTemplateColumns:'repeat(15,minmax(0,1fr))'}}>{Array.from({length:225},(_,i)=>{const r=Math.floor(i/15),c=i%15,key=r+'-'+c,items=tokens.get(key)??[],trackIndex=TRACK.findIndex(([rr,cc])=>rr===r&&cc===c),safe=trackIndex>=0&&SAFE.has(trackIndex);return <div key={key} className="relative flex min-h-0 min-w-0 items-center justify-center" style={{background:tileColor(r,c)}}>{safe&&<span className="absolute text-[7px] text-slate-400">★</span>}{items.map(t=>{const selectable=myTurn&&room.dice!==null&&room.movableTokenIndexes.includes(t.index)&&t.userId===currentUser.id;return <button key={t.userId+'-'+t.index} disabled={!selectable} onClick={()=>emit({type:'ludo:move',payload:{roomId:room.id,tokenIndex:t.index}})} aria-label={'Move token '+(t.index+1)} className="relative z-10 flex h-[78%] w-[78%] items-center justify-center rounded-full border-2 border-white text-[7px] font-black text-white shadow-sm disabled:cursor-default" style={{background:COLORS[t.color].fill,outline:selectable?'2px solid #7c3aed':'none',outlineOffset:1}}>{t.index+1}</button>;})}</div>;})}</div></div>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-3"><button onClick={()=>emit({type:'ludo:roll',payload:{roomId:room.id}})} disabled={!myTurn||room.dice!==null||Boolean(room.winnerId)} className="flex min-w-40 items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 font-bold text-white disabled:opacity-40"><Dices size={20}/> Roll dice</button><div className="flex h-12 w-12 items-center justify-center rounded-xl border-2 bg-white text-2xl font-black dark:bg-slate-800 dark:text-white">{room.dice??'–'}</div>{room.dice!==null&&myTurn&&<span className="text-xs text-violet-600">Choose a highlighted token</span>}</div>
+      {room.winnerId&&<div className="mt-4 rounded-xl bg-amber-50 p-4 text-center font-extrabold text-amber-800">🏆 {room.players.find(p=>p.userId===room.winnerId)?.name??'Player'} wins!</div>}
+     </>}
+    </section>
+    <aside className="space-y-4"><section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-[#242526]"><h3 className="flex items-center gap-2 font-bold dark:text-white"><MessageCircle size={17}/> Room chat <span className="ml-auto text-[10px] text-emerald-600">LIVE</span></h3><div className="mt-3 flex max-h-72 min-h-36 flex-col gap-2 overflow-y-auto rounded-xl bg-slate-50 p-3 dark:bg-slate-900">{room.chat.map(m=><p key={m.id} className="break-words text-sm"><strong className="text-violet-700">{m.userName}: </strong>{m.text}</p>)}{room.chat.length===0&&<p className="m-auto text-center text-xs text-slate-400">Messages from everyone in this room appear here.</p>}</div><form onSubmit={sendChat} className="mt-3 flex gap-2"><input value={chatText} onChange={e=>setChatText(e.target.value.slice(0,240))} maxLength={240} placeholder="Message players…" className="min-w-0 flex-1 rounded-xl border px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"/><button disabled={!chatText.trim()} aria-label="Send message" className="rounded-xl bg-violet-600 px-3 text-white disabled:opacity-40"><Send size={17}/></button></form></section><section className="rounded-2xl border bg-white p-4 dark:border-slate-700 dark:bg-[#242526]"><h3 className="font-bold dark:text-white">Fair play</h3><p className="mt-2 text-xs leading-5 text-slate-500">Dice, turns, legal moves and captures are validated by Chatter's server and synchronized to every player. Group voice is the next upgrade.</p></section></aside>
+   </div>}
+  </div>
+ </main>;
 }
