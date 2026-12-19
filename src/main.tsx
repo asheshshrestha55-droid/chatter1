@@ -31,7 +31,9 @@ if ('serviceWorker' in navigator) {
 // Keep Android's system status bar outside the WebView content area.
 // This prevents the app header and profile avatar from drawing under the clock.
 if (Capacitor.getPlatform() === 'android') {
-  await StatusBar.setOverlaysWebView({ overlay: false });
+  void StatusBar.setOverlaysWebView({ overlay: false }).catch((error) => {
+    console.warn('Could not configure Android status bar:', error);
+  });
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
