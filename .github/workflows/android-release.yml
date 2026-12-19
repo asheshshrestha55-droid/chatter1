@@ -137,8 +137,7 @@ jobs:
                       android:exported="false"
                       android:allowEmbedded="true"
                       android:resizeableActivity="true"
-                      android:documentLaunchMode="always"
-                      android:theme="@style/AppTheme.NoActionBar" />
+                      android:documentLaunchMode="always" />
           '''
               xml = xml.replace('</application>', bubble_activity + '\n    </application>', 1)
           # Replace the Capacitor FCM service with one that can create native bubbles
@@ -151,7 +150,7 @@ jobs:
                       android:name="com.capacitorjs.plugins.pushnotifications.MessagingService"
                       tools:node="remove" />
                   <service
-                      android:name="app.chatter.messenger.ChatterMessagingService"
+                      android:name="com.capacitorjs.plugins.pushnotifications.ChatterMessagingService"
                       android:exported="false">
                       <intent-filter>
                           <action android:name="com.google.firebase.MESSAGING_EVENT" />
@@ -218,7 +217,6 @@ jobs:
           import android.net.Uri;
           import android.os.Build;
           import androidx.annotation.NonNull;
-          import com.capacitorjs.plugins.pushnotifications.PushNotificationsPlugin;
           import com.google.firebase.messaging.FirebaseMessagingService;
           import com.google.firebase.messaging.RemoteMessage;
           import java.util.Collections;
