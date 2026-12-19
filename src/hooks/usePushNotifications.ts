@@ -30,11 +30,12 @@ export function usePushNotifications(authToken: string | null) {
       const registerListeners = async () => {
         try {
           await PushNotifications.createChannel({
-            id: 'chatter_messages',
+            // Use a new channel ID so Android upgrades existing installs from the old default-sound channel.
+            id: 'chatter_messages_custom',
             name: 'Messages',
             description: 'New Chatter messages',
             importance: 5,
-            sound: 'default',
+            sound: 'chatter_notification',
             vibration: true,
           });
           await PushNotifications.createChannel({
