@@ -53,10 +53,32 @@ jobs:
           npm install --no-save @capacitor/android@^7.0.0
           VITE_APP_VERSION="${GITHUB_REF_NAME#v}" npm run build
 
-      - name: Create Android project and sync web assets
+      - name: Create Android project, sync assets, and declare call permissions
         run: |
           npx cap add android
           npx cap sync android
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          source = path.read_text()
+          permissions = [
+              "android.permission.CAMERA",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+          ]
+          missing = [
+              permission for permission in permissions
+              if f'android:name="{permission}"' not in source
+          ]
+          if missing:
+              lines = "".join(
+                  f'    <uses-permission android:name="{permission}" />\\n'
+                  for permission in missing
+              )
+              source = source.replace("<application", lines + "    <application", 1)
+              path.write_text(source)
+          print("Android call permissions declared:", ", ".join(permissions))
+          PY
 
       - name: Configure release signing and version
         env:
