@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AuthModal, type AuthModalTab } from './components/AuthModal';
 import { ChatThread } from './components/ChatThread';
@@ -17,6 +18,7 @@ import { OfflineBanner } from './components/OfflineBanner';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { ProfileModal } from './components/ProfileModal';
 import { ReportModal } from './components/ReportModal';
+import { BubbleSetupPrompt } from './components/BubbleSetupPrompt';
 import { useMessengerSocket } from './hooks/useMessengerSocket';
 import { usePushNotifications } from './hooks/usePushNotifications';
 import { getUnreadCount, sortConversationsByRecent } from './shared/chatLogic';
@@ -96,6 +98,7 @@ export default function App() {
   const [showNotificationsDrawer, setShowNotificationsDrawer] = useState(false);
   const [soundAlertsEnabled, setSoundAlertsEnabled] = useState(true);
   const [desktopAlertsEnabled, setDesktopAlertsEnabled] = useState(false);
+  const [showBubbleSetup, setShowBubbleSetup] = useState(false);
   const {
     isSupported: pushSupported,
     isSubscribed: pushSubscribed,
@@ -103,6 +106,18 @@ export default function App() {
     error: pushError,
     togglePush,
   } = usePushNotifications(authToken);
+
+  // Show the Android bubble setup once after registration or the first signed-in app open.
+  useEffect(() => {
+    if (!authToken || !Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+    try {
+      if (localStorage.getItem('chatter_bubble_setup_seen_v1') !== 'yes') {
+        setShowBubbleSetup(true);
+      }
+    } catch {
+      setShowBubbleSetup(true);
+    }
+  }, [authToken]);
   useEffect(() => {
     const handleFcmAction = (event: Event) => {
       const detail = (event as CustomEvent<Record<string, unknown>>).detail;
@@ -1302,6 +1317,14 @@ export default function App() {
 
   return (
     <div className="flex h-full w-full overflow-hidden bg-white dark:bg-[#18191A]">
+      {showBubbleSetup && (
+        <BubbleSetupPrompt
+          onClose={() => {
+            try { localStorage.setItem('chatter_bubble_setup_seen_v1', 'yes'); } catch { /* ignore storage errors */ }
+            setShowBubbleSetup(false);
+          }}
+        />
+      )}
       <OfflineBanner />
       <AppUpdateBanner />
       <NavRail
