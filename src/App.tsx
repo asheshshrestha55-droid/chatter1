@@ -106,7 +106,15 @@ export default function App() {
   useEffect(() => {
     const handleFcmAction = (event: Event) => {
       const detail = (event as CustomEvent<Record<string, unknown>>).detail;
-      if (!detail || detail.type !== 'incoming_call' ||
+      if (!detail) return;
+      if (detail.type === 'missed_call' &&
+          typeof detail.conversationId === 'string') {
+        setActiveTab('chats');
+        setSelectedConversationId(detail.conversationId);
+        setMobileShowThread(true);
+        return;
+      }
+      if (detail.type !== 'incoming_call' ||
           typeof detail.callId !== 'string' ||
           typeof detail.conversationId !== 'string' ||
           typeof detail.fromUserId !== 'string' ||
