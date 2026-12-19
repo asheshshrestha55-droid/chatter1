@@ -121,6 +121,209 @@ jobs:
               audio.setframerate(sample_rate)
               audio.writeframes(b"".join(frames))
           print("Created custom Chatter notification sound:", sound_path)
+          # Generate native Android conversation-bubble support.
+          import re
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          xml = manifest.read_text()
+          if 'xmlns:tools=' not in xml:
+              xml = xml.replace('<manifest ', '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
+          # Keep the Capacitor activity as the normal launcher; add a dedicated
+          # resizable BridgeActivity for Android's floating conversation window.
+          if 'android:name=".BubbleActivity"' not in xml:
+              bubble_activity = '''
+                  <activity
+                      android:name=".BubbleActivity"
+                      android:label="Chatter"
+                      android:exported="false"
+                      android:allowEmbedded="true"
+                      android:resizeableActivity="true"
+                      android:documentLaunchMode="always"
+                      android:theme="@style/AppTheme.NoActionBar" />
+          '''
+              xml = xml.replace('</application>', bubble_activity + '\n    </application>', 1)
+          # Replace the Capacitor FCM service with one that can create native bubbles
+          # while still forwarding push events to the Capacitor plugin.
+          if 'android:name="app.chatter.messenger.ChatterMessagingService"' not in xml:
+              xml = xml.replace(
+                  '</application>',
+                  '''
+                  <service
+                      android:name="com.capacitorjs.plugins.pushnotifications.MessagingService"
+                      tools:node="remove" />
+                  <service
+                      android:name="app.chatter.messenger.ChatterMessagingService"
+                      android:exported="false">
+                      <intent-filter>
+                          <action android:name="com.google.firebase.MESSAGING_EVENT" />
+                      </intent-filter>
+                  </service>
+          </application>''',
+                  1
+              )
+          manifest.write_text(xml)
+
+          java_dir = Path("android/app/src/main/java/app/chatter/messenger")
+          java_dir.mkdir(parents=True, exist_ok=True)
+          (java_dir / "BubbleActivity.java").write_text(r'''
+          package app.chatter.messenger;
+
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import com.getcapacitor.Bridge;
+          import com.getcapacitor.BridgeActivity;
+
+          public class BubbleActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  rememberConversation();
+              }
+
+              @Override
+              protected void onNewIntent(android.content.Intent intent) {
+                  super.onNewIntent(intent);
+                  setIntent(intent);
+                  rememberConversation();
+              }
+
+              private void rememberConversation() {
+                  String conversationId = getIntent() == null ? null :
+                      getIntent().getStringExtra("conversationId");
+                  if (conversationId == null || conversationId.isEmpty()) return;
+                  Bridge bridge = getBridge();
+                  if (bridge == null) return;
+                  WebView webView = bridge.getWebView();
+                  if (webView == null) return;
+                  String escaped = conversationId.replace("\\", "\\\\").replace("'", "\\'");
+                  webView.postDelayed(() -> webView.evaluateJavascript(
+                      "localStorage.setItem('chatter_bubble_conversation', '" + escaped + "');",
+                      null
+                  ), 900);
+              }
+          }
+          ''')
+          (java_dir / "ChatterMessagingService.java").write_text(r'''
+          package app.chatter.messenger;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.content.Intent;
+          import android.content.pm.ShortcutInfo;
+          import android.content.pm.ShortcutManager;
+          import android.graphics.drawable.Icon;
+          import android.net.Uri;
+          import android.os.Build;
+          import androidx.annotation.NonNull;
+          import com.capacitorjs.plugins.pushnotifications.PushNotificationsPlugin;
+          import com.google.firebase.messaging.FirebaseMessagingService;
+          import com.google.firebase.messaging.RemoteMessage;
+          import java.util.Collections;
+          import java.util.Map;
+
+          public class ChatterMessagingService extends FirebaseMessagingService {
+              private static final String CHANNEL_ID = "chatter_bubbles";
+
+              @Override
+              public void onMessageReceived(@NonNull RemoteMessage message) {
+                  Map<String, String> data = message.getData();
+                  if ("message".equals(data.get("type")) &&
+                      "conversation".equals(data.get("targetType"))) {
+                      showConversationBubble(data);
+                  }
+                  PushNotificationsPlugin.sendRemoteMessage(message);
+              }
+
+              @Override
+              public void onNewToken(@NonNull String token) {
+                  PushNotificationsPlugin.onNewToken(token);
+              }
+
+              private void showConversationBubble(Map<String, String> data) {
+                  String conversationId = data.get("targetId");
+                  if (conversationId == null || conversationId.isEmpty()) return;
+
+                  NotificationManager manager = getSystemService(NotificationManager.class);
+                  if (manager == null) return;
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      NotificationChannel channel = new NotificationChannel(
+                          CHANNEL_ID, "Chat bubbles", NotificationManager.IMPORTANCE_HIGH
+                      );
+                      channel.setDescription("Floating bubbles for new Chatter messages");
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          channel.setAllowBubbles(true);
+                      }
+                      manager.createNotificationChannel(channel);
+                  }
+
+                  String title = data.get("notificationTitle");
+                  String body = data.get("notificationBody");
+                  if (title == null || title.isEmpty()) title = "Chatter";
+                  if (body == null || body.isEmpty()) body = "You have a new message";
+
+                  Intent bubbleIntent = new Intent(this, BubbleActivity.class);
+                  bubbleIntent.setAction("app.chatter.messenger.OPEN_BUBBLE");
+                  bubbleIntent.setData(Uri.parse("chatter://conversation/" + Uri.encode(conversationId)));
+                  bubbleIntent.putExtra("conversationId", conversationId);
+                  int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                      flags |= PendingIntent.FLAG_MUTABLE;
+                  } else {
+                      flags |= PendingIntent.FLAG_IMMUTABLE;
+                  }
+                  int requestCode = conversationId.hashCode();
+                  PendingIntent bubblePendingIntent = PendingIntent.getActivity(
+                      this, requestCode, bubbleIntent, flags
+                  );
+
+                  Notification.Builder builder;
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      builder = new Notification.Builder(this, CHANNEL_ID);
+                  } else {
+                      builder = new Notification.Builder(this);
+                  }
+                  builder.setSmallIcon(android.R.drawable.sym_action_chat)
+                      .setContentTitle(title)
+                      .setContentText(body)
+                      .setCategory(Notification.CATEGORY_MESSAGE)
+                      .setAutoCancel(true)
+                      .setContentIntent(bubblePendingIntent)
+                      .setOnlyAlertOnce(false);
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                      int iconResource = getApplicationInfo().icon;
+                      if (iconResource == 0) iconResource = android.R.drawable.sym_action_chat;
+                      Icon bubbleIcon = Icon.createWithResource(this, iconResource);
+                      String shortcutId = "chatter_" + Integer.toHexString(conversationId.hashCode());
+                      ShortcutManager shortcuts = getSystemService(ShortcutManager.class);
+                      if (shortcuts != null) {
+                          try {
+                              ShortcutInfo shortcut = new ShortcutInfo.Builder(this, shortcutId)
+                                  .setShortLabel(title.length() > 25 ? title.substring(0, 25) : title)
+                                  .setLongLabel(title)
+                                  .setIcon(bubbleIcon)
+                                  .setIntent(bubbleIntent)
+                                  .setLongLived(true)
+                                  .build();
+                              shortcuts.addDynamicShortcuts(Collections.singletonList(shortcut));
+                              builder.setShortcutId(shortcutId);
+                          } catch (Exception ignored) {
+                              // A shortcut limit or OEM restriction should not block the normal alert.
+                          }
+                      }
+                      Notification.BubbleMetadata bubble = new Notification.BubbleMetadata.Builder(
+                          bubblePendingIntent, bubbleIcon
+                      ).setDesiredHeight(640).build();
+                      builder.setBubbleMetadata(bubble);
+                  }
+
+                  manager.notify(requestCode, builder.build());
+              }
+          }
+          ''')
+          print("Generated native Chatter bubble activity and FCM service.")
           PY
 
       - name: Configure release signing and version
