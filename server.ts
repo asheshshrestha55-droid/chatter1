@@ -2465,7 +2465,8 @@ async function startServer() {
             channelId: 'chatter_calls',
           });
         }
-        if (event.type === 'call:invite' && !delivered) {
+        const hasRegisteredPushDevice = store.getFcmTokensForUser(payload.targetUserId).length > 0;
+        if (event.type === 'call:invite' && !delivered && !hasRegisteredPushDevice) {
           ws.send(JSON.stringify({
             type: 'error',
             payload: { message: 'That person is not connected to Chatter right now. Ask them to open Chatter and try again.' },
