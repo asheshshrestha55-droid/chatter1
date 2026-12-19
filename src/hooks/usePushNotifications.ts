@@ -27,6 +27,26 @@ export function usePushNotifications(authToken: string | null) {
       let active = true;
       const listeners: Array<{ remove: () => Promise<void> }> = [];
       const registerListeners = async () => {
+        try {
+          await PushNotifications.createChannel({
+            id: 'chatter_messages',
+            name: 'Messages',
+            description: 'New Chatter messages',
+            importance: 5,
+            sound: 'default',
+            vibration: true,
+          });
+          await PushNotifications.createChannel({
+            id: 'chatter_calls',
+            name: 'Incoming calls',
+            description: 'Incoming Chatter calls',
+            importance: 5,
+            sound: 'default',
+            vibration: true,
+          });
+        } catch {
+          // Older Android versions may not need explicit notification channels.
+        }
         const registration = await PushNotifications.addListener('registration', async (token) => {
           if (!active || !authToken) return;
           try {
@@ -50,8 +70,8 @@ export function usePushNotifications(authToken: string | null) {
           if (active) setError('Android could not register this device for notifications.');
         });
         listeners.push(registrationError);
-        const action = await PushNotifications.addListener('pushNotificationActionPerformed', () => {
-          // Opening Chatter is handled by Android when the notification is tapped.
+        const action = await PushNotifications.addListener('pushNotificationActionPerformed', (event) => {
+          window.dispatchEvent(new CustomEvent('chatter:fcm-action', { detail: event.notification.data }));
         });
         listeners.push(action);
         if (!active || !authToken) return;
