@@ -34,6 +34,7 @@ import type {
   NotificationType,
   PostAudience,
   LiveRoom,
+  LudoRoom,
   ReportReason,
   WsClientEvent,
   WsServerEvent,
@@ -130,6 +131,7 @@ async function startServer() {
 
   const socketToUser = new Map<WebSocket, string>();
   const liveRooms = new Map<string, { room: LiveRoom; participants: Set<string>; pendingRequests: Set<string> }>();
+  const ludoRooms = new Map<string, LudoRoom>();
   const getPublicLiveRooms = (): LiveRoom[] => Array.from(liveRooms.values()).map(({ room }) => ({ ...room, viewerIds: [...room.viewerIds] }));
   const rateLimitBuckets = new Map<string, number[]>();
 
@@ -205,6 +207,32 @@ async function startServer() {
       }
     }
     return delivered;
+  };
+
+
+  const sendLudoError = (ws: WebSocket, message: string) => {
+    ws.send(JSON.stringify({ type: 'ludo:error', payload: { message } } satisfies WsServerEvent));
+  };
+  const sendLudoRoom = (room: LudoRoom) => {
+    const event: WsServerEvent = { type: 'ludo:room', payload: { room } };
+    for (const player of room.players) sendToUser(player.userId, event);
+  };
+  const findLudoRoomForUser = (userId: string) =>
+    [...ludoRooms.values()].find((room) => room.players.some((player) => player.userId === userId));
+  const ludoColors = ['red', 'green', 'yellow', 'blue'] as const;
+  const ludoStarts = [0, 13, 26, 39] as const;
+  const ludoSafeSquares = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
+  const getLudoMovableTokens = (room: LudoRoom, player: LudoRoom['players'][number]) => {
+    if (room.dice === null) return [];
+    return player.tokens.map((steps, index) =>
+      (steps === -1 && room.dice === 6) || (steps >= 0 && steps + room.dice <= 57) ? index : -1
+    ).filter((index) => index >= 0);
+  };
+  const makeLudoCode = () => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    for (let i = 0; i < 6; i += 1) code += alphabet[crypto.randomInt(alphabet.length)];
+    return code;
   };
 
   const broadcastLiveRooms = () => broadcast({ type: 'live:list', payload: { rooms: getPublicLiveRooms() } });
@@ -2288,12 +2316,255 @@ async function startServer() {
         user.lastSeenAt = Date.now();
         broadcastPresence();
         ws.send(JSON.stringify({ type: 'live:list', payload: { rooms: getPublicLiveRooms() } } satisfies WsServerEvent));
+        for (const room of ludoRooms.values()) {
+          if (room.players.some((player) => player.userId === user.id)) {
+            ws.send(JSON.stringify({ type: 'ludo:room', payload: { room } } satisfies WsServerEvent));
+          }
+        }
         return;
       }
 
       const authedUserId = socketToUser.get(ws);
       if (!authedUserId) {
         ws.close(1008, 'Authentication required.');
+        return;
+      }
+
+      if (event.type === 'ludo:create') {
+        if (findLudoRoomForUser(authedUserId)) {
+          sendLudoError(ws, 'Leave your current Ludo room before creating another.');
+          return;
+        }
+        const creator = data.users.find((user) => user.id === authedUserId);
+        if (!creator) return;
+        if (ludoRooms.size >= 100) {
+          const cutoff = Date.now() - 6 * 60 * 60_000;
+          for (const [id, room] of ludoRooms) if (room.updatedAt < cutoff) ludoRooms.delete(id);
+        }
+        if (ludoRooms.size >= 100) {
+          sendLudoError(ws, 'Too many active Ludo rooms. Try again in a moment.');
+          return;
+        }
+        let code = makeLudoCode();
+        while ([...ludoRooms.values()].some((room) => room.code === code)) code = makeLudoCode();
+        const now = Date.now();
+        const room: LudoRoom = {
+          id: crypto.randomUUID(), code, hostId: authedUserId, status: 'waiting',
+          players: [{ userId: authedUserId, name: creator.name, color: ludoColors[0], tokens: [-1, -1, -1, -1] }],
+          turnIndex: 0, dice: null, movableTokenIndexes: [], chat: [],
+          statusMessage: 'Invite friends to join. The host can start when at least two players are ready.',
+          createdAt: now, updatedAt: now,
+        };
+        ludoRooms.set(room.id, room);
+        sendLudoRoom(room);
+        return;
+      }
+
+      if (event.type === 'ludo:join') {
+        const code = typeof event.payload?.code === 'string' ? event.payload.code.trim().toUpperCase() : '';
+        if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) {
+          sendLudoError(ws, 'Enter a valid 6-character room code.');
+          return;
+        }
+        if (findLudoRoomForUser(authedUserId)) {
+          sendLudoError(ws, 'You are already in a Ludo room.');
+          return;
+        }
+        const room = [...ludoRooms.values()].find((candidate) => candidate.code === code);
+        if (!room || room.status !== 'waiting') {
+          sendLudoError(ws, 'Room not found or the game has already started.');
+          return;
+        }
+        if (room.players.length >= 4) {
+          sendLudoError(ws, 'This room is full.');
+          return;
+        }
+        const joining = data.users.find((user) => user.id === authedUserId);
+        if (!joining || joining.isSuspended) return;
+        const blocked = room.players.some((player) => {
+          const member = data.users.find((user) => user.id === player.userId);
+          return (joining.blockedUserIds ?? []).includes(player.userId) ||
+            (member?.blockedUserIds ?? []).includes(authedUserId);
+        });
+        if (blocked) {
+          sendLudoError(ws, 'You cannot join this room because of a block setting.');
+          return;
+        }
+        room.players.push({
+          userId: joining.id, name: joining.name, color: ludoColors[room.players.length],
+          tokens: [-1, -1, -1, -1],
+        });
+        room.statusMessage = joining.name + ' joined the room.';
+        room.updatedAt = Date.now();
+        sendLudoRoom(room);
+        return;
+      }
+
+      if (event.type === 'ludo:invite') {
+        const room = ludoRooms.get(event.payload?.roomId ?? '');
+        const targetId = event.payload?.targetUserId;
+        const sender = data.users.find((user) => user.id === authedUserId);
+        const target = typeof targetId === 'string' ? data.users.find((user) => user.id === targetId) : undefined;
+        if (!room || !room.players.some((player) => player.userId === authedUserId) || !sender || !target ||
+            target.id === authedUserId || room.status !== 'waiting' || room.players.length >= 4) {
+          sendLudoError(ws, 'This invitation cannot be sent.');
+          return;
+        }
+        if (!areContacts(authedUserId, target.id) ||
+            (sender.blockedUserIds ?? []).includes(target.id) ||
+            (target.blockedUserIds ?? []).includes(authedUserId)) {
+          sendLudoError(ws, 'You can invite accepted Chatter contacts only.');
+          return;
+        }
+        const delivered = sendToUser(target.id, {
+          type: 'ludo:invite-received',
+          payload: { roomId: room.id, roomCode: room.code, fromUser: { id: sender.id, name: sender.name, avatarUrl: sender.avatarUrl } },
+        });
+        if (!delivered) sendLudoError(ws, 'Your friend is offline. Ask them to open Chatter before inviting.');
+        else {
+          room.statusMessage = 'Invitation sent to ' + target.name + '.';
+          room.updatedAt = Date.now();
+          sendLudoRoom(room);
+        }
+        return;
+      }
+
+      if (event.type === 'ludo:start') {
+        const room = ludoRooms.get(event.payload?.roomId ?? '');
+        if (!room || room.hostId !== authedUserId) {
+          sendLudoError(ws, 'Only the room host can start the game.');
+          return;
+        }
+        if (room.status !== 'waiting' || room.players.length < 2) {
+          sendLudoError(ws, 'At least two players must join before starting.');
+          return;
+        }
+        room.status = 'playing';
+        room.players.forEach((player) => { player.tokens = [-1, -1, -1, -1]; });
+        room.turnIndex = 0;
+        room.dice = null;
+        room.movableTokenIndexes = [];
+        room.winnerId = undefined;
+        room.statusMessage = 'Game started! ' + room.players[0].name + ' rolls first.';
+        room.updatedAt = Date.now();
+        sendLudoRoom(room);
+        return;
+      }
+
+      if (event.type === 'ludo:roll') {
+        const room = ludoRooms.get(event.payload?.roomId ?? '');
+        if (!room || room.status !== 'playing' || room.winnerId ||
+            room.players[room.turnIndex]?.userId !== authedUserId || room.dice !== null) {
+          sendLudoError(ws, 'It is not your turn to roll.');
+          return;
+        }
+        const player = room.players[room.turnIndex];
+        room.dice = crypto.randomInt(1, 7);
+        room.movableTokenIndexes = getLudoMovableTokens(room, player);
+        if (room.movableTokenIndexes.length === 0) {
+          const rolled = room.dice;
+          room.dice = null;
+          room.turnIndex = (room.turnIndex + 1) % room.players.length;
+          room.statusMessage = player.name + ' rolled ' + rolled + ' but had no valid move. ' + room.players[room.turnIndex].name + ' is next.';
+        } else {
+          room.statusMessage = player.name + ' rolled ' + room.dice + '. Choose a highlighted token.';
+        }
+        room.updatedAt = Date.now();
+        sendLudoRoom(room);
+        return;
+      }
+
+      if (event.type === 'ludo:move') {
+        const room = ludoRooms.get(event.payload?.roomId ?? '');
+        const tokenIndex = event.payload?.tokenIndex;
+        if (!room || room.status !== 'playing' || room.winnerId ||
+            room.players[room.turnIndex]?.userId !== authedUserId ||
+            room.dice === null || !Number.isInteger(tokenIndex) ||
+            !room.movableTokenIndexes.includes(tokenIndex)) {
+          sendLudoError(ws, 'That token cannot move. Wait for your turn and roll first.');
+          return;
+        }
+        const player = room.players[room.turnIndex];
+        const roll = room.dice;
+        const oldSteps = player.tokens[tokenIndex];
+        const nextSteps = oldSteps === -1 ? 0 : oldSteps + roll;
+        if (nextSteps > 57) {
+          sendLudoError(ws, 'That move would overshoot home.');
+          return;
+        }
+        player.tokens[tokenIndex] = nextSteps;
+        let captured = 0;
+        if (nextSteps < 51) {
+          const landing = (ludoStarts[ludoColors.indexOf(player.color)] + nextSteps) % 52;
+          if (!ludoSafeSquares.has(landing)) {
+            for (const opponent of room.players) {
+              if (opponent.userId === player.userId) continue;
+              opponent.tokens = opponent.tokens.map((steps) => {
+                if (steps >= 0 && steps < 51 &&
+                    (ludoStarts[ludoColors.indexOf(opponent.color)] + steps) % 52 === landing) {
+                  captured += 1;
+                  return -1;
+                }
+                return steps;
+              });
+            }
+          }
+        }
+        if (player.tokens.every((steps) => steps === 57)) {
+          room.winnerId = player.userId;
+          room.statusMessage = player.name + ' wins the game! 🎉';
+        } else if (roll === 6) {
+          room.statusMessage = player.name + ' rolled a 6 and gets another turn.';
+        } else {
+          room.turnIndex = (room.turnIndex + 1) % room.players.length;
+          room.statusMessage = player.name + (captured ? ' captured ' + captured + ' token(s). ' : ' moved. ') +
+            room.players[room.turnIndex].name + ' is next.';
+        }
+        room.dice = null;
+        room.movableTokenIndexes = [];
+        room.updatedAt = Date.now();
+        sendLudoRoom(room);
+        return;
+      }
+
+      if (event.type === 'ludo:chat') {
+        const room = ludoRooms.get(event.payload?.roomId ?? '');
+        const text = typeof event.payload?.text === 'string' ? event.payload.text.trim() : '';
+        if (!room || !room.players.some((player) => player.userId === authedUserId) || !text || text.length > 240) return;
+        const sender = data.users.find((user) => user.id === authedUserId);
+        if (!sender) return;
+        room.chat.push({ id: crypto.randomUUID(), userId: sender.id, userName: sender.name, text, createdAt: Date.now() });
+        room.chat = room.chat.slice(-60);
+        room.updatedAt = Date.now();
+        sendLudoRoom(room);
+        return;
+      }
+
+      if (event.type === 'ludo:leave') {
+        const room = ludoRooms.get(event.payload?.roomId ?? '');
+        if (!room) return;
+        const leavingIndex = room.players.findIndex((player) => player.userId === authedUserId);
+        if (leavingIndex < 0) return;
+        room.players.splice(leavingIndex, 1);
+        if (room.players.length === 0) {
+          ludoRooms.delete(room.id);
+          ws.send(JSON.stringify({ type: 'ludo:room-closed', payload: { roomId: room.id } } satisfies WsServerEvent));
+          return;
+        }
+        if (room.hostId === authedUserId) room.hostId = room.players[0].userId;
+        if (leavingIndex < room.turnIndex) room.turnIndex -= 1;
+        room.turnIndex %= room.players.length;
+        if (room.status === 'playing' && room.players.length < 2) {
+          room.status = 'waiting';
+          room.players.forEach((player) => { player.tokens = [-1, -1, -1, -1]; });
+          room.dice = null;
+          room.movableTokenIndexes = [];
+          room.winnerId = undefined;
+        }
+        room.statusMessage = 'A player left. ' + (room.status === 'waiting' ? 'Invite another friend to continue.' : 'The game continues.');
+        room.updatedAt = Date.now();
+        ws.send(JSON.stringify({ type: 'ludo:room-closed', payload: { roomId: room.id } } satisfies WsServerEvent));
+        sendLudoRoom(room);
         return;
       }
 
