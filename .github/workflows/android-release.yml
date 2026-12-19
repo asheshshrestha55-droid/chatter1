@@ -182,37 +182,53 @@ jobs:
           package app.chatter.messenger;
 
           import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
           import android.webkit.WebView;
           import com.getcapacitor.Bridge;
           import com.getcapacitor.BridgeActivity;
 
           public class BubbleActivity extends BridgeActivity {
+              private final Handler bubbleHandler = new Handler(Looper.getMainLooper());
+              private int bubbleReadyAttempts = 0;
+
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
-                  rememberConversation();
+                  rememberConversationWhenReady();
               }
 
               @Override
               protected void onNewIntent(android.content.Intent intent) {
                   super.onNewIntent(intent);
                   setIntent(intent);
-                  rememberConversation();
+                  bubbleReadyAttempts = 0;
+                  rememberConversationWhenReady();
               }
 
-              private void rememberConversation() {
+              private void rememberConversationWhenReady() {
                   String conversationId = getIntent() == null ? null :
                       getIntent().getStringExtra("conversationId");
                   if (conversationId == null || conversationId.isEmpty()) return;
                   Bridge bridge = getBridge();
-                  if (bridge == null) return;
+                  if (bridge == null || bridge.getWebView() == null) {
+                      retryRememberConversation();
+                      return;
+                  }
                   WebView webView = bridge.getWebView();
-                  if (webView == null) return;
                   String escaped = conversationId.replace("\\", "\\\\").replace("'", "\\'");
-                  webView.postDelayed(() -> webView.evaluateJavascript(
-                      "localStorage.setItem('chatter_bubble_conversation', '" + escaped + "');",
-                      null
-                  ), 900);
+                  String script = "(function(){if(location.href === 'about:blank' || document.readyState !== 'complete') return false;"
+                      + "localStorage.setItem('chatter_bubble_conversation', '" + escaped + "');"
+                      + "window.dispatchEvent(new Event('chatter:bubble-open'));return true;})()";
+                  webView.evaluateJavascript(script, value -> {
+                      if (!"true".equals(value)) retryRememberConversation();
+                  });
+              }
+
+              private void retryRememberConversation() {
+                  if (bubbleReadyAttempts++ < 80) {
+                      bubbleHandler.postDelayed(this::rememberConversationWhenReady, 250);
+                  }
               }
           }
           ''')
