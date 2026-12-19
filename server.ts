@@ -235,7 +235,9 @@ async function startServer() {
     token: string,
     rememberMe = false
   ) => {
-    const secure = req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    const isCapacitorOrigin = capacitorOrigins.has(req.headers.origin ?? '');
+    const secure = isCapacitorOrigin || req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    const sameSite = isCapacitorOrigin ? 'None' : 'Lax';
     const maxAge = rememberMe ? `; Max-Age=${SESSION_COOKIE_MAX_AGE_SECONDS}` : '';
     res.setHeader(
       'Set-Cookie',
