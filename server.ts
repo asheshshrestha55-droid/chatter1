@@ -425,9 +425,9 @@ async function startServer() {
 
   // Metered TURN credentials are created server-side and rotated before expiry.
   // The account Secret Key never leaves this process.
-  const meteredDomain = (process.env.METERED_DOMAIN ?? '').trim().replace(/^https?:\\/\\//i, '').replace(/\\/+$/, '');
+  const meteredDomain = (process.env.METERED_DOMAIN ?? '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   const meteredSecretKey = process.env.METERED_SECRET_KEY?.trim() ?? '';
-  const meteredConfigured = /^[a-z0-9.-]+\\.metered\\.live$/i.test(meteredDomain) && Boolean(meteredSecretKey);
+  const meteredConfigured = /^[a-z0-9.-]+\.metered\.live$/i.test(meteredDomain) && Boolean(meteredSecretKey);
   const turnCredentialLifetimeMs = 48 * 60 * 60_000;
   let turnIceServers: unknown[] | null = null;
   let turnIceServersExpiresAt = 0;
