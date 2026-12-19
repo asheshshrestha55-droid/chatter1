@@ -1309,14 +1309,14 @@ export default function App() {
             onOpenUserProfile={(user) => setProfileModalUserId(user.id)}
             onOpenImageLightbox={(msg) => setLightboxMessage(msg)}
           />
-          <div className="md:hidden flex items-center justify-around border-t border-slate-200 bg-white px-2 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
+          <div className="md:hidden mobile-tab-bar flex items-center justify-around border-t border-slate-200 bg-white px-2 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
             {(['chats', 'feed', 'stories', 'people', 'media', 'admin'] as NavTab[]).map(
               (t) => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => setActiveTab(t)}
-                  className={`min-h-[40px] flex-1 rounded-lg text-[11px] font-semibold capitalize ${
+                  className={`mobile-tab-button min-h-[44px] flex-1 min-w-0 rounded-lg text-[10px] font-semibold capitalize ${
                     activeTab === t
                       ? 'text-[#0084FF]'
                       : 'text-[#65676B] dark:text-[#B0B3B8]'
@@ -1333,9 +1333,9 @@ export default function App() {
       {activeTab === 'stories' && (
         <div className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
           <Stories authToken={authToken ?? ''} currentUser={currentUser} usersById={usersById} onSendReply={handleSendStoryReply} />
-          <div className="md:hidden flex items-center justify-around border-t border-slate-200 bg-white px-1 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
+          <div className="md:hidden mobile-tab-bar flex items-center justify-around border-t border-slate-200 bg-white px-1 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
             {(['chats', 'feed', 'stories', 'people', 'media', 'admin'] as NavTab[]).map((t) => (
-              <button key={t} type="button" onClick={() => setActiveTab(t)} className={`min-h-[40px] flex-1 rounded-lg text-[10px] font-semibold capitalize ${activeTab === t ? 'text-[#0084FF]' : 'text-[#65676B] dark:text-[#B0B3B8]'}`}>{t}</button>
+              <button key={t} type="button" onClick={() => setActiveTab(t)} className={`mobile-tab-button min-h-[44px] flex-1 min-w-0 rounded-lg text-[9px] font-semibold capitalize ${activeTab === t ? 'text-[#0084FF]' : 'text-[#65676B] dark:text-[#B0B3B8]'}`}>{t}</button>
             ))}
           </div>
         </div>
@@ -1373,14 +1373,14 @@ export default function App() {
               setFeedPosts((prev) => prev.filter((p) => p.id !== postId))
             }
           />
-          <div className="md:hidden flex items-center justify-around border-t border-slate-200 bg-white px-2 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
+          <div className="md:hidden mobile-tab-bar flex items-center justify-around border-t border-slate-200 bg-white px-2 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
             {(['chats', 'feed', 'stories', 'people', 'media', 'admin'] as NavTab[]).map(
               (t) => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => setActiveTab(t)}
-                  className={`min-h-[40px] flex-1 rounded-lg text-[11px] font-semibold capitalize ${
+                  className={`mobile-tab-button min-h-[44px] flex-1 min-w-0 rounded-lg text-[10px] font-semibold capitalize ${
                     activeTab === t
                       ? 'text-[#0084FF]'
                       : 'text-[#65676B] dark:text-[#B0B3B8]'
