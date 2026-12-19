@@ -13,6 +13,7 @@ import { Stories } from './components/Stories';
 import { LivePage } from './components/LivePage';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { OfflineBanner } from './components/OfflineBanner';
+import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { ProfileModal } from './components/ProfileModal';
 import { ReportModal } from './components/ReportModal';
 import { useMessengerSocket } from './hooks/useMessengerSocket';
@@ -1239,6 +1240,7 @@ export default function App() {
   return (
     <div className="flex h-full w-full overflow-hidden bg-white dark:bg-[#18191A]">
       <OfflineBanner />
+      <AppUpdateBanner />
       <NavRail
         activeTab={activeTab}
         onSelectTab={(tab) => {
