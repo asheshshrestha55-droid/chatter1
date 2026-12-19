@@ -145,6 +145,34 @@ async function startServer() {
   }
   const getPublicLiveRooms = (): LiveRoom[] => Array.from(liveRooms.values()).map(({ room }) => ({ ...room, viewerIds: [...room.viewerIds] }));
   const rateLimitBuckets = new Map<string, number[]>();
+  // Track unanswered calls so the callee receives one missed-call alert.
+  // This is intentionally short-lived and is cleared on accept, decline, or hang-up.
+  const pendingCalls = new Map<string, {
+    timer: ReturnType<typeof setTimeout>;
+    callerId: string;
+    callerName: string;
+    recipientId: string;
+    conversationId: string;
+  }>();
+  const sendMissedCallAlert = (callId: string) => {
+    const pending = pendingCalls.get(callId);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pendingCalls.delete(callId);
+    void sendFcmToUser(store, pending.recipientId, {
+      title: 'Missed Chatter call',
+      body: `${pending.callerName} called you`,
+      data: {
+        type: 'missed_call',
+        callId,
+        conversationId: pending.conversationId,
+        fromUserId: pending.callerId,
+      },
+      priority: 'high',
+      channelId: 'chatter_calls',
+    });
+  };
+
 
   const enforceRateLimit = (
     req: express.Request,
@@ -2819,6 +2847,32 @@ async function startServer() {
             !areContacts(authedUserId, payload.targetUserId) || blocked) {
           ws.send(JSON.stringify({ type: 'error', payload: { message: 'Calls are only available between accepted contacts.' } } satisfies WsServerEvent));
           return;
+        }
+
+        if (event.type === 'call:invite') {
+          const previous = pendingCalls.get(payload.callId);
+          if (previous) clearTimeout(previous.timer);
+          const pending = {
+            timer: setTimeout(() => sendMissedCallAlert(payload.callId), 35_000),
+            callerId: authedUserId,
+            callerName: sender.name,
+            recipientId: payload.targetUserId,
+            conversationId: conv.id,
+          };
+          pendingCalls.set(payload.callId, pending);
+        } else if (event.type === 'call:accept' || event.type === 'call:decline') {
+          const pending = pendingCalls.get(payload.callId);
+          if (pending) clearTimeout(pending.timer);
+          pendingCalls.delete(payload.callId);
+        } else if (event.type === 'call:end') {
+          const pending = pendingCalls.get(payload.callId);
+          if (pending) {
+            if (pending.callerId === authedUserId) sendMissedCallAlert(payload.callId);
+            else {
+              clearTimeout(pending.timer);
+              pendingCalls.delete(payload.callId);
+            }
+          }
         }
         const delivered = sendToUser(payload.targetUserId, {
           type: event.type,
