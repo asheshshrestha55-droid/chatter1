@@ -75,9 +75,17 @@ jobs:
               root.write_text(root_text)
           app_gradle = Path("android/app/build.gradle")
           app_text = app_gradle.read_text()
+          # The custom FCM service extends FirebaseMessagingService, so the app
+          # must include the Firebase Messaging SDK explicitly.
+          if "com.google.firebase:firebase-messaging" not in app_text:
+              app_text = app_text.replace(
+                  "dependencies {",
+                  "dependencies {\n    implementation 'com.google.firebase:firebase-messaging:24.1.2'",
+                  1
+              )
           if "com.google.gms.google-services" not in app_text:
               app_text += "\napply plugin: 'com.google.gms.google-services'\n"
-              app_gradle.write_text(app_text)
+          app_gradle.write_text(app_text)
           path = Path("android/app/src/main/AndroidManifest.xml")
           source = path.read_text()
           permissions = [
