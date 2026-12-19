@@ -159,10 +159,25 @@ export function ChatThread({
     setEditDraft('');
   }, [conversation?.id]);
 
-  // Scroll to bottom when messages change
+  // Keep the newest message (and its delivery/read receipt) above the composer.
+  // The visual viewport can change when Android opens or closes the keyboard.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [conversation?.id, messages.length]);
+    const scrollToLatest = () => {
+      messagesEndRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'end',
+      });
+    };
+    const frame = window.requestAnimationFrame(scrollToLatest);
+    const viewport = window.visualViewport;
+    viewport?.addEventListener('resize', scrollToLatest);
+    window.addEventListener('resize', scrollToLatest);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      viewport?.removeEventListener('resize', scrollToLatest);
+      window.removeEventListener('resize', scrollToLatest);
+    };
+  }, [conversation?.id, messages]);
 
   const stopTypingSignal = () => {
     if (typingTimeoutRef.current !== null) {
@@ -355,9 +370,43 @@ export function ChatThread({
     }
   };
 
+  // A short, soft confirmation tone for text messages. It is created only
+  // after a user gesture, so browsers' audio autoplay protections are respected.
+  const playSendSound = () => {
+    try {
+      const AudioContextConstructor = window.AudioContext;
+      if (!AudioContextConstructor) return;
+      const audioContext = new AudioContextConstructor();
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      const startAt = audioContext.currentTime;
+
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(660, startAt);
+      oscillator.frequency.exponentialRampToValueAtTime(880, startAt + 0.07);
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.035, startAt + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.13);
+
+      oscillator.connect(gain);
+      gain.connect(audioContext.destination);
+      oscillator.start(startAt);
+      oscillator.stop(startAt + 0.14);
+      oscillator.onended = () => {
+        void audioContext.close();
+      };
+      if (audioContext.state === 'suspended') {
+        void audioContext.resume();
+      }
+    } catch {
+      // Sending messages must continue normally if audio is unavailable.
+    }
+  };
+
   const submitMessage = () => {
     const trimmed = draft.trim();
     if (!trimmed && !pendingImageUrl) return;
+    if (trimmed) playSendSound();
     onSendMessage({
       text: trimmed,
       imageUrl: pendingImageUrl ?? undefined,
@@ -447,7 +496,7 @@ export function ChatThread({
         setIsDraggingFile(false);
       }}
       onDrop={handleDrop}
-      className="relative flex h-full min-w-0 flex-1 flex-col bg-white dark:bg-[#18191A]"
+      className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-[#18191A]"
     >
       {/* Drag-and-drop overlay */}
       {isDraggingFile && (
@@ -599,7 +648,7 @@ export function ChatThread({
 
       {/* Scrollable Messages Viewport */}
       <div
-        className="chat-scroll flex-1 overflow-y-auto px-3 sm:px-5 py-4"
+        className="chat-scroll flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 py-4 sm:px-5"
         onClick={() => setOpenReactionForId(null)}
       >
         {/* Conversation Intro Banner */}
@@ -633,7 +682,7 @@ export function ChatThread({
         )}
 
         {groupedMessages.length === 0 ? (
-          <div className="py-12 text-center">
+          <div className="mt-auto py-12 text-center">
             <p className="text-sm font-medium text-[#65676B] dark:text-[#B0B3B8]">
               {chatSearchQuery
                 ? 'No messages matched your search.'
@@ -641,7 +690,7 @@ export function ChatThread({
             </p>
           </div>
         ) : (
-          <div className="space-y-0.5">
+          <div className="mt-auto space-y-0.5">
             {groupedMessages.map(
               ({
                 message,
