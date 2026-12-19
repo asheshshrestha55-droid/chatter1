@@ -417,6 +417,7 @@ async function startServer() {
       data: { type: 'message', targetType: params.targetType, targetId: params.targetId },
       priority: 'high',
       channelId: 'chatter_messages_custom',
+      dataOnly: params.targetType === 'conversation',
     });
   };
 
