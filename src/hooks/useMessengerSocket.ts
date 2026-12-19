@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WsClientEvent, WsServerEvent } from '../shared/types';
 
@@ -35,7 +36,9 @@ export function useMessengerSocket({
     const connect = () => {
       if (cancelled) return;
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${protocol}//${window.location.host}/ws`;
+      const url = Capacitor.isNativePlatform()
+        ? 'wss://chatter-133o.onrender.com/ws'
+        : `${protocol}//${window.location.host}/ws`;
       const socket = new WebSocket(url);
       wsRef.current = socket;
 
