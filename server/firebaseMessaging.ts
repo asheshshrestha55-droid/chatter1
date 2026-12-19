@@ -95,7 +95,6 @@ export async function sendFcmToUser(
         body: JSON.stringify({
           message: {
             token,
-            notification: { title: payload.title.slice(0, 80), body: payload.body.slice(0, 180) },
             data: {
               ...(payload.data ?? {}),
               ...(payload.dataOnly ? { notificationTitle: payload.title.slice(0, 80), notificationBody: payload.body.slice(0, 180) } : {}),
