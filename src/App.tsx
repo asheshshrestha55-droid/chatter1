@@ -101,6 +101,28 @@ export default function App() {
     error: pushError,
     togglePush,
   } = usePushNotifications(authToken);
+  useEffect(() => {
+    if (!authToken) return;
+    const handleFcmAction = (event: Event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (!detail || detail.type !== 'incoming_call' ||
+          typeof detail.callId !== 'string' ||
+          typeof detail.conversationId !== 'string' ||
+          typeof detail.fromUserId !== 'string' ||
+          (detail.media !== 'audio' && detail.media !== 'video')) return;
+      setActiveCall({
+        callId: detail.callId,
+        conversationId: detail.conversationId,
+        peerId: detail.fromUserId,
+        media: detail.media,
+        status: 'incoming',
+        isCaller: false,
+      });
+    };
+    window.addEventListener('chatter:fcm-action', handleFcmAction);
+    return () => window.removeEventListener('chatter:fcm-action', handleFcmAction);
+  }, [authToken]);
+
   const soundAlertsRef = useRef(soundAlertsEnabled);
   soundAlertsRef.current = soundAlertsEnabled;
   const desktopAlertsRef = useRef(desktopAlertsEnabled);
