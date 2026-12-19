@@ -72,7 +72,7 @@ jobs:
           ]
           if missing:
               lines = "".join(
-                  f'    <uses-permission android:name="{permission}" />\\n'
+                  f'    <uses-permission android:name="{permission}" />\n'
                   for permission in missing
               )
               source = source.replace("<application", lines + "    <application", 1)
