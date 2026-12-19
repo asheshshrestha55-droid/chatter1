@@ -1,6 +1,7 @@
 import {
   Bell,
   Camera,
+  Dices,
   Image as ImageIcon,
   MessageCircle,
   Moon,
@@ -13,7 +14,7 @@ import type { UserProfile } from '../shared/types';
 import { Avatar } from './Avatar';
 import { PWAInstallButton } from './PWAInstallButton';
 
-export type NavTab = 'chats' | 'feed' | 'stories' | 'people' | 'media' | 'admin';
+export type NavTab = 'chats' | 'feed' | 'stories' | 'people' | 'media' | 'games' | 'admin';
 
 interface NavRailProps {
   activeTab: NavTab;
@@ -49,6 +50,7 @@ export function NavRail({
     { id: 'stories', label: 'Stories', icon: Camera },
     { id: 'people', label: 'People', icon: Users },
     { id: 'media', label: 'Media', icon: ImageIcon },
+    { id: 'games', label: 'Games', icon: Dices },
     { id: 'admin', label: 'Admin', icon: ShieldCheck },
   ];
 
