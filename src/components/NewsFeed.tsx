@@ -241,9 +241,9 @@ export function NewsFeed({
   return (
     <main
       aria-label="Chatter News Feed"
-      className="chat-scroll flex-1 overflow-y-auto bg-[#F0F2F5] px-4 py-6 dark:bg-[#18191A]"
+      className="chat-scroll flex-1 overflow-y-auto bg-[#F0F2F5] px-3 py-4 sm:px-4 sm:py-6 dark:bg-[#18191A]"
     >
-      <div className="mx-auto max-w-2xl space-y-5">
+      <div className="mx-auto max-w-2xl space-y-4 sm:space-y-5">
         <div className="flex items-center justify-between gap-3">
           <div>
             <h1 className="font-display text-2xl font-bold tracking-tight text-[#050505] dark:text-[#E4E6EB]">
@@ -638,6 +638,8 @@ export function NewsFeed({
                                 [post.id]: true,
                               }))
                             }
+                            loading="lazy"
+                            decoding="async"
                             className="max-h-[460px] w-full object-cover"
                           />
                         </button>
