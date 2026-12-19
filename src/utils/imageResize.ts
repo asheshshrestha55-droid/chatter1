@@ -52,12 +52,17 @@ export async function fileToUploadDataUrl(
       canvas.height = targetH;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        resolve(rawDataUrl);
+        reject(new Error('Your browser could not prepare this image. Please try a JPG or PNG photo.'));
         return;
       }
       ctx.drawImage(img, 0, 0, targetW, targetH);
       const outputMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-      resolve(canvas.toDataURL(outputMime, 0.86));
+      const convertedDataUrl = canvas.toDataURL(outputMime, 0.86);
+      if (!/^data:image\/(png|jpeg);base64,/.test(convertedDataUrl)) {
+        reject(new Error('Your browser could not convert this image. Please try a JPG or PNG photo.'));
+        return;
+      }
+      resolve(convertedDataUrl);
     };
     img.onerror = () => reject(new Error('This image format cannot be opened by your browser. Please convert it to JPG or PNG and try again.'));
     img.src = rawDataUrl;
