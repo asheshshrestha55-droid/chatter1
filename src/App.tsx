@@ -167,7 +167,7 @@ export default function App() {
     let attempts = 0;
     const intervalId = window.setInterval(() => {
       attempts += 1;
-      if (openBubbleConversation() || attempts >= 24) window.clearInterval(intervalId);
+      if (openBubbleConversation() || attempts >= 120) window.clearInterval(intervalId);
     }, 250);
     return () => window.clearInterval(intervalId);
   }, [authToken, conversations]);
