@@ -98,7 +98,7 @@ export async function sendFcmToUser(
             data: payload.data ?? {},
             android: {
               priority: payload.priority ?? 'high',
-              ttl: '60s',
+              ttl: payload.data?.type === 'incoming_call' ? '60s' : '3600s',
               notification: { channel_id: payload.channelId || 'chatter_messages', sound: 'default' },
             },
           },
