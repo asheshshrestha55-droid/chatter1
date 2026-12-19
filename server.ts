@@ -423,6 +423,93 @@ async function startServer() {
     return notifiedIds;
   };
 
+  // Metered TURN credentials are created server-side and rotated before expiry.
+  // The account Secret Key never leaves this process.
+  const meteredDomain = (process.env.METERED_DOMAIN ?? '').trim().replace(/^https?:\\/\\//i, '').replace(/\\/+$/, '');
+  const meteredSecretKey = process.env.METERED_SECRET_KEY?.trim() ?? '';
+  const meteredConfigured = /^[a-z0-9.-]+\\.metered\\.live$/i.test(meteredDomain) && Boolean(meteredSecretKey);
+  const turnCredentialLifetimeMs = 48 * 60 * 60_000;
+  let turnIceServers: unknown[] | null = null;
+  let turnIceServersExpiresAt = 0;
+  let pendingTurnApiKey: string | null = null;
+  let pendingTurnCreatedAt = 0;
+  let pendingTurnExpiresAt = 0;
+  let turnRefreshPromise: Promise<void> | null = null;
+
+  const refreshTurnIceServers = async (): Promise<void> => {
+    if (!meteredConfigured) return;
+    if (turnRefreshPromise) return turnRefreshPromise;
+    turnRefreshPromise = (async () => {
+      if (pendingTurnApiKey && Date.now() >= pendingTurnExpiresAt - 5 * 60_000) {
+        pendingTurnApiKey = null;
+      }
+      if (!pendingTurnApiKey) {
+        const createUrl = new URL(`https://${meteredDomain}/api/v1/turn/credential`);
+        createUrl.searchParams.set('secretKey', meteredSecretKey);
+        const createResponse = await fetch(createUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ expiryInSeconds: 172800, label: 'chatter-server-managed' }),
+        });
+        if (!createResponse.ok) {
+          throw new Error(`Metered credential creation failed (HTTP ${createResponse.status}).`);
+        }
+        const created = await createResponse.json() as { apiKey?: unknown };
+        if (typeof created.apiKey !== 'string' || !created.apiKey) {
+          throw new Error('Metered did not return a TURN credential API key.');
+        }
+        pendingTurnApiKey = created.apiKey;
+        pendingTurnCreatedAt = Date.now();
+        pendingTurnExpiresAt = pendingTurnCreatedAt + turnCredentialLifetimeMs;
+      }
+
+      // Metered documents up to two minutes for new credentials to propagate.
+      const propagationWait = 120_000 - (Date.now() - pendingTurnCreatedAt);
+      if (propagationWait > 0) {
+        await new Promise((resolve) => setTimeout(resolve, propagationWait));
+      }
+
+      const credentialsUrl = new URL(`https://${meteredDomain}/api/v1/turn/credentials`);
+      credentialsUrl.searchParams.set('apiKey', pendingTurnApiKey);
+      const credentialsResponse = await fetch(credentialsUrl);
+      if (!credentialsResponse.ok) {
+        throw new Error(`Metered ICE server lookup failed (HTTP ${credentialsResponse.status}).`);
+      }
+      const iceServers = await credentialsResponse.json() as unknown;
+      if (!Array.isArray(iceServers) || iceServers.length === 0 ||
+          !iceServers.every((item) => item && typeof item === 'object' && 'urls' in item)) {
+        throw new Error('Metered returned an invalid ICE server list.');
+      }
+      turnIceServers = iceServers;
+      turnIceServersExpiresAt = pendingTurnExpiresAt;
+      pendingTurnApiKey = null;
+      pendingTurnCreatedAt = 0;
+      pendingTurnExpiresAt = 0;
+    })().finally(() => {
+      turnRefreshPromise = null;
+    });
+    return turnRefreshPromise;
+  };
+
+  app.get('/api/turn/ice-servers', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    if (!meteredConfigured) {
+      res.status(503).json({ error: 'TURN service is not configured.' });
+      return;
+    }
+    if (!turnIceServers || turnIceServersExpiresAt - Date.now() < 60 * 60_000) {
+      res.setHeader('Retry-After', '60');
+      res.status(503).json({ error: 'TURN servers are warming up. The call can try the standard STUN server.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ iceServers: turnIceServers });
+  });
+
   // Health & readiness probes for Cloud Run / container orchestrators
   app.get(['/api/health', '/api/ready'], (_req, res) => {
     res.json({
@@ -3000,6 +3087,20 @@ async function startServer() {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Chatter server listening on http://0.0.0.0:${PORT}`);
   });
+
+  if (meteredConfigured) {
+    void refreshTurnIceServers().catch((error) => {
+      console.error('Unable to initialize Metered TURN servers:', error instanceof Error ? error.message : 'Unknown error');
+    });
+    const turnRefreshTimer = setInterval(() => {
+      if (!turnIceServers || turnIceServersExpiresAt - Date.now() < 24 * 60 * 60_000) {
+        void refreshTurnIceServers().catch((error) => {
+          console.error('Unable to refresh Metered TURN servers:', error instanceof Error ? error.message : 'Unknown error');
+        });
+      }
+    }, 10 * 60_000);
+    turnRefreshTimer.unref();
+  }
 
   const gracefulShutdown = (signal: string) => {
     console.log(`Received ${signal}, shutting down Chatter gracefully...`);
