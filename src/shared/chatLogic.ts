@@ -108,6 +108,8 @@ export function isValidImageUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return false;
   if (trimmed.startsWith('/api/uploads/')) return true;
+  // Android Capacitor resolves uploaded media URLs to the production API host.
+  if (/^https:\/\/chatter-133o\.onrender\.com\/api\/uploads\/[a-zA-Z0-9._-]+$/i.test(trimmed)) return true;
   if (trimmed.startsWith('/src/assets/images/')) return true;
   if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
     return true;
