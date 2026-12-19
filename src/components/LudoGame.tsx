@@ -76,7 +76,7 @@ function moveSoloToken(room: LudoRoom, tokenIndex: number): LudoRoom {
   });
  }
  const won=moving.tokens.every(value=>value===57);
- if(won)return {...room,players,winnerId:moving.userId,dice:null,movableTokenIndexes:[],statusMessage=moving.name+' wins the game! 🎉',updatedAt:Date.now()};
+ if(won)return {...room,players,winnerId:moving.userId,dice:null,movableTokenIndexes:[],statusMessage:moving.name+' wins the game! 🎉',updatedAt:Date.now()};
  const updated={...room,players,dice:null,movableTokenIndexes:[],updatedAt:Date.now()};
  if(roll===6)return {...updated,statusMessage:moving.name+' rolled a 6 and gets another turn.'};
  return advanceSoloTurn(updated,moving.name+(captured?' captured '+captured+' token(s).':' moved.'));
