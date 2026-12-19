@@ -1,0 +1,28 @@
+{
+  "project_info": {
+    "project_number": "690816626221",
+    "project_id": "messenger-313eb",
+    "storage_bucket": "messenger-313eb.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:690816626221:android:bdb04c66d8beb5ff2e92a4",
+        "android_client_info": {
+          "package_name": "app.chatter.messenger"
+        }
+      },
+      "api_key": [
+        {
+          "current_key": "AIzaSyBBcXOxeGywYLZjrue1eRCj0a_XnfFDy3c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
