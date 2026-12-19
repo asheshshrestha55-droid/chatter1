@@ -55,6 +55,7 @@ export function CallOverlay({
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [connectionState, setConnectionState] = useState('Connecting…');
+  const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
 
@@ -149,13 +150,26 @@ export function CallOverlay({
 
         stream.getTracks().forEach((track) => peer.addTrack(track, stream));
         peer.ontrack = (event) => {
-          event.streams[0]?.getTracks().forEach((track) => {
+          // Some browsers (notably mobile WebViews) omit event.streams.
+          // Add the received track directly so remote media still renders.
+          const incomingTracks = event.streams[0]?.getTracks() ?? [event.track];
+          incomingTracks.forEach((track) => {
             if (!remote.getTracks().some((existing) => existing.id === track.id)) {
               remote.addTrack(track);
             }
           });
-          if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
-          if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remote;
+          if (remoteVideoRef.current) {
+            remoteVideoRef.current.srcObject = remote;
+            void remoteVideoRef.current.play().catch(() => {
+              // Autoplay may wait for the user's first interaction.
+            });
+          }
+          if (remoteAudioRef.current) {
+            remoteAudioRef.current.srcObject = remote;
+            void remoteAudioRef.current.play().catch(() => {
+              // Autoplay may wait for the user's first interaction.
+            });
+          }
         };
         peer.onicecandidate = (event) => {
           if (event.candidate) {
@@ -266,11 +280,13 @@ export function CallOverlay({
   }, [call.callId]);
 
   useEffect(() => {
-    if (call.media === 'video' && call.status === 'accepted' && connectionState === 'Connected') {
+    // Acceptance changes the call presentation immediately. Media negotiation
+    // continues independently and the connecting state remains visible.
+    if (call.media === 'video' && call.status === 'accepted') {
       setIsFullScreen(true);
       setIsMinimized(false);
     }
-  }, [call.callId, call.media, call.status, connectionState]);
+  }, [call.callId, call.media, call.status]);
 
   useEffect(() => {
     setIsFullScreen(false);
@@ -287,6 +303,38 @@ export function CallOverlay({
     const next = !isCameraOff;
     localStreamRef.current?.getVideoTracks().forEach((track) => { track.enabled = !next; });
     setIsCameraOff(next);
+  };
+
+  const switchCamera = async () => {
+    const currentTrack = localStreamRef.current?.getVideoTracks()[0];
+    if (!currentTrack || isSwitchingCamera) return;
+    const nextFacingMode = currentTrack.getSettings().facingMode === 'environment' ? 'user' : 'environment';
+    setIsSwitchingCamera(true);
+    try {
+      const replacement = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: nextFacingMode } },
+      });
+      const nextTrack = replacement.getVideoTracks()[0];
+      const sender = peerRef.current?.getSenders().find((item) => item.track?.kind === 'video');
+      if (!nextTrack || !sender) {
+        replacement.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      await sender.replaceTrack(nextTrack);
+      const stream = localStreamRef.current;
+      if (stream) {
+        stream.removeTrack(currentTrack);
+        stream.addTrack(nextTrack);
+      }
+      currentTrack.stop();
+      replacement.getAudioTracks().forEach((track) => track.stop());
+      if (localVideoRef.current && stream) localVideoRef.current.srcObject = stream;
+    } catch (error) {
+      setMediaError(error instanceof Error ? error.message : 'Could not switch cameras on this device.');
+    } finally {
+      setIsSwitchingCamera(false);
+    }
   };
 
   return (
@@ -358,7 +406,12 @@ export function CallOverlay({
           ) : call.status === 'accepted' ? (
             <>
               <button type="button" onClick={toggleMute} className="rounded-full bg-white/10 px-4 py-2 text-xs font-semibold hover:bg-white/20">{isMuted ? 'Unmute' : 'Mute'}</button>
-              {call.media === 'video' && <button type="button" onClick={toggleCamera} className="rounded-full bg-white/10 px-4 py-2 text-xs font-semibold hover:bg-white/20">{isCameraOff ? 'Camera on' : 'Camera off'}</button>}
+              {call.media === 'video' && (
+                <>
+                  <button type="button" onClick={toggleCamera} className="rounded-full bg-white/10 px-4 py-2 text-xs font-semibold hover:bg-white/20">{isCameraOff ? 'Camera on' : 'Camera off'}</button>
+                  <button type="button" onClick={() => void switchCamera()} disabled={isCameraOff || isSwitchingCamera} className="rounded-full bg-white/10 px-4 py-2 text-xs font-semibold hover:bg-white/20 disabled:opacity-40">{isSwitchingCamera ? 'Switching…' : 'Switch camera'}</button>
+                </>
+              )}
               <button type="button" onClick={onEnd} className="rounded-full bg-red-600 px-5 py-2 text-xs font-semibold hover:bg-red-500">End call</button>
             </>
           ) : (
