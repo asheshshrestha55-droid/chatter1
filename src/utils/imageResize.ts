@@ -27,16 +27,20 @@ export async function fileToUploadDataUrl(
     reader.readAsDataURL(file);
   });
 
-  // Preserve animated GIFs directly if within server size cap
+  // Preserve animated GIFs. Other formats are normalized to PNG/JPEG so
+  // formats such as AVIF can be uploaded even though the API stores a
+  // smaller, browser-compatible set of image types.
   if (file.type === 'image/gif') {
     return rawDataUrl;
   }
 
-  return new Promise<string>((resolve) => {
+  const canKeepOriginal = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.type);
+
+  return new Promise<string>((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
       const { width, height } = img;
-      if (width <= maxDimension && height <= maxDimension && file.size <= 1_500_000) {
+      if (canKeepOriginal && width <= maxDimension && height <= maxDimension && file.size <= 1_500_000) {
         resolve(rawDataUrl);
         return;
       }
@@ -55,7 +59,7 @@ export async function fileToUploadDataUrl(
       const outputMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
       resolve(canvas.toDataURL(outputMime, 0.86));
     };
-    img.onerror = () => resolve(rawDataUrl);
+    img.onerror = () => reject(new Error('This image format cannot be opened by your browser. Please convert it to JPG or PNG and try again.'));
     img.src = rawDataUrl;
   });
 }
