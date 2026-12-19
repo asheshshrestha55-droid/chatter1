@@ -20,6 +20,9 @@ export async function fileToUploadDataUrl(
     throw new Error('Image file must be smaller than 15 MB.');
   }
 
+  // Keep animated GIFs intact. Every other image, including small JPEGs,
+  // is decoded and re-encoded so Android WebView always sends a canonical
+  // PNG/JPEG data URL that the upload API accepts.
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
@@ -27,21 +30,16 @@ export async function fileToUploadDataUrl(
     reader.readAsDataURL(file);
   });
 
-  // Preserve animated GIFs. Other formats are normalized to PNG/JPEG so
-  // formats such as AVIF can be uploaded even though the API stores a
-  // smaller, browser-compatible set of image types.
-  if (file.type === 'image/gif') {
+  if (file.type.toLowerCase() === 'image/gif') {
     return rawDataUrl;
   }
-
-  const canKeepOriginal = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.type);
 
   return new Promise<string>((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
       const { width, height } = img;
-      if (canKeepOriginal && width <= maxDimension && height <= maxDimension && file.size <= 1_500_000) {
-        resolve(rawDataUrl);
+      if (!width || !height) {
+        reject(new Error('This photo could not be decoded. Please try another JPG or PNG.'));
         return;
       }
       const scale = Math.min(1, maxDimension / Math.max(width, height));
@@ -56,7 +54,8 @@ export async function fileToUploadDataUrl(
         return;
       }
       ctx.drawImage(img, 0, 0, targetW, targetH);
-      const outputMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      // Use one canonical MIME for JPEG and all other non-PNG formats.
+      const outputMime = file.type.toLowerCase() === 'image/png' ? 'image/png' : 'image/jpeg';
       const convertedDataUrl = canvas.toDataURL(outputMime, 0.86);
       if (!/^data:image\/(png|jpeg);base64,/.test(convertedDataUrl)) {
         reject(new Error('Your browser could not convert this image. Please try a JPG or PNG photo.'));
