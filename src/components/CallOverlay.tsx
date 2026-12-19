@@ -289,7 +289,7 @@ export function CallOverlay({
         {call.media === 'video' && (
           <div className="relative aspect-video bg-black">
             <video ref={remoteVideoRef} autoPlay playsInline className="h-full w-full object-contain" />
-            <video ref={localVideoRef} autoPlay muted playsInline className="absolute bottom-3 right-3 w-1/4 max-w-40 rounded-xl border border-white/30 bg-black object-cover shadow-lg" />
+            <video ref={localVideoRef} autoPlay muted playsInline style={{ transform: "scaleX(-1)" }} className="absolute bottom-3 right-3 w-1/4 max-w-40 rounded-xl border border-white/30 bg-black object-cover shadow-lg" />
             {call.status !== 'accepted' && <div className="absolute inset-0 flex items-center justify-center text-sm text-white/75">{call.status === 'incoming' ? 'Incoming video call' : 'Waiting for answer…'}</div>}
           </div>
         )}
