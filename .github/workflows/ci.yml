@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [security-fix]
+    branches: [main, security-fix]
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
