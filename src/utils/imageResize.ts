@@ -75,7 +75,12 @@ export async function uploadImageFile(
   authToken: string
 ): Promise<string> {
   const dataUrl = await fileToUploadDataUrl(file, maxDimension);
-  const response = await fetch('/api/uploads', {
+  // Capacitor's Android WebView is served from https://localhost, so a
+  // relative API URL would incorrectly target the device instead of Render.
+  const uploadEndpoint = Capacitor.isNativePlatform()
+    ? `${API_ORIGIN}/api/uploads`
+    : '/api/uploads';
+  const response = await fetch(uploadEndpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
