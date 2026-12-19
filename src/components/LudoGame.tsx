@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Copy, Crown, Dices, DoorOpen, Gamepad2, MessageCircle, Send, Users, Wifi } from 'lucide-react';
+import { Crown, Dices, DoorOpen, Gamepad2, MessageCircle, Send, Users, Wifi } from 'lucide-react';
 import type { LudoRoom, UserProfile, WsClientEvent, WsServerEvent } from '../shared/types';
 
 interface Props {
@@ -49,19 +49,24 @@ function tileColor(r:number,c:number):string {
 
 export function LudoGame({currentUser,friends,onlineUserIds,sendEvent,events}:Props) {
  const [room,setRoom]=useState<LudoRoom|null>(null);
- const [code,setCode]=useState('');
+ const [pendingInviteTarget,setPendingInviteTarget]=useState<string|null>(null);
  const [error,setError]=useState('');
  const [invite,setInvite]=useState<Extract<WsServerEvent,{type:'ludo:invite-received'}>['payload']|null>(null);
  const [chatText,setChatText]=useState('');
- const [copied,setCopied]=useState(false);
  useEffect(()=>{
   const event=events[events.length-1];
   if(!event)return;
-  if(event.type==='ludo:room'){setRoom(event.payload.room);setError('');setInvite(null);}
+  if(event.type==='ludo:room'){
+   setRoom(event.payload.room);setError('');setInvite(null);
+   if(pendingInviteTarget && event.payload.room.hostId===currentUser.id){
+    sendEvent({type:'ludo:invite',payload:{roomId:event.payload.room.id,targetUserId:pendingInviteTarget}});
+    setPendingInviteTarget(null);
+   }
+  }
   if(event.type==='ludo:error')setError(event.payload.message);
   if(event.type==='ludo:invite-received')setInvite(event.payload);
   if(event.type==='ludo:room-closed')setRoom(old=>old?.id===event.payload.roomId?null:old);
- },[events]);
+ },[events,pendingInviteTarget,currentUser.id,sendEvent]);
  const tokens=useMemo(()=>{
   const map=new Map<string,{userId:string;color:keyof typeof COLORS;index:number}[]>();
   room?.players.forEach(p=>p.tokens.forEach((steps,index)=>{
@@ -74,7 +79,11 @@ export function LudoGame({currentUser,friends,onlineUserIds,sendEvent,events}:Pr
  const emit=(event:WsClientEvent)=>{if(!sendEvent(event))setError('Chatter is reconnecting. Try again in a moment.');else setError('');};
  const leave=()=>{if(room)emit({type:'ludo:leave',payload:{roomId:room.id}});setRoom(null);};
  const sendChat=(e:FormEvent)=>{e.preventDefault();if(!room||!chatText.trim())return;emit({type:'ludo:chat',payload:{roomId:room.id,text:chatText.trim()}});setChatText('');};
- const copyCode=async()=>{if(!room)return;try{await navigator.clipboard.writeText(room.code);setCopied(true);window.setTimeout(()=>setCopied(false),1200);}catch{setError('Select the room code and copy it.');}};
+ const inviteFriend=(friendId:string)=>{
+  if(room){emit({type:'ludo:invite',payload:{roomId:room.id,targetUserId:friendId}});return;}
+  setPendingInviteTarget(friendId);
+  emit({type:'ludo:create'});
+ };
 
  return <main className="h-full min-w-0 flex-1 overflow-y-auto bg-slate-50 p-3 dark:bg-[#18191A] sm:p-6">
   <div className="mx-auto max-w-7xl">
@@ -83,26 +92,14 @@ export function LudoGame({currentUser,friends,onlineUserIds,sendEvent,events}:Pr
     <span className="flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700"><Wifi size={14}/> Live multiplayer</span>
    </header>
    {error&&<div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
-   {!room&&<div className="mx-auto grid max-w-5xl gap-5 lg:grid-cols-2">
-    <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-[#242526]">
-     <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-100 text-violet-700"><Gamepad2 size={28}/></div>
-     <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">Create a private game</h2>
-     <p className="mt-2 text-sm leading-6 text-slate-500">Create a room for up to four players. Share its code or invite accepted contacts.</p>
-     <button onClick={()=>emit({type:'ludo:create'})} className="mt-6 flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-3 font-bold text-white"><Users size={18}/> Create room</button>
-     <div className="my-6 flex items-center gap-3 text-xs font-bold uppercase text-slate-400"><span className="h-px flex-1 bg-slate-200"/>Join with code<span className="h-px flex-1 bg-slate-200"/></div>
-     <form onSubmit={e=>{e.preventDefault();emit({type:'ludo:join',payload:{code}});}} className="flex flex-col gap-2 sm:flex-row">
-      <input value={code} onChange={e=>setCode(e.target.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g,'').slice(0,6))} maxLength={6} placeholder="6-character room code" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold tracking-[.2em] dark:bg-slate-900 dark:text-white"/>
-      <button disabled={code.length!==6} className="rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white disabled:opacity-40">Join room</button>
-     </form>
-     {invite&&<div className="mt-5 rounded-xl border border-violet-200 bg-violet-50 p-4"><p className="font-bold text-violet-900">Game invitation</p><p className="mt-1 text-sm text-violet-700">{invite.fromUser.name} invited you · {invite.roomCode}</p><button onClick={()=>{setCode(invite.roomCode);emit({type:'ludo:join',payload:{code:invite.roomCode}});}} className="mt-3 rounded-lg bg-violet-600 px-4 py-2 text-sm font-bold text-white">Join game</button></div>}
-    </section>
-    <section className="rounded-3xl border border-slate-200 bg-white p-6 dark:border-slate-700 dark:bg-[#242526]"><h2 className="font-extrabold text-slate-900 dark:text-white">Your Chatter friends</h2><p className="mt-1 text-sm text-slate-500">Online friends can be invited from a room.</p>
-     <div className="mt-4 space-y-2">{friends.slice(0,8).map(f=><div key={f.id} className="flex items-center gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-900"><div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-violet-100 font-bold text-violet-700">{f.avatarUrl?<img src={f.avatarUrl} alt="" className="h-full w-full object-cover"/>:f.name[0]?.toUpperCase()}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold dark:text-white">{f.name}</p><p className="text-xs text-slate-500">{onlineUserIds.has(f.id)?'Online':'Offline'}</p></div></div>)}{friends.length===0&&<p className="rounded-xl border border-dashed p-5 text-center text-sm text-slate-500">Add accepted contacts to invite them.</p>}</div>
-    </section>
-   </div>}
+   {!room&&<section className="mx-auto max-w-3xl rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-[#242526]">
+    <div className="mb-5 flex items-center gap-3"><div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-100 text-violet-700"><Gamepad2 size={28}/></div><div><h2 className="text-xl font-extrabold text-slate-900 dark:text-white">Invite a friend to play</h2><p className="mt-1 text-sm text-slate-500">Choose an accepted Chatter contact. They can accept or decline your game invitation.</p></div></div>
+    <div className="space-y-2">{friends.map(f=><div key={f.id} className="flex items-center gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-900"><div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-violet-100 font-bold text-violet-700">{f.avatarUrl?<img src={f.avatarUrl} alt="" className="h-full w-full object-cover"/>:f.name[0]?.toUpperCase()}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold dark:text-white">{f.name}</p><p className="text-xs text-slate-500">{onlineUserIds.has(f.id)?'Online':'Offline — they must be online to receive an invitation'}</p></div><button onClick={()=>inviteFriend(f.id)} disabled={Boolean(pendingInviteTarget)} className="rounded-xl bg-violet-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">{pendingInviteTarget===f.id?'Starting…':'Invite to Ludo'}</button></div>)}{friends.length===0&&<p className="rounded-xl border border-dashed p-6 text-center text-sm text-slate-500">Add accepted Chatter contacts first, then invite them here.</p>}</div>
+    {invite&&<div className="mt-5 rounded-xl border border-violet-200 bg-violet-50 p-4"><p className="font-bold text-violet-900">🎲 Game invitation</p><p className="mt-1 text-sm text-violet-700">{invite.fromUser.name} invited you to play Ludo.</p><div className="mt-3 flex gap-2"><button onClick={()=>emit({type:'ludo:join',payload:{code:invite.roomCode}})} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-bold text-white">Accept & join</button><button onClick={()=>setInvite(null)} className="rounded-lg border border-violet-200 bg-white px-4 py-2 text-sm font-bold text-violet-700">Decline</button></div></div>}
+   </section>}
    {room&&<div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
     <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-[#242526] sm:p-5">
-     <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><span className="rounded-full bg-violet-100 px-3 py-1 text-[10px] font-extrabold uppercase text-violet-700">{room.status==='playing'?'Game in progress':'Waiting room'}</span><h2 className="mt-2 text-lg font-extrabold dark:text-white">Room {room.code}</h2></div><div className="flex gap-2"><button onClick={()=>void copyCode()} className="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold dark:border-slate-700 dark:text-white"><Copy size={14}/>{copied?'Copied':'Copy code'}</button><button onClick={leave} className="flex items-center gap-2 rounded-xl border border-red-200 px-3 py-2 text-xs font-bold text-red-600"><DoorOpen size={14}/> Leave</button></div></div>
+     <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><span className="rounded-full bg-violet-100 px-3 py-1 text-[10px] font-extrabold uppercase text-violet-700">{room.status==='playing'?'Game in progress':'Waiting room'}</span><h2 className="mt-2 text-lg font-extrabold dark:text-white">Your Ludo game</h2></div><div className="flex gap-2"><button onClick={leave} className="flex items-center gap-2 rounded-xl border border-red-200 px-3 py-2 text-xs font-bold text-red-600"><DoorOpen size={14}/> Leave</button></div></div>
      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">{room.players.map(p=><div key={p.userId} className="flex items-center gap-2 rounded-xl border p-2" style={{borderColor:COLORS[p.color].fill,background:COLORS[p.color].soft}}><span className="h-3 w-3 rounded-full" style={{background:COLORS[p.color].fill}}/><div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-slate-800">{p.name}</p><p className="text-[10px] text-slate-500">{p.userId===room.hostId?'Host':p.userId===currentUser.id?'You':'Player'}</p></div>{p.userId===room.hostId&&<Crown size={13}/>}</div>)}</div>
      {room.status==='waiting'?<div className="mx-auto flex min-h-[330px] max-w-xl flex-col items-center justify-center rounded-2xl border border-dashed border-violet-200 bg-violet-50 p-7 text-center"><Users size={34} className="text-violet-600"/><h3 className="mt-4 text-xl font-extrabold text-slate-900">Waiting for players</h3><p className="mt-2 text-sm text-slate-500">{room.statusMessage}</p><div className="mt-5 flex flex-wrap justify-center gap-2">{friends.filter(f=>onlineUserIds.has(f.id)&&!room.players.some(p=>p.userId===f.id)).map(f=><button key={f.id} onClick={()=>emit({type:'ludo:invite',payload:{roomId:room.id,targetUserId:f.id}})} className="rounded-full border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-violet-700">+ Invite {f.name.split(' ')[0]}</button>)}</div>{isHost?<button disabled={room.players.length<2} onClick={()=>emit({type:'ludo:start',payload:{roomId:room.id}})} className="mt-6 rounded-xl bg-violet-600 px-7 py-3 font-bold text-white disabled:opacity-40">Start game ({room.players.length}/2 minimum)</button>:<p className="mt-6 text-xs text-slate-500">Waiting for the host to start…</p>}</div>:<>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2"><p className="text-sm font-bold text-slate-700">{room.statusMessage}</p>{active&&<span className="rounded-full px-3 py-1 text-xs font-extrabold" style={{color:COLORS[active.color].fill,background:COLORS[active.color].soft}}>{myTurn?'Your turn':active.name+"'s turn"}</span>}</div>
