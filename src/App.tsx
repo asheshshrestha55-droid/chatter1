@@ -102,7 +102,6 @@ export default function App() {
     togglePush,
   } = usePushNotifications(authToken);
   useEffect(() => {
-    if (!authToken) return;
     const handleFcmAction = (event: Event) => {
       const detail = (event as CustomEvent<Record<string, unknown>>).detail;
       if (!detail || detail.type !== 'incoming_call' ||
@@ -121,7 +120,7 @@ export default function App() {
     };
     window.addEventListener('chatter:fcm-action', handleFcmAction);
     return () => window.removeEventListener('chatter:fcm-action', handleFcmAction);
-  }, [authToken]);
+  }, []);
 
   const soundAlertsRef = useRef(soundAlertsEnabled);
   soundAlertsRef.current = soundAlertsEnabled;
