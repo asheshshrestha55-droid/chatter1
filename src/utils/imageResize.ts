@@ -1,3 +1,14 @@
+import { Capacitor } from '@capacitor/core';
+
+const API_ORIGIN = 'https://chatter-133o.onrender.com';
+
+export function resolveMediaUrl(url: string): string {
+  if (Capacitor.isNativePlatform() && url.startsWith('/api/')) {
+    return `${API_ORIGIN}${url}`;
+  }
+  return url;
+}
+
 export async function fileToUploadDataUrl(
   file: File,
   maxDimension = 1600
@@ -67,5 +78,5 @@ export async function uploadImageFile(
   if (!response.ok || !payload.url) {
     throw new Error(payload.error ?? 'Failed to upload image.');
   }
-  return payload.url;
+  return resolveMediaUrl(payload.url);
 }
