@@ -7,6 +7,7 @@ import {
   Moon,
   Newspaper,
   ShieldCheck,
+  Settings,
   Sun,
   Users,
 } from 'lucide-react';
@@ -50,8 +51,6 @@ export function NavRail({
     { id: 'stories', label: 'Stories', icon: Camera },
     { id: 'people', label: 'People', icon: Users },
     { id: 'media', label: 'Media', icon: ImageIcon },
-    { id: 'games', label: 'Games', icon: Dices },
-    { id: 'admin', label: 'Admin', icon: ShieldCheck },
   ];
 
   return (
@@ -102,6 +101,46 @@ export function NavRail({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={onOpenMyProfile}
+            aria-label="Settings"
+            title="Settings"
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-[#65676B] transition-colors hover:bg-slate-100 hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C] dark:hover:text-[#E4E6EB]"
+          >
+            <Settings className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectTab('admin')}
+            aria-label="Admin"
+            aria-current={activeTab === 'admin' ? 'page' : undefined}
+            title="Admin"
+            className={`flex h-11 w-11 items-center justify-center rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-[#8B5CF6] ${activeTab === 'admin' ? 'bg-[#E7F3FF] text-[#0084FF] dark:bg-[#0084FF]/20 dark:text-[#4599FF]' : 'text-[#65676B] hover:bg-slate-100 hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]'}`}
+          >
+            <ShieldCheck className="h-5 w-5" />
+          </button>
+          <div className="my-1 h-px w-8 bg-slate-200 dark:bg-[#3A3B3C]" />
+          <button
+            type="button"
+            onClick={() => onSelectTab('games')}
+            aria-label="Games"
+            aria-current={activeTab === 'games' ? 'page' : undefined}
+            title="Games"
+            className={`flex h-11 w-11 items-center justify-center rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-[#8B5CF6] ${activeTab === 'games' ? 'bg-[#E7F3FF] text-[#0084FF] dark:bg-[#0084FF]/20 dark:text-[#4599FF]' : 'text-[#65676B] hover:bg-slate-100 hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]'}`}
+          >
+            <Dices className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectTab('games')}
+            aria-label="Ludo"
+            aria-current={activeTab === 'games' ? 'page' : undefined}
+            title="Ludo"
+            className="ml-2 flex h-9 w-9 items-center justify-center rounded-lg text-[#65676B] transition-colors hover:bg-slate-100 hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]"
+          >
+            <span className="text-[10px] font-bold">L</span>
+          </button>
         </div>
       </div>
 
