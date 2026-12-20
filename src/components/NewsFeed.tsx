@@ -39,6 +39,7 @@ import type {
 } from '../shared/types';
 import { uploadImageFile } from '../utils/imageResize';
 import { Avatar } from './Avatar';
+import { Stories } from './Stories';
 import { RichMessageText } from './RichMessageText';
 
 interface NewsFeedProps {
@@ -70,6 +71,7 @@ interface NewsFeedProps {
   onReportPost: (post: FeedPost) => void;
   onOpenUserProfile: (user: UserProfile) => void;
   onOpenImageLightbox: (pseudoMessage: Message) => void;
+  onSendStoryReply: (recipientId: string, text: string) => Promise<void>;
 }
 
 export function NewsFeed({
@@ -93,6 +95,7 @@ export function NewsFeed({
   onReportPost,
   onOpenUserProfile,
   onOpenImageLightbox,
+  onSendStoryReply,
 }: NewsFeedProps) {
   const [caption, setCaption] = useState('');
   const [locationTag, setLocationTag] = useState('');
@@ -244,6 +247,7 @@ export function NewsFeed({
       className="chat-scroll flex-1 overflow-y-auto bg-[#F0F2F5] px-2 py-3 sm:px-5 sm:py-6 dark:bg-[#18191A]"
     >
       <div className="mx-auto w-full max-w-2xl space-y-4 sm:space-y-5">
+        <Stories authToken={authToken} currentUser={currentUser} usersById={usersById} onSendReply={onSendStoryReply} />
         <div className="flex items-center justify-between gap-3">
           <div>
             <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#050505] dark:text-[#E4E6EB]">
