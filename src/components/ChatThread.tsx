@@ -572,13 +572,7 @@ export function ChatThread({
                 {display.title}
               </h2>
               <p className="truncate text-xs text-[#65676B] dark:text-[#B0B3B8]">
-                {activeTypers.length > 0 ? (
-                  <span className="font-medium text-[#0084FF] dark:text-[#4599FF]">
-                    {activeTypers.map((u) => u.name.split(' ')[0]).join(', ')} typing...
-                  </span>
-                ) : (
-                  display.subtitle
-                )}
+                {display.subtitle}
               </p>
             </div>
           </button>
@@ -1116,6 +1110,30 @@ export function ChatThread({
                 );
               }
             )}
+          </div>
+        )}
+
+        {/* Messenger-style typing bubble */}
+        {activeTypers.length > 0 && (
+          <div
+            className="mt-3 flex items-end gap-2"
+            role="status"
+            aria-label={`${activeTypers.map((u) => u.name).join(', ')} typing`}
+          >
+            <Avatar
+              name={activeTypers[0].name}
+              src={activeTypers[0].avatarUrl}
+              accentColor={activeTypers[0].accentColor}
+              size="xs"
+            />
+            <div className="flex h-9 items-center gap-1 rounded-[18px] rounded-bl-[5px] bg-[#F0F2F5] px-3.5 dark:bg-[#3A3B3C]">
+              <span className="sr-only">
+                {activeTypers.map((u) => u.name.split(' ')[0]).join(', ')} typing
+              </span>
+              <span aria-hidden="true" className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#65676B] [animation-delay:-0.3s] dark:bg-[#B0B3B8]" />
+              <span aria-hidden="true" className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#65676B] [animation-delay:-0.15s] dark:bg-[#B0B3B8]" />
+              <span aria-hidden="true" className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#65676B] dark:bg-[#B0B3B8]" />
+            </div>
           </div>
         )}
         </div>
