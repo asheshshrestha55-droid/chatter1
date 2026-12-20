@@ -66,7 +66,6 @@ export function ProfileModal({
   const [role, setRole] = useState(profile.role);
   const [location, setLocation] = useState(profile.location);
   const [avatarUrl, setAvatarUrl] = useState(profile.avatarUrl);
-  const [coverUrl, setCoverUrl] = useState(profile.coverUrl ?? '');
   const [showActiveStatus, setShowActiveStatus] = useState(
     profile.showActiveStatus
   );
@@ -91,9 +90,7 @@ export function ProfileModal({
   const [savedNotice, setSavedNotice] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
-  const [isUploadingCover, setIsUploadingCover] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
-  const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setErrorMsg(null);
@@ -126,20 +123,6 @@ export function ProfileModal({
     }
   };
 
-  const handleCoverUpload = async (file: File | undefined) => {
-    if (!file) return;
-    setErrorMsg(null);
-    setIsUploadingCover(true);
-    try {
-      if (!authToken) throw new Error('Please sign in again before uploading a cover photo.');
-      const url = await uploadImageFile(file, 1600, authToken);
-      setCoverUrl(url);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to upload cover photo.');
-    } finally {
-      setIsUploadingCover(false);
-    }
-  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -169,7 +152,6 @@ export function ProfileModal({
         role: role.trim(),
         location: location.trim(),
         avatarUrl: avatarUrl.trim(),
-        coverUrl: coverUrl.trim(),
         showActiveStatus,
       });
       setSavedNotice(true);
@@ -315,9 +297,6 @@ export function ProfileModal({
         <div className="chat-scroll flex-1 overflow-y-auto p-5">
           {!isOwnProfile ? (
             <div className="space-y-5">
-              {profile.coverUrl && (
-                <img src={profile.coverUrl} alt="Profile cover" className="h-28 w-full rounded-xl object-cover" />
-              )}
               <div className="flex items-center gap-4">
                 <Avatar
                   name={profile.name}
@@ -417,19 +396,6 @@ export function ProfileModal({
           ) : (
             <>
               <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="space-y-2">
-                  <div className="h-28 overflow-hidden rounded-xl bg-gradient-to-r from-[#0084FF] to-[#7C3AED]">
-                    {coverUrl && <img src={coverUrl} alt="Profile cover preview" className="h-full w-full object-cover" />}
-                  </div>
-                  <input ref={coverInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => void handleCoverUpload(e.target.files?.[0])} aria-label="Upload profile cover photo" className="hidden" />
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs text-[#65676B] dark:text-[#B0B3B8]">{isUploadingCover ? 'Uploading cover...' : 'Profile cover photo'}</span>
-                    <div className="flex gap-2">
-                      <button type="button" onClick={() => coverInputRef.current?.click()} disabled={isUploadingCover} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold dark:border-[#3A3B3C]">Choose cover</button>
-                      {coverUrl && <button type="button" onClick={() => setCoverUrl('')} className="text-xs font-semibold text-red-600">Remove</button>}
-                    </div>
-                  </div>
-                </div>
                 <div className="flex items-center gap-4">
                   <div className="relative">
                     <Avatar
