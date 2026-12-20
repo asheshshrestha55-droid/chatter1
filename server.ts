@@ -1303,6 +1303,9 @@ async function startServer() {
     if (typeof body.avatarUrl === 'string') {
       user.avatarUrl = body.avatarUrl.trim();
     }
+    if (typeof body.coverUrl === 'string') {
+      user.coverUrl = body.coverUrl.trim().slice(0, 2048);
+    }
     if (typeof body.showActiveStatus === 'boolean') {
       user.showActiveStatus = body.showActiveStatus;
     }
