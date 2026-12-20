@@ -153,12 +153,38 @@ async function startServer() {
     callerName: string;
     recipientId: string;
     conversationId: string;
+    media: 'audio' | 'video';
   }>();
   const sendMissedCallAlert = (callId: string) => {
     const pending = pendingCalls.get(callId);
     if (!pending) return;
     clearTimeout(pending.timer);
     pendingCalls.delete(callId);
+
+    // Save the missed call as a conversation message so it appears in chat
+    // history on every device, even after the app is closed or refreshed.
+    const snapshot = store.getSnapshot();
+    const conversation = snapshot.conversations.find((item) => item.id === pending.conversationId);
+    if (conversation) {
+      const now = Date.now();
+      const message: Message = {
+        id: `m_${now}_${crypto.randomBytes(3).toString('hex')}`,
+        conversationId: pending.conversationId,
+        senderId: pending.callerId,
+        text: pending.media === 'video' ? 'Missed video call' : 'Missed voice call',
+        createdAt: now,
+        reactions: [],
+        readBy: [pending.callerId],
+      };
+      snapshot.messages.push(message);
+      conversation.updatedAt = now;
+      store.persist();
+      broadcastToConversation(conversation.id, {
+        type: 'message:created',
+        payload: { message },
+      });
+    }
+
     void sendFcmToUser(store, pending.recipientId, {
       title: 'Missed Chatter call',
       body: `${pending.callerName} called you`,
@@ -2859,6 +2885,7 @@ async function startServer() {
             callerName: sender.name,
             recipientId: payload.targetUserId,
             conversationId: conv.id,
+            media: payload.media,
           };
           pendingCalls.set(payload.callId, pending);
         } else if (event.type === 'call:accept' || event.type === 'call:decline') {
