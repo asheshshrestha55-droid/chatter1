@@ -1362,6 +1362,20 @@ async function startServer() {
     res.json({ notifications: items });
   });
 
+  app.delete('/api/notifications', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const before = data.notifications.length;
+    data.notifications = data.notifications.filter((item) => item.recipientId !== claims.userId);
+    const deletedCount = before - data.notifications.length;
+    if (deletedCount > 0) store.persist();
+    res.json({ ok: true, deletedCount });
+  });
+
   app.post('/api/notifications/read', (req, res) => {
     const claims = authenticateRequest(req);
     if (!claims) {
