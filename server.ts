@@ -131,6 +131,17 @@ async function startServer() {
 
   const socketToUser = new Map<WebSocket, string>();
   const liveRooms = new Map<string, { room: LiveRoom; participants: Set<string>; pendingRequests: Set<string> }>();
+  // Voice is scoped to one live socket per player and never enters saved game state.
+  const speakers = new Map<WebSocket, { roomId: string; userId: string }>();
+  const dropVoice = (socket: WebSocket) => {
+    const member = speakers.get(socket);
+    if (!member) return;
+    speakers.delete(socket);
+    for (const [other, listener] of speakers) {
+      if (listener.roomId === member.roomId && other.readyState === WebSocket.OPEN)
+        other.send(JSON.stringify({type:'ludo:voice',payload:{roomId:member.roomId,action:'leave',peer:member.userId}}));
+    }
+  };
   const ludoRooms = new Map<string, LudoRoom>();
   const savedLudoRooms = await store.loadLudoRooms();
   const knownUserIds = new Set(store.getSnapshot().users.map((user) => user.id));
@@ -2585,6 +2596,41 @@ async function startServer() {
         return;
       }
 
+      if (event.type === 'ludo:voice') {
+        const packet = event.payload;
+        if (packet?.action === 'leave') { dropVoice(ws); return; }
+        const room = ludoRooms.get(packet?.roomId);
+        if (!room?.players.some(p => p.userId === authedUserId)) return;
+        const roomId = room.id;
+        if (packet.action === 'join') {
+          if (speakers.has(ws)) return;
+          if ([...speakers.values()].some(p => p.userId === authedUserId)) {
+            ws.send(JSON.stringify({type:'ludo:voice',payload:{roomId,action:'busy'}}));
+            return;
+          }
+          speakers.set(ws, { roomId, userId:authedUserId });
+          for (const [other, member] of speakers) {
+            if (other !== ws && member.roomId === roomId && other.readyState === WebSocket.OPEN)
+              other.send(JSON.stringify({type:'ludo:voice',payload:{roomId,action:'join',peer:authedUserId}}));
+          }
+          return;
+        }
+        if (speakers.get(ws)?.roomId !== roomId || speakers.get(ws)?.userId !== authedUserId ||
+            !['offer','answer','ice'].includes(packet.action) || JSON.stringify(packet).length > 32000) return;
+        for (const [other, member] of speakers) {
+          if (other !== ws && member.roomId === roomId && member.userId === packet.peer && other.readyState === WebSocket.OPEN)
+            other.send(JSON.stringify({type:'ludo:voice',payload:{roomId,action:packet.action,peer:authedUserId,sdp:packet.sdp,ice:packet.ice}}));
+        }
+        return;
+      }
+      if (event.type === 'ludo:mode') {
+        const room = ludoRooms.get(event.payload?.roomId);
+        if (room && room.hostId === authedUserId && room.status === 'waiting') {
+          room.sprint = event.payload.sprint === true;
+          sendLudoRoom(room);
+        }
+        return;
+      }
       if (event.type === 'ludo:create') {
         if (findLudoRoomForUser(authedUserId)) {
           sendLudoError(ws, 'Leave your current Ludo room before creating another.');
@@ -2646,7 +2692,7 @@ async function startServer() {
           return;
         }
         room.players.push({
-          userId: joining.id, name: joining.name, color: ludoColors[room.players.length],
+          userId: joining.id, name: joining.name, color: ludoColors.find(c => !room.players.some(p=>p.color===c))!,
           tokens: [-1, -1, -1, -1],
         });
         room.statusMessage = joining.name + ' joined the room.';
@@ -2690,12 +2736,13 @@ async function startServer() {
           sendLudoError(ws, 'Only the room host can start the game.');
           return;
         }
-        if (room.status !== 'waiting' || room.players.length < 2) {
+        if ((room.status !== 'waiting' && !room.winnerId) || room.players.length < 2) {
           sendLudoError(ws, 'At least two players must join before starting.');
           return;
         }
         room.status = 'playing';
-        room.players.forEach((player) => { player.tokens = [-1, -1, -1, -1]; });
+        room.lastRoll = undefined;
+        room.players.forEach((player) => { player.tokens = [room.sprint ? 0 : -1, -1, -1, -1]; });
         room.turnIndex = 0;
         room.dice = null;
         room.movableTokenIndexes = [];
@@ -2715,6 +2762,7 @@ async function startServer() {
         }
         const player = room.players[room.turnIndex];
         room.dice = crypto.randomInt(1, 7);
+        room.lastRoll = room.dice;
         room.movableTokenIndexes = getLudoMovableTokens(room, player);
         if (room.movableTokenIndexes.length === 0) {
           const rolled = room.dice;
@@ -2765,7 +2813,7 @@ async function startServer() {
             }
           }
         }
-        if (player.tokens.every((steps) => steps === 57)) {
+        if (room.sprint ? player.tokens.includes(57) : player.tokens.every((steps) => steps === 57)) {
           room.winnerId = player.userId;
           room.statusMessage = player.name + ' wins the game! 🎉';
         } else if (roll === 6) {
@@ -2800,6 +2848,7 @@ async function startServer() {
         if (!room) return;
         const leavingIndex = room.players.findIndex((player) => player.userId === authedUserId);
         if (leavingIndex < 0) return;
+        for (const [socket, member] of speakers) if (member.userId === authedUserId) dropVoice(socket);
         room.players.splice(leavingIndex, 1);
         if (room.players.length === 0) {
           ludoRooms.delete(room.id);
@@ -3212,6 +3261,7 @@ async function startServer() {
     });
 
     ws.on('close', () => {
+      dropVoice(ws);
       clearTimeout(authTimeout);
       const userId = socketToUser.get(ws);
       socketToUser.delete(ws);

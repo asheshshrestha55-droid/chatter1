@@ -188,7 +188,16 @@ export interface LudoChatMessage {
   createdAt: number;
 }
 
+export interface VoicePacket {
+  roomId: string;
+  action: 'join' | 'leave' | 'offer' | 'answer' | 'ice' | 'busy';
+  peer?: string;
+  sdp?: string;
+  ice?: RTCIceCandidateInit;
+}
 export interface LudoRoom {
+  sprint?: boolean;
+  lastRoll?: number;
   id: string;
   code: string;
   hostId: string;
@@ -206,7 +215,9 @@ export interface LudoRoom {
 
 export type WsClientEvent =
   | { type: 'auth:identify'; token: string }
+  | { type: 'ludo:voice'; payload: VoicePacket }
   | { type: 'ludo:create' }
+  | { type: 'ludo:mode'; payload: { roomId: string; sprint: boolean } }
   | { type: 'ludo:join'; payload: { code: string } }
   | { type: 'ludo:leave'; payload: { roomId: string } }
   | { type: 'ludo:start' | 'ludo:roll'; payload: { roomId: string } }
@@ -271,6 +282,7 @@ export type WsServerEvent =
   | { type: 'live:comment'; payload: { roomId: string; comment: LiveComment } }
   | { type: 'live:ended'; payload: { roomId: string } }
   | { type: 'live:error'; payload: { message: string } }
+  | { type: 'ludo:voice'; payload: VoicePacket }
   | { type: 'ludo:room'; payload: { room: LudoRoom } }
   | { type: 'ludo:invite-received'; payload: { roomId: string; roomCode: string; fromUser: { id: string; name: string; avatarUrl?: string } } }
   | { type: 'ludo:error'; payload: { message: string } }

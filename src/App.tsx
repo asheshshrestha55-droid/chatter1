@@ -83,6 +83,7 @@ export default function App() {
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [liveRooms, setLiveRooms] = useState<LiveRoom[]>([]);
   const [liveEvents, setLiveEvents] = useState<WsServerEvent[]>([]);
+  const [gameInvite,setGameInvite] = useState<Extract<WsServerEvent,{type:'ludo:invite-received'}>['payload'] | null>(null);
   const [ludoEvents, setLudoEvents] = useState<WsServerEvent[]>([]);
   const [typingByConv, setTypingByConv] = useState<Record<string, string[]>>({});
   const [isLoading, setIsLoading] = useState(true);
@@ -452,11 +453,17 @@ export default function App() {
         setLiveEvents((prev) => [...prev, event].slice(-80));
         break;
       }
-      case 'ludo:room':
+      case 'ludo:voice':
+        window.dispatchEvent(new CustomEvent('chatter-voice',{detail:event.payload}));
+        break;
       case 'ludo:invite-received':
+        setGameInvite(event.payload);
+        break;
+      case 'ludo:room':
       case 'ludo:error':
       case 'ludo:room-closed': {
-        setLudoEvents((prev) => [...prev, event].slice(-100));
+        if(event.type === 'ludo:room')setGameInvite(null);
+        setLudoEvents(prev=>event.type==='ludo:error'?[...prev.filter(e=>e.type==='ludo:room'),event]:[event]);
         break;
       }
       case 'presence:update': {
@@ -641,7 +648,13 @@ export default function App() {
     }
   }, []);
 
-  const { sendEvent } = useMessengerSocket({
+  useEffect(()=>{if(!authToken){setGameInvite(null);setLudoEvents([])}},[authToken]);
+  useEffect(()=>{
+    if(!gameInvite)return;
+    const timeout=setTimeout(()=>setGameInvite(null),60000);
+    return ()=>clearTimeout(timeout);
+  },[gameInvite]);
+  const { sendEvent,connectionState } = useMessengerSocket({
     authToken,
     onServerEvent: handleServerEvent,
     onReconnectSync: fetchBootstrap,
@@ -1380,6 +1393,18 @@ export default function App() {
 
   return (
     <div className="flex h-full w-full overflow-hidden bg-white dark:bg-[#18191A]">
+      {gameInvite && !ludoEvents.some(e=>e.type==='ludo:room') && <div role="dialog" aria-label="Ludo invitation" className="fixed inset-x-3 top-4 z-[120] mx-auto max-w-sm rounded-3xl bg-indigo-950 p-5 text-white shadow-xl">
+        <p className="text-xs font-bold uppercase tracking-widest text-violet-300">Ludo invitation</p>
+        <p className="my-3 text-lg font-bold">{gameInvite.fromUser.name} invited you to play</p>
+        <div className="flex gap-3">
+          <button className="flex-1 rounded-xl bg-white/10 py-3" onClick={()=>setGameInvite(null)}>Decline</button>
+          <button className="flex-1 rounded-xl bg-violet-500 py-3 font-bold" disabled={connectionState!=='connected'} onClick={()=>{
+            if(sendEvent({type:'ludo:join',payload:{code:gameInvite.roomCode}})){
+              setActiveTab('games');setGameInvite(null);
+            }
+          }}>Join game</button>
+        </div>
+      </div>}
       {showBubbleSetup && (
         <BubbleSetupPrompt
           onClose={() => {
@@ -1490,6 +1515,7 @@ export default function App() {
             ))}
             onlineUserIds={onlineUserIds}
             sendEvent={sendEvent}
+            token={authToken ?? ''} online={connectionState==='connected'}
             events={ludoEvents}
           />
           <MobileBottomNavigation activeTab={activeTab} onSelectTab={setActiveTab} />
