@@ -36,8 +36,43 @@ import type {
   WsServerEvent,
 } from './shared/types';
 import { playNotificationChime } from './utils/soundAlert';
+import { Dices, Image as ImageIcon, MessageCircle, Newspaper, Users } from 'lucide-react';
 
 const STORAGE_THEME_KEY = 'chatter_theme';
+
+function MobileBottomNavigation({
+  activeTab,
+  onSelectTab,
+}: {
+  activeTab: NavTab;
+  onSelectTab: (tab: NavTab) => void;
+}) {
+  const items = [
+    { id: 'chats' as NavTab, label: 'Chats', Icon: MessageCircle },
+    { id: 'feed' as NavTab, label: 'Feed', Icon: Newspaper },
+    { id: 'people' as NavTab, label: 'People', Icon: Users },
+    { id: 'media' as NavTab, label: 'Media', Icon: ImageIcon },
+    { id: 'games' as NavTab, label: 'Games', Icon: Dices },
+  ];
+
+  return (
+    <div className="md:hidden mobile-tab-bar flex items-center justify-around border-t border-slate-200 bg-white px-1 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
+      {items.map(({ id, label, Icon }) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => onSelectTab(id)}
+          aria-label={label}
+          aria-current={activeTab === id ? 'page' : undefined}
+          className={`mobile-tab-button flex min-h-[52px] flex-1 min-w-0 flex-col items-center justify-center gap-1 rounded-lg text-[10px] font-semibold ${activeTab === id ? 'text-[#0084FF]' : 'text-[#65676B] dark:text-[#B0B3B8]'}`}
+        >
+          <Icon className="h-6 w-6 shrink-0" strokeWidth={2} />
+          <span className="leading-none">{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export default function App() {
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -1389,24 +1424,7 @@ export default function App() {
             onOpenImageLightbox={(msg) => setLightboxMessage(msg)}
             onSendStoryReply={handleSendStoryReply}
           />
-          <div className="md:hidden mobile-tab-bar flex items-center justify-around border-t border-slate-200 bg-white px-2 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
-            {(['chats', 'feed', 'people', 'media', 'games'] as NavTab[]).map(
-              (t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setActiveTab(t === 'stories' ? 'feed' : t)}
-                  className={`mobile-tab-button min-h-[44px] flex-1 min-w-0 rounded-lg text-[10px] font-semibold capitalize ${
-                    activeTab === t
-                      ? 'text-[#0084FF]'
-                      : 'text-[#65676B] dark:text-[#B0B3B8]'
-                  }`}
-                >
-                  {t}
-                </button>
-              )
-            )}
-          </div>
+          <MobileBottomNavigation activeTab={activeTab} onSelectTab={setActiveTab} />
         </div>
       )}
 
@@ -1443,24 +1461,7 @@ export default function App() {
               setFeedPosts((prev) => prev.filter((p) => p.id !== postId))
             }
           />
-          <div className="md:hidden mobile-tab-bar flex items-center justify-around border-t border-slate-200 bg-white px-2 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
-            {(['chats', 'feed', 'people', 'media', 'games'] as NavTab[]).map(
-              (t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setActiveTab(t)}
-                  className={`mobile-tab-button min-h-[44px] flex-1 min-w-0 rounded-lg text-[10px] font-semibold capitalize ${
-                    activeTab === t
-                      ? 'text-[#0084FF]'
-                      : 'text-[#65676B] dark:text-[#B0B3B8]'
-                  }`}
-                >
-                  {t}
-                </button>
-              )
-            )}
-          </div>
+          <MobileBottomNavigation activeTab={activeTab} onSelectTab={setActiveTab} />
         </div>
       )}
 
@@ -1477,11 +1478,7 @@ export default function App() {
             sendEvent={sendEvent}
             events={ludoEvents}
           />
-          <div className="md:hidden mobile-tab-bar flex items-center justify-around border-t border-slate-200 bg-white px-1 pt-1.5 pb-safe dark:border-[#3A3B3C] dark:bg-[#242526]">
-            {(['chats', 'feed', 'people', 'media', 'games'] as NavTab[]).map((t) => (
-              <button key={t} type="button" onClick={() => setActiveTab(t)} className={`mobile-tab-button min-h-[44px] flex-1 min-w-0 rounded-lg text-[9px] font-semibold capitalize ${activeTab === t ? 'text-[#0084FF]' : 'text-[#65676B] dark:text-[#B0B3B8]'}`}>{t}</button>
-            ))}
-          </div>
+          <MobileBottomNavigation activeTab={activeTab} onSelectTab={setActiveTab} />
         </div>
       )}
 
