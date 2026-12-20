@@ -7,6 +7,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { formatShortTimestamp } from '../shared/chatLogic';
 import type { NotificationItem, UserProfile } from '../shared/types';
 import { Avatar } from './Avatar';
@@ -24,6 +25,7 @@ interface NotificationsDrawerProps {
   onToggleDesktop: () => void;
   onTogglePush: () => void;
   onMarkAllRead: () => void;
+  onClearHistory: () => void;
   onSelectNotification: (notification: NotificationItem) => void;
   onClose: () => void;
 }
@@ -41,10 +43,18 @@ export function NotificationsDrawer({
   onToggleDesktop,
   onTogglePush,
   onMarkAllRead,
+  onClearHistory,
   onSelectNotification,
   onClose,
 }: NotificationsDrawerProps) {
+  const [filter, setFilter] = useState<'all' | 'messages' | 'social' | 'reports'>('all');
   const unreadCount = notifications.filter((n) => !n.read).length;
+  const visibleNotifications = useMemo(() => notifications.filter((item) => {
+    if (filter === 'all') return true;
+    if (filter === 'messages') return item.type === 'message' || item.type === 'message_reaction';
+    if (filter === 'social') return item.type === 'mention' || item.type === 'like' || item.type === 'comment' || item.type === 'story_reaction';
+    return item.type === 'report';
+  }), [notifications, filter]);
 
   return (
     <div
@@ -71,6 +81,11 @@ export function NotificationsDrawer({
             )}
           </div>
           <div className="flex items-center gap-1">
+            {notifications.length > 0 && (
+              <button type="button" onClick={onClearHistory} aria-label="Clear notification history" className="rounded-lg px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30">
+                Clear
+              </button>
+            )}
             {unreadCount > 0 && (
               <button
                 type="button"
@@ -158,6 +173,16 @@ export function NotificationsDrawer({
           )}
         </div>
 
+        {/* Notification categories */}
+        <div className="flex gap-1 overflow-x-auto border-b border-slate-200 px-3 py-2 dark:border-[#3A3B3C]">
+          {(['all', 'messages', 'social', 'reports'] as const).map((category) => (
+            <button key={category} type="button" onClick={() => setFilter(category)} aria-pressed={filter === category}
+              className={'shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold capitalize ' + (filter === category ? 'bg-[#E7F3FF] text-[#0084FF] dark:bg-[#0084FF]/20 dark:text-[#4599FF]' : 'text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]')}>
+              {category}
+            </button>
+          ))}
+        </div>
+
         {/* Notification List */}
         <div className="chat-scroll flex-1 overflow-y-auto p-2">
           {notifications.length === 0 ? (
@@ -171,7 +196,9 @@ export function NotificationsDrawer({
             </div>
           ) : (
             <div className="space-y-1">
-              {notifications.map((notif) => {
+              {visibleNotifications.length === 0 ? (
+                <p className="px-4 py-8 text-center text-xs text-[#65676B] dark:text-[#B0B3B8]">No notifications in this category.</p>
+              ) : visibleNotifications.map((notif) => {
                 const actor = usersById[notif.actorId];
                 return (
                   <button
