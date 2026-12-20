@@ -655,7 +655,7 @@ export function ProfileModal({
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    disabled={isSubmitting || isUploadingAvatar || isUploadingCover}
+                    disabled={isSubmitting || isUploadingAvatar}
                     className="rounded-xl bg-[#0084FF] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#0073E6] disabled:opacity-50"
                   >
                     {isSubmitting ? 'Saving...' : 'Save profile'}
