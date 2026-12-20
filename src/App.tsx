@@ -79,6 +79,9 @@ export default function App() {
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | null
   >(null);
+  // Keep a pending bubble target until the default-chat effect has acknowledged it.
+  // This prevents the first conversation in the list from overwriting a bubble target.
+  const pendingBubbleConversationIdRef = useRef<string | null>(null);
   const [mobileShowThread, setMobileShowThread] = useState(false);
   const [showInfoDrawer, setShowInfoDrawer] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
@@ -156,6 +159,7 @@ export default function App() {
         const conversationId = sessionStorage.getItem('chatter_bubble_conversation');
         if (!conversationId || !conversations.some((conversation) => conversation.id === conversationId)) return false;
         sessionStorage.removeItem('chatter_bubble_conversation');
+        pendingBubbleConversationIdRef.current = conversationId;
         setActiveTab('chats');
         setSelectedConversationId(conversationId);
         setMobileShowThread(true);
@@ -668,6 +672,15 @@ export default function App() {
   );
 
   useEffect(() => {
+    const pendingBubbleId = pendingBubbleConversationIdRef.current;
+    if (pendingBubbleId && userConversations.some((c) => c.id === pendingBubbleId)) {
+      if (selectedConversationId !== pendingBubbleId) {
+        setSelectedConversationId(pendingBubbleId);
+      } else {
+        pendingBubbleConversationIdRef.current = null;
+      }
+      return;
+    }
     if (userConversations.length === 0) {
       setSelectedConversationId(null);
       return;
@@ -726,6 +739,7 @@ export default function App() {
   );
 
   const handleSelectConversation = (conversationId: string) => {
+    pendingBubbleConversationIdRef.current = null;
     setSelectedConversationId(conversationId);
     setMobileShowThread(true);
     setActiveTab('chats');
