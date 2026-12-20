@@ -1,0 +1,21 @@
+name: Chatter Uptime Monitor
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check production health
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Render health endpoint
+        run: |
+          curl --fail --silent --show-error \
+            --retry 3 --retry-delay 10 --retry-all-errors \
+            --max-time 30 \
+            https://chatter-133o.onrender.com/api/health
