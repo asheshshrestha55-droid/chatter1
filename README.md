@@ -10,11 +10,8 @@ View your app in AI Studio: https://ai.studio/apps/5fcb2d59-ba5f-45e6-a14e-283a2
 
 ## Run Locally
 
-**Prerequisites:**  Node.js
+1. Install Node.js 22.18 or later and run `npm ci`.
+2. Create `.env.local` and set `DATABASE_URL` to a development PostgreSQL connection string. The database user needs permission to create tables. Set `ADMIN_PASSCODE` before exposing the app to others.
+3. Run `npm run dev`. For a production build, run `npm run build` followed by `npm start`.
 
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+Server environment variables take priority over `.env.local`, which takes priority over `.env`. Keep credentials out of Git.

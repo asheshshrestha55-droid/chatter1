@@ -6,4 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
-\n# Android signing material must never be committed\n*.keystore\n*.jks\n/android/\n
+
+# Android signing material must never be committed
+*.keystore
+*.jks
+/android/

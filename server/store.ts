@@ -125,7 +125,7 @@ export class MessengerStore {
   public static async create(): Promise<MessengerStore> {
     const connectionString = process.env.DATABASE_URL?.trim();
     if (!connectionString) {
-      throw new Error('DATABASE_URL is required. Add your Neon connection string in Render environment variables.');
+      throw new Error('DATABASE_URL is required. Set your PostgreSQL connection string in .env.local or in the hosting environment.');
     }
 
     fs.mkdirSync(UPLOADS_DIR, { recursive: true });

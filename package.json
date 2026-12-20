@@ -4,8 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx server.ts",
-    "start": "node server.ts",
+    "dev": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server.ts",
+    "start": "node --env-file-if-exists=.env --env-file-if-exists=.env.local server.ts",
     "build": "vite build",
     "preview": "vite preview",
     "cap:sync": "npm run build && npx cap sync",
