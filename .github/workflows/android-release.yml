@@ -268,7 +268,6 @@ jobs:
           import androidx.annotation.NonNull;
           import com.google.firebase.messaging.FirebaseMessagingService;
           import com.google.firebase.messaging.RemoteMessage;
-          import java.util.Collections;
           import java.util.Map;
 
           public class ChatterMessagingService extends FirebaseMessagingService {
@@ -340,7 +339,6 @@ jobs:
                       .setContentTitle(title)
                       .setContentText(body)
                       .setCategory(Notification.CATEGORY_MESSAGE)
-                      .setAutoCancel(true)
                       .setContentIntent(bubblePendingIntent)
                       .setOnlyAlertOnce(false);
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -365,7 +363,7 @@ jobs:
                                   .setIntent(bubbleIntent)
                                   .setLongLived(true)
                                   .build();
-                              shortcuts.addDynamicShortcuts(Collections.singletonList(shortcut));
+                              shortcuts.pushDynamicShortcut(shortcut);
                               builder.setShortcutId(shortcutId);
                               // Android 11+ prefers a published long-lived conversation shortcut.
                               builder.setBubbleMetadata(new Notification.BubbleMetadata.Builder(shortcutId)
