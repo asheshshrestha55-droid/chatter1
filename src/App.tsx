@@ -147,14 +147,15 @@ export default function App() {
     return () => window.removeEventListener('chatter:fcm-action', handleFcmAction);
   }, []);
 
-  // A native Android bubble stores its conversation ID for this WebView to consume.
+  // Each Android bubble has its own WebView. sessionStorage prevents the main app's WebView
+  // from consuming the bubble's conversation ID before the floating window can read it.
   useEffect(() => {
     if (!authToken) return;
     const openBubbleConversation = () => {
       try {
-        const conversationId = localStorage.getItem('chatter_bubble_conversation');
+        const conversationId = sessionStorage.getItem('chatter_bubble_conversation');
         if (!conversationId || !conversations.some((conversation) => conversation.id === conversationId)) return false;
-        localStorage.removeItem('chatter_bubble_conversation');
+        sessionStorage.removeItem('chatter_bubble_conversation');
         setActiveTab('chats');
         setSelectedConversationId(conversationId);
         setMobileShowThread(true);
