@@ -325,6 +325,19 @@ async function startServer() {
       return null;
     }
   };
+  // Renew the remembered device on launch, separately from short-lived API access.
+  const deviceLifetime = 180 * 86400;
+  const deviceKey = (req: express.Request) =>
+    req.headers.cookie?.match(/(?:^|;\s*)chatter_device=([a-f0-9]{64})(?:;|$)/)?.[1];
+  const digestDevice = (key: string) => crypto.createHash('sha256').update(key).digest('hex');
+  const writeDevice = (req: express.Request, res: express.Response, key?: string) => {
+    const native = capacitorOrigins.has(req.headers.origin ?? '');
+    res.cookie('chatter_device', key ?? '', {
+      path: '/api/auth', httpOnly: true, sameSite: native ? 'none' : 'lax',
+      secure: native || req.secure || req.headers['x-forwarded-proto'] === 'https',
+      maxAge: key ? deviceLifetime * 1000 : 0,
+    });
+  };
   const setSessionCookie = (
     req: express.Request,
     res: express.Response,
@@ -778,7 +791,24 @@ async function startServer() {
 
   // --- Authentication, Email Verification, Rate Limiting & Session Revocation ---
 
-  app.get('/api/auth/session', (req, res) => {
+  app.get('/api/auth/session', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const key = deviceKey(req);
+    if (key) {
+      try {
+        const user = await store.restoreDevice(digestDevice(key), deviceLifetime);
+        if (user) {
+          const token = signSessionToken({ userId: user.id, tokenVersion: user.tokenVersion });
+          setSessionCookie(req, res, token, true);
+          writeDevice(req, res, key);
+          res.json({ token, user: sanitizeUser(user) });
+          return;
+        }
+      } catch {
+        res.status(503).json({ error: 'Please retry your saved sign-in.' });
+        return;
+      }
+    }
     const token = readSessionCookie(req);
     const claims = authenticateRequest(req);
     if (!token || !claims) {
@@ -795,8 +825,13 @@ async function startServer() {
     res.json({ token, user: sanitizeUser(user) });
   });
 
-  app.post('/api/auth/logout', (req, res) => {
+  app.post('/api/auth/logout', async (req, res) => {
     clearSessionCookie(req, res);
+    const key = deviceKey(req);
+    if (key) {
+      writeDevice(req, res);
+      await store.forgetDevice(digestDevice(key)).catch(() => console.warn('Device cleanup failed'));
+    }
     res.json({ loggedOut: true });
   });
 
@@ -897,7 +932,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', async (req, res) => {
     if (!enforceRateLimit(req, res, 'auth:login', 12, 5 * 60_000)) return;
     const body = req.body as { identifier?: unknown; password?: unknown; rememberMe?: unknown };
     const identifier =
@@ -948,7 +983,17 @@ async function startServer() {
       userId: user.id,
       tokenVersion: user.tokenVersion,
     });
-    setSessionCookie(req, res, token, body.rememberMe === true);
+    const old = deviceKey(req);
+    const key = body.rememberMe === true ? crypto.randomBytes(32).toString('hex') : undefined;
+    try {
+      if (old) await store.forgetDevice(digestDevice(old));
+      if (key) await store.rememberDevice(digestDevice(key), user, deviceLifetime);
+    } catch {
+      res.status(503).json({ error: 'Could not save your sign-in. Please retry.' });
+      return;
+    }
+    setSessionCookie(req, res, token, !!key);
+    writeDevice(req, res, key);
     res.json({ token, user: sanitizeUser(user) });
   });
 
@@ -1028,6 +1073,7 @@ async function startServer() {
     const sanitized = sanitizeUser(user);
     const sessionToken = extractBearerToken(req.headers.authorization);
     if (sessionToken) setSessionCookie(req, res, sessionToken);
+    writeDevice(req, res);
     broadcast({ type: 'user:updated', payload: { user: sanitized } });
     res.json({ user: sanitized });
   });
@@ -1130,6 +1176,7 @@ async function startServer() {
       tokenVersion: user.tokenVersion,
     });
     setSessionCookie(req, res, token);
+    writeDevice(req, res);
     broadcast({ type: 'user:updated', payload: { user: sanitized } });
     res.json({ token, user: sanitized });
   });
@@ -1181,6 +1228,7 @@ async function startServer() {
       admin: claims.admin,
     });
     setSessionCookie(req, res, token);
+    writeDevice(req, res);
     broadcast({ type: 'user:updated', payload: { user: sanitized } });
     res.json({ token, user: sanitized });
   });
@@ -1215,6 +1263,7 @@ async function startServer() {
       tokenVersion: user.tokenVersion,
     });
     setSessionCookie(req, res, token);
+    writeDevice(req, res);
     res.json({
       token,
       user: sanitizeUser(user),

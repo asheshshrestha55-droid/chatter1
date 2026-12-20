@@ -137,6 +137,12 @@ export class MessengerStore {
     });
 
     try {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS chatter_remembered_devices (
+          digest TEXT PRIMARY KEY, user_id TEXT NOT NULL, version INTEGER NOT NULL,
+          expires_at TIMESTAMPTZ NOT NULL
+        )
+      `);
       await pool.query("CREATE TABLE IF NOT EXISTS chatter_profile_photos (photo_id UUID PRIMARY KEY, owner_id TEXT NOT NULL, jpeg BYTEA NOT NULL)");
       await pool.query(`
         CREATE TABLE IF NOT EXISTS chatter_state (
@@ -251,6 +257,29 @@ export class MessengerStore {
 
   public getSnapshot(): MessengerStoreData {
     return this.data;
+  }
+
+  public async rememberDevice(digest: string, user: StoredUserRecord, seconds: number) {
+    await this.pool.query('DELETE FROM chatter_remembered_devices WHERE expires_at <= NOW() OR (user_id = $1 AND version <> $2)', [user.id, user.tokenVersion]);
+    await this.pool.query(
+      "INSERT INTO chatter_remembered_devices VALUES ($1,$2,$3,NOW()+make_interval(secs => $4))",
+      [digest, user.id, user.tokenVersion, seconds]
+    );
+  }
+
+  public async restoreDevice(digest: string, seconds: number) {
+    const row = (await this.pool.query(
+      "UPDATE chatter_remembered_devices SET expires_at=NOW()+make_interval(secs => $2) WHERE digest=$1 AND expires_at>NOW() RETURNING user_id, version",
+      [digest, seconds]
+    )).rows[0];
+    if (!row) return;
+    const user = this.data.users.find(u => u.id === row.user_id);
+    if (user && user.emailVerified && !user.isSuspended && user.tokenVersion === row.version) return user;
+    await this.forgetDevice(digest);
+  }
+
+  public async forgetDevice(digest: string) {
+    await this.pool.query('DELETE FROM chatter_remembered_devices WHERE digest=$1', [digest]);
   }
 
   public async readPhoto(id: string): Promise<Buffer | undefined> {

@@ -29,6 +29,7 @@ export function AuthModal({
   // Sign-in state
   const [loginIdentifier, setLoginIdentifier] = useState(prefillIdentifier);
   const [loginPassword, setLoginPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
 
   // Create account state
@@ -47,6 +48,7 @@ export function AuthModal({
   const [previewResetCode, setPreviewResetCode] = useState<string | null>(null);
 
   const switchTab = (next: AuthModalTab) => {
+    setShowPassword(false);
     setTab(next);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -525,7 +527,7 @@ export function AuthModal({
                   Email or username
                 </label>
                 <input
-                  id="login-identifier"
+                  id="login-identifier" autoComplete="username"
                   type="text"
                   required
                   value={loginIdentifier}
@@ -542,15 +544,25 @@ export function AuthModal({
                 >
                   Password
                 </label>
+                <div className="relative">
                 <input
+                  style={{paddingRight: 72}}
                   id="login-password"
-                  type="password"
+                  autoComplete="current-password"
+                  type={showPassword ? "text" : "password"}
                   required
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
                   placeholder="Enter your password"
                   className="w-full rounded-xl border border-slate-200 bg-[#F7F8FA] px-3 py-2 text-sm text-[#050505] focus:border-[#0084FF] focus:bg-white focus:outline-none dark:border-[#3A3B3C] dark:bg-[#18191A] dark:text-[#E4E6EB]"
                 />
+                <button type="button" aria-controls="login-password"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPassword(value => !value)}
+                  className="absolute inset-y-0 right-0 px-4 font-semibold text-blue-700 dark:text-blue-300">
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+                </div>
               </div>
 
               <label className="flex items-center gap-2 text-xs text-[#65676B] dark:text-[#B0B3B8]">
@@ -560,7 +572,7 @@ export function AuthModal({
                   onChange={(e) => setRememberMe(e.target.checked)}
                   className="h-4 w-4 rounded border-slate-300 text-[#0084FF] focus:ring-[#0084FF]"
                 />
-                Remember me for 7 days
+                Always remember me on this device
               </label>
 
               <div className="flex items-center justify-between text-xs">
