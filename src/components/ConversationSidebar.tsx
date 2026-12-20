@@ -15,7 +15,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   filterConversations,
   formatShortTimestamp,
@@ -122,6 +122,7 @@ export function ConversationSidebar({
     }
   };
   const [filterMode, setFilterMode] = useState<'all' | 'unread'>('all');
+  const signOutDialog = useRef<HTMLDialogElement>(null);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
 
   const filteredConversations = useMemo(
@@ -242,7 +243,7 @@ export function ConversationSidebar({
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setMobileActionsOpen(false); onSignOut(); }}
+                  onClick={() => { setMobileActionsOpen(false); signOutDialog.current?.showModal(); }}
                   className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#050505] hover:bg-slate-100 dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
                 >
                   <LogOut className="h-5 w-5" />Sign out of this device
@@ -724,6 +725,24 @@ export function ConversationSidebar({
         </button>
 
       </nav>
+      <dialog
+        ref={signOutDialog}
+        aria-labelledby="sign-out-title"
+        className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-sm rounded-3xl bg-white p-6 text-slate-950 shadow-xl backdrop:bg-black/50 dark:bg-[#242526] dark:text-white"
+      >
+        <h2 id="sign-out-title" className="text-xl font-bold">Are you sure you want to sign out?</h2>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">This only signs you out on this device.</p>
+        <div className="mt-6 flex gap-3">
+          <button type="button" className="min-h-12 flex-1 rounded-xl bg-slate-100 font-semibold dark:bg-[#3A3B3C]"
+            onClick={() => signOutDialog.current?.close()}>Cancel</button>
+          <button type="button" className="min-h-12 flex-1 rounded-xl bg-red-600 font-semibold text-white"
+            onClick={() => {
+              if (!signOutDialog.current?.open) return;
+              signOutDialog.current.close();
+              onSignOut();
+            }}>Sign out</button>
+        </div>
+      </dialog>
     </aside>
   );
 }
