@@ -2,7 +2,7 @@ name: Chatter Uptime Monitor
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '17 */6 * * *'
   workflow_dispatch:
 
 permissions:
