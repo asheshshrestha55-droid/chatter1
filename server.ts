@@ -1303,6 +1303,9 @@ async function startServer() {
     if (typeof body.avatarUrl === 'string') {
       user.avatarUrl = body.avatarUrl.trim();
     }
+    if (typeof body.coverUrl === 'string') {
+      user.coverUrl = body.coverUrl.trim().slice(0, 2048);
+    }
     if (typeof body.showActiveStatus === 'boolean') {
       user.showActiveStatus = body.showActiveStatus;
     }
@@ -1360,6 +1363,20 @@ async function startServer() {
       .filter((n) => n.recipientId === claims.userId)
       .sort((a, b) => b.createdAt - a.createdAt);
     res.json({ notifications: items });
+  });
+
+  app.delete('/api/notifications', (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = store.getSnapshot();
+    const before = data.notifications.length;
+    data.notifications = data.notifications.filter((item) => item.recipientId !== claims.userId);
+    const deletedCount = before - data.notifications.length;
+    if (deletedCount > 0) store.persist();
+    res.json({ ok: true, deletedCount });
   });
 
   app.post('/api/notifications/read', (req, res) => {

@@ -1265,6 +1265,20 @@ export default function App() {
     });
   };
 
+  const handleClearNotificationHistory = async () => {
+    if (!authToken || !window.confirm('Clear all your notification history? This cannot be undone.')) return;
+    const response = await fetch('/api/notifications', {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    const payload = (await response.json()) as { error?: string };
+    if (!response.ok) {
+      window.alert(payload.error ?? 'Unable to clear notification history.');
+      return;
+    }
+    setNotifications([]);
+  };
+
   const handleSelectNotification = async (notif: NotificationItem) => {
     if (!notif.read && authToken) {
       setNotifications((prev) =>
@@ -1639,6 +1653,7 @@ export default function App() {
           onToggleDesktop={() => void handleToggleDesktopAlerts()}
           onTogglePush={() => void togglePush()}
           onMarkAllRead={() => void handleMarkAllNotificationsRead()}
+          onClearHistory={() => void handleClearNotificationHistory()}
           onSelectNotification={(notif) => void handleSelectNotification(notif)}
           onClose={() => setShowNotificationsDrawer(false)}
         />

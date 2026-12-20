@@ -61,7 +61,7 @@ jobs:
         run: |
           npm install --include=dev
           npm install --no-save @capacitor/android@^7.0.0
-          RELEASE_VERSION="${{ github.event.inputs.release_version || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || format('1.1.{0}', github.run_number) }}"
+          RELEASE_VERSION="${{ github.event.inputs.release_version || (contains(github.event.head_commit.message, '[release-v1.2.0]') && '1.2.0') || format('1.1.{0}', github.run_number) }}"
           VITE_APP_VERSION="${RELEASE_VERSION#v}" npm run build
 
       - name: Create Android project, sync assets, and declare call permissions
@@ -477,7 +477,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          RELEASE_VERSION: ${{ github.event.inputs.release_version || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || format('1.1.{0}', github.run_number) }}
+          RELEASE_VERSION: ${{ github.event.inputs.release_version || (contains(github.event.head_commit.message, '[release-v1.2.0]') && '1.2.0') || format('1.1.{0}', github.run_number) }}
           VERSION_CODE: ${{ github.run_number }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 --decode > android/app/chatter-release.keystore
@@ -525,7 +525,7 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ github.event.inputs.release_version || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || format('1.1.{0}', github.run_number) }}
-          name: Chatter v${{ github.event.inputs.release_version || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || format('1.1.{0}', github.run_number) }}
+          tag_name: v${{ github.event.inputs.release_version || (contains(github.event.head_commit.message, '[release-v1.2.0]') && '1.2.0') || format('1.1.{0}', github.run_number) }}
+          name: Chatter v${{ github.event.inputs.release_version || (contains(github.event.head_commit.message, '[release-v1.2.0]') && '1.2.0') || format('1.1.{0}', github.run_number) }}
           generate_release_notes: true
           files: android/app/build/outputs/apk/release/app-release.apk

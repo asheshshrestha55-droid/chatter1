@@ -23,6 +23,7 @@ export interface UserProfile {
   blockedUserIds?: string[];
   location: string;
   avatarUrl: string;
+  coverUrl?: string;
   accentColor: string;
   showActiveStatus: boolean;
   lastSeenAt: number;

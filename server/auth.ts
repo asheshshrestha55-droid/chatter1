@@ -104,6 +104,7 @@ export function sanitizeUser(user: StoredUserRecord): UserProfile {
     blockedUserIds: user.blockedUserIds ?? [],
     location: user.location,
     avatarUrl: user.avatarUrl,
+    coverUrl: user.coverUrl,
     accentColor: user.accentColor,
     showActiveStatus: user.showActiveStatus,
     lastSeenAt: user.lastSeenAt,
