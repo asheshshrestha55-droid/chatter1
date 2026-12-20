@@ -4,6 +4,9 @@ import {
   Dices,
   Image as ImageIcon,
   MessageCircle,
+  Menu,
+  UserRound,
+  X,
   Moon,
   Newspaper,
   ShieldCheck,
@@ -12,6 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { UserProfile } from '../shared/types';
+import { useState } from 'react';
 import { Avatar } from './Avatar';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -40,6 +44,7 @@ export function NavRail({
   onOpenMyProfile,
   onOpenNotifications,
 }: NavRailProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const navItems: {
     id: NavTab;
     label: string;
@@ -103,24 +108,13 @@ export function NavRail({
           })}
           <button
             type="button"
-            onClick={onOpenMyProfile}
-            aria-label="Settings"
-            title="Settings"
+            onClick={() => setMenuOpen(true)}
+            aria-label="Open menu"
+            title="Menu"
             className="flex h-11 w-11 items-center justify-center rounded-xl text-[#65676B] transition-colors hover:bg-slate-100 hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C] dark:hover:text-[#E4E6EB]"
           >
-            <Settings className="h-5 w-5" />
+            <Menu className="h-5 w-5" />
           </button>
-          <button
-            type="button"
-            onClick={() => onSelectTab('admin')}
-            aria-label="Admin"
-            aria-current={activeTab === 'admin' ? 'page' : undefined}
-            title="Admin (under Settings)"
-            className={`ml-2 flex h-9 w-9 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-[#8B5CF6] ${activeTab === 'admin' ? 'bg-[#E7F3FF] text-[#0084FF] dark:bg-[#0084FF]/20 dark:text-[#4599FF]' : 'text-[#65676B] hover:bg-slate-100 hover:text-[#050505] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]'}`}
-          >
-            <ShieldCheck className="h-4 w-4" />
-          </button>
-          <div className="my-1 h-px w-8 bg-slate-200 dark:bg-[#3A3B3C]" />
           <button
             type="button"
             onClick={() => onSelectTab('games')}
@@ -143,6 +137,30 @@ export function NavRail({
           </button>
         </div>
       </div>
+
+      {menuOpen && (
+        <div className="fixed inset-0 z-[100] flex" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setMenuOpen(false); }}>
+          <div className="h-full w-[min(320px,86vw)] overflow-y-auto border-r border-slate-200 bg-white p-4 shadow-2xl dark:border-[#3A3B3C] dark:bg-[#242526]" role="dialog" aria-modal="true" aria-label="Chatter menu">
+            <div className="mb-5 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Avatar name={currentUser.name} src={currentUser.avatarUrl} accentColor={currentUser.accentColor} size="md" />
+                <div className="min-w-0"><p className="truncate text-sm font-bold text-[#050505] dark:text-white">{currentUser.name}</p><p className="truncate text-xs text-[#65676B] dark:text-[#B0B3B8]">@{currentUser.username}</p></div>
+              </div>
+              <button type="button" onClick={() => setMenuOpen(false)} aria-label="Close menu" className="rounded-lg p-2 text-[#65676B] hover:bg-slate-100 dark:hover:bg-[#3A3B3C]"><X className="h-5 w-5" /></button>
+            </div>
+            <div className="space-y-1">
+              <button type="button" onClick={() => { setMenuOpen(false); onOpenMyProfile(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#050505] hover:bg-slate-100 dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"><UserRound className="h-5 w-5" />My profile & account</button>
+              <button type="button" onClick={() => { setMenuOpen(false); onOpenNotifications(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#050505] hover:bg-slate-100 dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"><Bell className="h-5 w-5" />Notifications{unreadNotifications > 0 ? ` (${unreadNotifications})` : ''}</button>
+              <button type="button" onClick={onToggleTheme} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#050505] hover:bg-slate-100 dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]">{isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}{isDark ? 'Light appearance' : 'Dark appearance'}</button>
+              <div className="my-3 border-t border-slate-200 dark:border-[#3A3B3C]" />
+              <p className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-[#65676B] dark:text-[#B0B3B8]">More</p>
+              <button type="button" onClick={() => { setMenuOpen(false); onSelectTab('admin'); }} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-[#3A3B3C] ${activeTab === 'admin' ? 'text-[#0084FF]' : 'text-[#050505] dark:text-[#E4E6EB]'}`}><ShieldCheck className="h-5 w-5" />Admin dashboard</button>
+              <div className="px-3 pt-2"><PWAInstallButton variant="rail" /></div>
+            </div>
+          </div>
+          <button type="button" aria-label="Close menu backdrop" className="flex-1 cursor-default" onClick={() => setMenuOpen(false)} />
+        </div>
+      )}
 
       <div className="flex flex-col items-center gap-2.5">
         <PWAInstallButton variant="rail" />
