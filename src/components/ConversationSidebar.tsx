@@ -7,7 +7,6 @@ import {
   Moon,
   Newspaper,
   Search,
-  ShieldCheck,
   Dices,
   SquarePen,
   Sun,
@@ -685,19 +684,7 @@ export function ConversationSidebar({
           <Dices className="h-4.5 w-4.5" />
           <span>Games</span>
         </button>
-        <button
-          type="button"
-          onClick={() => onSelectTab('admin')}
-          aria-current={activeTab === 'admin' ? 'page' : undefined}
-          className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-semibold ${
-            activeTab === 'admin'
-              ? 'text-[#0084FF]'
-              : 'text-[#65676B] dark:text-[#B0B3B8]'
-          }`}
-        >
-          <ShieldCheck className="h-4.5 w-4.5" />
-          <span>Admin</span>
-        </button>
+
       </nav>
     </aside>
   );
