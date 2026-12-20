@@ -4,6 +4,7 @@ import {
   Image as ImageIcon,
   KeyRound,
   MessageCircle,
+  Menu,
   Moon,
   Newspaper,
   Search,
@@ -104,6 +105,7 @@ export function ConversationSidebar({
     }
   };
   const [filterMode, setFilterMode] = useState<'all' | 'unread'>('all');
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
 
   const filteredConversations = useMemo(
     () =>
@@ -171,7 +173,7 @@ export function ConversationSidebar({
       className="flex h-full w-full md:w-[348px] lg:w-[360px] shrink-0 flex-col border-r border-slate-200 bg-white dark:border-[#3A3B3C] dark:bg-[#242526]"
     >
       {/* Top Header */}
-      <div className="mobile-header-safe flex items-center justify-between pb-2">
+      <div className="mobile-header-safe relative flex items-center justify-between pb-2">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -192,46 +194,59 @@ export function ConversationSidebar({
           </h1>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <PWAInstallButton variant="compact" />
+        <div className="relative shrink-0 md:hidden">
           <button
             type="button"
-            onClick={onOpenNotifications}
-            aria-label={`Open notifications${unreadNotifications > 0 ? ` (${unreadNotifications} unread)` : ''}`}
-            className="md:hidden relative flex h-9 w-9 items-center justify-center rounded-full bg-[#F0F2F5] text-[#050505] transition-colors hover:bg-slate-200 dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
+            onClick={() => setMobileActionsOpen((open) => !open)}
+            aria-label="Open quick actions menu"
+            aria-expanded={mobileActionsOpen}
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F0F2F5] text-[#050505] transition-colors hover:bg-slate-200 dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
           >
-            <Bell className="h-4 w-4" />
-            {unreadNotifications > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#DC2626] px-1 text-[10px] font-bold text-white tabular-nums">
-                {unreadNotifications > 9 ? '9+' : unreadNotifications}
-              </span>
-            )}
+            {mobileActionsOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
-          <button
-            type="button"
-            onClick={onOpenAuthModal}
-            aria-label="Sign in, create account, or reset password"
-            className="md:hidden flex h-9 w-9 items-center justify-center rounded-full bg-[#F0F2F5] text-[#050505] transition-colors hover:bg-slate-200 dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
-          >
-            <KeyRound className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="md:hidden flex h-9 w-9 items-center justify-center rounded-full bg-[#F0F2F5] text-[#050505] transition-colors hover:bg-slate-200 dark:bg-[#3A3B3C] dark:text-[#E4E6EB]"
-          >
-            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={onOpenNewConversation}
-            aria-label="New message"
-            title="New message"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F0F2F5] text-[#050505] transition-colors hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-[#0084FF] dark:bg-[#3A3B3C] dark:text-[#E4E6EB] dark:hover:bg-[#4E4F50]"
-          >
-            <SquarePen className="h-4 w-4" />
-          </button>
+          {mobileActionsOpen && (
+            <>
+              <button
+                type="button"
+                aria-label="Close quick actions menu"
+                className="fixed inset-0 z-40 cursor-default"
+                onClick={() => setMobileActionsOpen(false)}
+              />
+              <div className="absolute right-0 top-12 z-50 w-64 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl dark:border-[#3A3B3C] dark:bg-[#242526]">
+                <div className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-[#65676B] dark:text-[#B0B3B8]">Quick actions</div>
+                <div className="px-2 py-1"><PWAInstallButton variant="compact" /></div>
+                <button
+                  type="button"
+                  onClick={() => { setMobileActionsOpen(false); onOpenNotifications(); }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#050505] hover:bg-slate-100 dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                >
+                  <span className="relative"><Bell className="h-5 w-5" />{unreadNotifications > 0 && <span className="absolute -right-2 -top-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#DC2626] px-1 text-[10px] font-bold text-white">{unreadNotifications > 9 ? '9+' : unreadNotifications}</span>}</span>
+                  Notifications
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMobileActionsOpen(false); onOpenAuthModal(); }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#050505] hover:bg-slate-100 dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                >
+                  <KeyRound className="h-5 w-5" />Sign in / Account
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMobileActionsOpen(false); onToggleTheme(); }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#050505] hover:bg-slate-100 dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                >
+                  {isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}{isDark ? 'Light appearance' : 'Dark appearance'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMobileActionsOpen(false); onOpenNewConversation(); }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#050505] hover:bg-slate-100 dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
+                >
+                  <SquarePen className="h-5 w-5" />New message
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
