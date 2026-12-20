@@ -369,25 +369,32 @@ export function CallOverlay({
           ? 'flex h-full w-full flex-col overflow-hidden bg-black'
           : 'w-full max-w-3xl overflow-hidden rounded-3xl border border-white/10 bg-[#17191f] text-white shadow-2xl'
       }>
-        <header className={`flex items-center justify-between gap-3 px-4 py-3 ${isFullScreen ? 'border-b border-white/10 bg-[#17191f] sm:px-6' : ''}`}>
-          <div className="min-w-0">
-            <h2 className="truncate text-base font-semibold">{call.media === 'video' ? 'Video call' : 'Voice call'} · {peerName}</h2>
-            <p className="text-xs text-white/65">{call.status === 'incoming' ? 'Incoming call' : call.status === 'calling' ? 'Calling…' : connectionState}</p>
+        <header
+          className={`flex w-full min-w-0 items-center justify-between gap-3 border-b border-white/10 bg-[#17191f]/95 px-3 py-3 text-white backdrop-blur-md sm:px-5 ${isFullScreen ? '' : ''}`}
+          style={isFullScreen ? {
+            paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.75rem)',
+            paddingLeft: 'max(0.75rem, env(safe-area-inset-left, 0px))',
+            paddingRight: 'max(0.75rem, env(safe-area-inset-right, 0px))',
+          } : undefined}
+        >
+          <div className="min-w-0 flex-1 pr-1">
+            <h2 className="truncate text-sm font-semibold leading-5 sm:text-base">{call.media === 'video' ? 'Video call' : 'Voice call'} · {peerName}</h2>
+            <p className="truncate text-xs leading-4 text-white/65" aria-live="polite">{call.status === 'incoming' ? 'Incoming call' : call.status === 'calling' ? 'Calling…' : connectionState}</p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center justify-end gap-1.5 sm:gap-2">
             {call.media === 'video' && call.status === 'accepted' && (
               <>
                 {isMinimized ? (
-                  <button type="button" onClick={() => { setIsMinimized(false); setIsFullScreen(true); }} className="rounded-full bg-white/10 px-3 py-2 text-xs font-semibold hover:bg-white/20">Open</button>
+                  <button type="button" onClick={() => { setIsMinimized(false); setIsFullScreen(true); }} className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">Open</button>
                 ) : (
                   <>
-                    {isFullScreen && <button type="button" onClick={() => setIsFullScreen(false)} className="rounded-full bg-white/10 px-3 py-2 text-xs font-semibold hover:bg-white/20">Back</button>}
-                    <button type="button" onClick={() => { setIsMinimized(true); setIsFullScreen(false); }} aria-label="Minimize video call" className="rounded-full bg-white/10 px-3 py-2 text-xs font-semibold hover:bg-white/20">Minimize</button>
+                    {isFullScreen && <button type="button" onClick={() => setIsFullScreen(false)} className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">Back</button>}
+                    <button type="button" onClick={() => { setIsMinimized(true); setIsFullScreen(false); }} aria-label="Minimize video call" className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">Minimize</button>
                   </>
                 )}
               </>
             )}
-            <button type="button" onClick={() => call.status === 'incoming' ? onDecline() : call.status === 'calling' || call.status === 'accepted' ? onEnd() : onClose()} aria-label="Close call window" className="rounded-full px-3 py-1.5 text-sm text-white/75 hover:bg-white/10">{isMinimized ? 'End' : 'Close'}</button>
+            <button type="button" onClick={() => call.status === 'incoming' ? onDecline() : call.status === 'calling' || call.status === 'accepted' ? onEnd() : onClose()} aria-label="Close call window" className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl bg-white/10 px-3 text-xs font-semibold text-white/80 hover:bg-red-500/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">{isMinimized ? 'End' : 'Close'}</button>
           </div>
         </header>
 
@@ -414,7 +421,7 @@ export function CallOverlay({
         {!isMinimized && callError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-200 sm:mx-6">{callError}</p>}
         {!isMinimized && mediaError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-200 sm:mx-6">{mediaError}</p>}
 
-        <footer className={`flex flex-wrap items-center justify-center gap-3 px-4 ${isMinimized ? 'py-2' : 'py-5'}`}>
+        <footer className={`flex flex-wrap items-center justify-center gap-3 px-4 ${isMinimized ? 'py-2' : 'py-5'} ${isFullScreen ? 'pb-safe' : ''}`}>
           {call.status === 'incoming' ? (
             <>
               <button type="button" onClick={onAccept} className="rounded-full bg-green-600 px-6 py-3 text-sm font-semibold hover:bg-green-500">Accept</button>
