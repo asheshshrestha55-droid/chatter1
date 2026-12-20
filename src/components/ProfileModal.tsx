@@ -96,19 +96,6 @@ export function ProfileModal({
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    setName(profile.name);
-    setUsername(profile.username);
-    setEmail(profile.email);
-    setBio(profile.bio);
-    setStatusText(profile.statusText);
-    setRole(profile.role);
-    setLocation(profile.location);
-    setAvatarUrl(profile.avatarUrl);
-    setCoverUrl(profile.coverUrl ?? '');
-    setShowActiveStatus(profile.showActiveStatus);
-  }, [profile]);
-
-  useEffect(() => {
     setErrorMsg(null);
     setSavedNotice(false);
     setPwError(null);
