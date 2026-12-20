@@ -241,12 +241,12 @@ export function NewsFeed({
   return (
     <main
       aria-label="Chatter News Feed"
-      className="chat-scroll flex-1 overflow-y-auto bg-[#F0F2F5] px-3 py-4 sm:px-4 sm:py-6 dark:bg-[#18191A]"
+      className="chat-scroll flex-1 overflow-y-auto bg-[#F0F2F5] px-2 py-3 sm:px-5 sm:py-6 dark:bg-[#18191A]"
     >
-      <div className="mx-auto max-w-2xl space-y-4 sm:space-y-5">
+      <div className="mx-auto w-full max-w-2xl space-y-4 sm:space-y-5">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-[#050505] dark:text-[#E4E6EB]">
+            <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#050505] dark:text-[#E4E6EB]">
               News Feed
             </h1>
             <p className="text-xs text-[#65676B] dark:text-[#B0B3B8]">
@@ -478,7 +478,7 @@ export function NewsFeed({
               return (
                 <article
                   key={post.id}
-                  className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-[#3A3B3C] dark:bg-[#242526]"
+                  className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-[#3A3B3C] dark:bg-[#242526]"
                 >
                   {/* Author Header */}
                   <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2">
@@ -640,7 +640,7 @@ export function NewsFeed({
                             }
                             loading="lazy"
                             decoding="async"
-                            className="max-h-[460px] w-full object-cover"
+                            className="max-h-[560px] w-full object-cover"
                           />
                         </button>
                       )}
