@@ -204,6 +204,11 @@ select:focus-visible {
   transform: scale(0.975);
 }
 
+/* Keep mobile navigation tabs the same size while switching views. */
+.mobile-tab-button:active {
+  transform: none;
+}
+
 @media (hover: hover) and (pointer: fine) {
   :where(button, [role="button"]):not(:disabled):hover {
     filter: brightness(0.985);
