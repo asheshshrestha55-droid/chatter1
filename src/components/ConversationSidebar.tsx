@@ -85,21 +85,21 @@ export function ConversationSidebar({
   unreadNotifications,
   onOpenNotifications,
 }: ConversationSidebarProps) {
-  const [pinnedConversationIds, setPinnedConversationIds] = useState<string[]>(() => {
+  const [pinnedVersion, setPinnedVersion] = useState(0);
+  const pinnedConversationIds = useMemo(() => {
     try {
       const saved = localStorage.getItem('chatter:pinned:' + currentUser.id);
       return saved ? JSON.parse(saved) as string[] : [];
     } catch {
       return [];
     }
-  });
-  useEffect(() => {
-    localStorage.setItem('chatter:pinned:' + currentUser.id, JSON.stringify(pinnedConversationIds));
-  }, [currentUser.id, pinnedConversationIds]);
+  }, [currentUser.id, pinnedVersion]);
   const togglePinnedConversation = (conversationId: string) => {
-    setPinnedConversationIds((previous) => previous.includes(conversationId)
-      ? previous.filter((id) => id !== conversationId)
-      : [...previous, conversationId]);
+    const next = pinnedConversationIds.includes(conversationId)
+      ? pinnedConversationIds.filter((id) => id !== conversationId)
+      : [...pinnedConversationIds, conversationId];
+    localStorage.setItem('chatter:pinned:' + currentUser.id, JSON.stringify(next));
+    setPinnedVersion((version) => version + 1);
   };
   const [searchQuery, setSearchQuery] = useState('');
   const [emailSearchQuery, setEmailSearchQuery] = useState('');
