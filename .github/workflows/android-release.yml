@@ -160,7 +160,7 @@ jobs:
                       android:windowSoftInputMode="adjustResize"
                       android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation" />
               '''
-              xml = xml.replace('</application>', bubble_activity_manifest + '\\n</application>', 1)
+              xml = xml.replace('</application>', bubble_activity_manifest + '\n</application>', 1)
           # Replace the Capacitor FCM service with one that can create native bubbles
           # while still forwarding push events to the Capacitor plugin.
           if 'android:name="com.capacitorjs.plugins.pushnotifications.ChatterMessagingService"' not in xml:
