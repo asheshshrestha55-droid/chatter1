@@ -6,6 +6,7 @@ services:
     buildCommand: npm install --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
     envVars:
       - key: NODE_ENV
         value: production
