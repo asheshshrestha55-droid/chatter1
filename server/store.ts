@@ -137,6 +137,7 @@ export class MessengerStore {
     });
 
     try {
+      await pool.query("CREATE TABLE IF NOT EXISTS chatter_profile_photos (photo_id UUID PRIMARY KEY, owner_id TEXT NOT NULL, jpeg BYTEA NOT NULL)");
       await pool.query(`
         CREATE TABLE IF NOT EXISTS chatter_state (
           id SMALLINT PRIMARY KEY CHECK (id = 1),
@@ -250,6 +251,32 @@ export class MessengerStore {
 
   public getSnapshot(): MessengerStoreData {
     return this.data;
+  }
+
+  public async readPhoto(id: string): Promise<Buffer | undefined> {
+    const result = await this.pool.query('SELECT jpeg FROM chatter_profile_photos WHERE photo_id = $1', [id]);
+    return result.rows[0]?.jpeg;
+  }
+
+  public async savePhoto(user: StoredUserRecord, id: string, jpeg: Buffer | null) {
+    if (jpeg) await this.pool.query(
+      'INSERT INTO chatter_profile_photos (photo_id, owner_id, jpeg) VALUES ($1,$2,$3)',
+      [id, user.id, jpeg]
+    );
+    const previous = user.avatarUrl;
+    const next = jpeg ? '/api/profile-photos/' + id : '';
+    user.avatarUrl = next;
+    try {
+      this.persist();
+      await this.flush();
+    } catch (error) {
+      if (user.avatarUrl === next) user.avatarUrl = previous;
+      throw error;
+    }
+    const old = previous?.match(/^\/api\/profile-photos\/([a-f0-9-]{36})$/);
+    if (old) await this.pool.query(
+      'DELETE FROM chatter_profile_photos WHERE owner_id = $1 AND photo_id = $2', [user.id, old[1]]
+    ).catch(() => console.warn('Old profile photo cleanup deferred'));
   }
 
   public persist(): void {

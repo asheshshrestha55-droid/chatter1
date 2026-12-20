@@ -34,8 +34,8 @@ export function Avatar({
   size = 'md',
   isOnline = false,
 }: SingleAvatarProps) {
-  const [imgFailed, setImgFailed] = useState(false);
-  const showImage = Boolean(src && src.trim().length > 0 && !imgFailed);
+  const [failedSrc, setFailedSrc] = useState<string>();
+  const showImage = Boolean(src && src.trim().length > 0 && src !== failedSrc);
 
   return (
     <span className={`relative inline-flex shrink-0 ${SIZE_CLASSES[size]}`}>
@@ -44,7 +44,7 @@ export function Avatar({
           src={src}
           alt={name}
           referrerPolicy="no-referrer"
-          onError={() => setImgFailed(true)}
+          onError={() => setFailedSrc(src)}
           className="h-full w-full rounded-full object-cover bg-slate-200 dark:bg-slate-700"
         />
       ) : (

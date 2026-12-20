@@ -1222,6 +1222,39 @@ async function startServer() {
     });
   });
 
+  app.get('/api/profile-photos/:id', async (req, res) => {
+    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(req.params.id)) return res.sendStatus(404);
+    try {
+      const jpeg = await store.readPhoto(req.params.id);
+      if (!jpeg) return res.sendStatus(404);
+      res.set('X-Content-Type-Options', 'nosniff').type('image/jpeg').send(jpeg);
+    } catch { res.sendStatus(503); }
+  });
+
+  app.put('/api/profile-photo', async (req, res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) return res.status(401).json({ error: 'Please sign in again.' });
+    const user = store.getSnapshot().users.find(u => u.id === claims.userId);
+    if (!user) return res.status(404).json({ error: 'Profile not found.' });
+    const value = req.body?.photo;
+    let bytes: Buffer | null = null;
+    if (value !== null) {
+      if (typeof value !== 'string' || value.length > 700000 || !value.startsWith('data:image/jpeg;base64,')) {
+        return res.status(400).json({ error: 'Choose a smaller photo.' });
+      }
+      bytes = Buffer.from(value.slice(23), 'base64');
+      if (bytes.length < 4 || bytes.readUInt16BE(0) !== 0xffd8 || bytes.readUInt16BE(bytes.length-2) !== 0xffd9) {
+        return res.status(400).json({ error: 'Invalid photo. Try a different image.' });
+      }
+    }
+    try {
+      await store.savePhoto(user, crypto.randomUUID(), bytes);
+      const updated = sanitizeUser(user);
+      broadcast({ type: 'user:updated', payload: { user: updated } });
+      res.json({ user: updated });
+    } catch { res.status(503).json({ error: 'Photo could not be saved. Please retry.' }); }
+  });
+
   // --- User Profiles & Blocking ---
 
   app.patch('/api/users/:id', (req, res) => {

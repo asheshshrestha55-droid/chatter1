@@ -93,3 +93,25 @@ export async function uploadImageFile(
   }
   return resolveMediaUrl(payload.url);
 }
+
+export async function preparePhoto(file: File): Promise<string> {
+  if (file.size > 32 * 1024 * 1024) throw new Error('Choose a photo under 32 MB.');
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const size = Math.min(image.naturalWidth, image.naturalHeight);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = Math.min(512, size);
+    const ctx = canvas.getContext('2d');
+    if (!ctx || !size) throw new Error();
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, (image.naturalWidth-size)/2, (image.naturalHeight-size)/2,
+      size, size, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.85);
+  } catch {
+    throw new Error('Cannot open this photo. Try a JPG or PNG.');
+  } finally { URL.revokeObjectURL(url); }
+}

@@ -17,7 +17,7 @@ import {
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { validateProfileInput } from '../shared/chatLogic';
 import type { UserProfile } from '../shared/types';
-import { uploadImageFile } from '../utils/imageResize';
+import { preparePhoto } from '../utils/imageResize';
 import { Avatar } from './Avatar';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -106,13 +106,40 @@ export function ProfileModal({
     setNewPassword('');
   }, [profile.id]);
 
+  const [pendingPhoto, setPendingPhoto] = useState<string | null | undefined>();
+  const [photoSaved, setPhotoSaved] = useState(false);
+
+  const savePhoto = async () => {
+    if (pendingPhoto === undefined || isUploadingAvatar) return;
+    setIsUploadingAvatar(true);
+    setErrorMsg(null);
+    try {
+      if (!authToken) throw new Error('Sign in again to save your photo.');
+      const response = await fetch('/api/profile-photo', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + authToken },
+        body: JSON.stringify({photo: pendingPhoto}),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.user) throw new Error(result?.error || 'Photo not saved. Tap Save photo to retry.');
+      setAvatarUrl(result.user.avatarUrl);
+      setPendingPhoto(undefined);
+      setPhotoSaved(true);
+      onProfileUpdated(result.user);
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'Unable to save photo.');
+    } finally { setIsUploadingAvatar(false); }
+  };
+
   const handleAvatarUpload = async (file: File | undefined) => {
     if (!file) return;
     setErrorMsg(null);
     setIsUploadingAvatar(true);
     try {
       if (!authToken) throw new Error('Please sign in again before uploading a profile picture.');
-      const url = await uploadImageFile(file, 640, authToken);
+      setPhotoSaved(false); setSavedNotice(false);
+      const url = await preparePhoto(file);
+      setPendingPhoto(url);
       setAvatarUrl(url);
     } catch (err) {
       setErrorMsg(
@@ -129,6 +156,7 @@ export function ProfileModal({
     setErrorMsg(null);
     setSavedNotice(false);
 
+    if (pendingPhoto !== undefined) { setErrorMsg("Save or cancel the photo first."); return; }
     const validation = validateProfileInput({
       name,
       username,
@@ -151,7 +179,7 @@ export function ProfileModal({
         statusText: statusText.trim(),
         role: role.trim(),
         location: location.trim(),
-        avatarUrl: avatarUrl.trim(),
+
         showActiveStatus,
       });
       setSavedNotice(true);
@@ -408,9 +436,7 @@ export function ProfileModal({
                       ref={avatarInputRef}
                       type="file"
                       accept="image/png,image/jpeg,image/webp,image/gif"
-                      onChange={(e) =>
-                        void handleAvatarUpload(e.target.files?.[0])
-                      }
+                      onChange={(e) => { void handleAvatarUpload(e.target.files?.[0]); e.target.value = ""; }}
                       aria-label="Upload profile photo"
                       className="hidden"
                     />
@@ -428,16 +454,16 @@ export function ProfileModal({
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-[#050505] dark:text-[#E4E6EB]">
                       {isUploadingAvatar
-                        ? 'Uploading photo...'
+                        ? 'Processing photo...'
                         : 'Profile photo'}
                     </p>
                     <p className="text-xs text-[#65676B] dark:text-[#B0B3B8]">
-                      Upload an image or clear it to use initials.
+                      Tap the camera to choose a photo.
                     </p>
                     {avatarUrl && (
                       <button
                         type="button"
-                        onClick={() => setAvatarUrl('')}
+                        disabled={isUploadingAvatar} onClick={() => { setAvatarUrl(""); setPendingPhoto(null); setPhotoSaved(false); setSavedNotice(false); }}
                         className="mt-1 text-xs font-medium text-[#E11D48] hover:underline"
                       >
                         Remove photo
@@ -446,6 +472,15 @@ export function ProfileModal({
                   </div>
                 </div>
 
+                {pendingPhoto !== undefined && <div className="flex gap-4">
+                  <button type="button" className="rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white" disabled={isUploadingAvatar} onClick={savePhoto}>
+                    {isUploadingAvatar ? 'Saving…' : pendingPhoto ? 'Save photo' : 'Confirm removal'}
+                  </button>
+                  <button type="button" disabled={isUploadingAvatar} onClick={() => {
+                    setPendingPhoto(undefined); setAvatarUrl(profile.avatarUrl); setErrorMsg(null);
+                  }}>Cancel</button>
+                </div>}
+                {photoSaved && <p role="status" className="text-sm text-emerald-600">Photo saved</p>}
                 {errorMsg && (
                   <div
                     role="alert"
