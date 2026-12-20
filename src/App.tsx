@@ -1524,9 +1524,7 @@ export default function App() {
               onOpenNewConversation={() => setShowNewConversationModal(true)}
               onOpenUserProfile={(user) => setProfileModalUserId(user.id)}
               onOpenMyProfile={() => setProfileModalUserId(currentUser.id)}
-              onOpenAuthModal={() =>
-                setAuthModalState({ open: true, tab: 'register' })
-              }
+              onSignOut={() => handleSwitchUser(currentUser)}
               onOpenImageLightbox={(msg) => setLightboxMessage(msg)}
               isDark={isDark}
               onToggleTheme={() => setIsDark((prev) => !prev)}

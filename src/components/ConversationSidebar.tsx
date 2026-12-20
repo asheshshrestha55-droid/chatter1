@@ -2,7 +2,7 @@ import {
   Bell,
   BellOff,
   Image as ImageIcon,
-  KeyRound,
+  LogOut,
   MessageCircle,
   Menu,
   Pin,
@@ -48,7 +48,7 @@ interface ConversationSidebarProps {
   onOpenNewConversation: () => void;
   onOpenUserProfile: (user: UserProfile) => void;
   onOpenMyProfile: () => void;
-  onOpenAuthModal: () => void;
+  onSignOut: () => void;
   onOpenImageLightbox: (msg: Message) => void;
   isDark: boolean;
   onToggleTheme: () => void;
@@ -77,7 +77,7 @@ export function ConversationSidebar({
   onOpenNewConversation,
   onOpenUserProfile,
   onOpenMyProfile,
-  onOpenAuthModal,
+  onSignOut,
   onOpenImageLightbox,
   isDark,
   onToggleTheme,
@@ -242,10 +242,10 @@ export function ConversationSidebar({
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setMobileActionsOpen(false); onOpenAuthModal(); }}
+                  onClick={() => { setMobileActionsOpen(false); onSignOut(); }}
                   className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#050505] hover:bg-slate-100 dark:text-[#E4E6EB] dark:hover:bg-[#3A3B3C]"
                 >
-                  <KeyRound className="h-5 w-5" />Sign in / Account
+                  <LogOut className="h-5 w-5" />Sign out of this device
                 </button>
                 <button
                   type="button"
