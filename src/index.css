@@ -204,9 +204,21 @@ select:focus-visible {
   transform: scale(0.975);
 }
 
-/* Keep mobile navigation tabs the same size while switching views. */
-.mobile-tab-button:active {
-  transform: none;
+/* Keep every mobile navigation tab and icon fixed-size while tapping or switching views. */
+.mobile-tab-button,
+.mobile-tab-button:active,
+.mobile-tab-button:focus,
+.mobile-tab-button:focus-visible {
+  transform: none !important;
+  transition-property: color, background-color, border-color, box-shadow, opacity;
+}
+
+.mobile-tab-button svg {
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px;
+  min-height: 24px;
+  flex: 0 0 24px;
 }
 
 @media (hover: hover) and (pointer: fine) {
