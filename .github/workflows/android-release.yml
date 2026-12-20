@@ -142,22 +142,25 @@ jobs:
           xml = manifest.read_text()
           if 'xmlns:tools=' not in xml:
               xml = xml.replace('<manifest ', '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
-          # Use the existing Capacitor MainActivity as the bubble Activity.
-          # Reusing its WebView preserves the signed-in React runtime and loaded app state.
-          main_activity_match = re.search(r'<activity\b(?=[^>]*android:name="\.MainActivity")[^>]*>', xml, re.S)
-          if not main_activity_match:
-              raise SystemExit("Could not find the generated Capacitor MainActivity in AndroidManifest.xml")
-          activity_tag = main_activity_match.group(0)
-          required_attributes = {
-              "android:allowEmbedded": 'android:allowEmbedded="true"',
-              "android:resizeableActivity": 'android:resizeableActivity="true"',
-              "android:hardwareAccelerated": 'android:hardwareAccelerated="true"',
-              "android:windowSoftInputMode": 'android:windowSoftInputMode="adjustResize"',
-          }
-          for attribute, declaration in required_attributes.items():
-              if attribute not in activity_tag:
-                  activity_tag = activity_tag[:-1] + " " + declaration + ">"
-          xml = xml[:main_activity_match.start()] + activity_tag + xml[main_activity_match.end():]
+          # Register a dedicated embedded Activity for each conversation bubble.
+          # Do not reuse MainActivity: Android must be able to host the chat in its own
+          # resizable bubble window while the normal app remains a separate Activity.
+          if 'android:name="app.chatter.messenger.BubbleActivity"' not in xml:
+              bubble_activity_manifest = '''
+                  <activity
+                      android:name="app.chatter.messenger.BubbleActivity"
+                      android:label="Chatter"
+                      android:theme="@style/AppTheme.NoActionBar"
+                      android:exported="false"
+                      android:launchMode="standard"
+                      android:documentLaunchMode="always"
+                      android:allowEmbedded="true"
+                      android:resizeableActivity="true"
+                      android:hardwareAccelerated="true"
+                      android:windowSoftInputMode="adjustResize"
+                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation" />
+              '''
+              xml = xml.replace('</application>', bubble_activity_manifest + '\\n</application>', 1)
           # Replace the Capacitor FCM service with one that can create native bubbles
           # while still forwarding push events to the Capacitor plugin.
           if 'android:name="com.capacitorjs.plugins.pushnotifications.ChatterMessagingService"' not in xml:
@@ -261,7 +264,7 @@ jobs:
           import android.graphics.drawable.Icon;
           import android.net.Uri;
           import android.os.Build;
-          import app.chatter.messenger.MainActivity;
+          import app.chatter.messenger.BubbleActivity;
           import androidx.annotation.NonNull;
           import com.google.firebase.messaging.FirebaseMessagingService;
           import com.google.firebase.messaging.RemoteMessage;
@@ -309,11 +312,11 @@ jobs:
                   if (title == null || title.isEmpty()) title = "Chatter";
                   if (body == null || body.isEmpty()) body = "You have a new message";
 
-                  // Reuse the main Capacitor activity instead of starting a second WebView.
-                  Intent bubbleIntent = new Intent(this, MainActivity.class);
-                  bubbleIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK |
-                      Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                  bubbleIntent.setAction("app.chatter.messenger.OPEN_BUBBLE");
+                  // Each conversation gets its own embedded BubbleActivity instance.
+                  // Avoid NEW_TASK/CLEAR_TOP/SINGLE_TOP: those flags can redirect the
+                  // bubble into the regular full-screen app Activity.
+                  Intent bubbleIntent = new Intent(this, BubbleActivity.class);
+                  bubbleIntent.setAction(Intent.ACTION_VIEW);
                   bubbleIntent.setData(Uri.parse("chatter://conversation/" + Uri.encode(conversationId)));
                   bubbleIntent.putExtra("conversationId", conversationId);
                   int flags = PendingIntent.FLAG_UPDATE_CURRENT;
@@ -351,6 +354,7 @@ jobs:
                       if (iconResource == 0) iconResource = android.R.drawable.sym_action_chat;
                       Icon bubbleIcon = Icon.createWithResource(this, iconResource);
                       String shortcutId = "chatter_" + Integer.toHexString(conversationId.hashCode());
+                      boolean shortcutPublished = false;
                       ShortcutManager shortcuts = getSystemService(ShortcutManager.class);
                       if (shortcuts != null) {
                           try {
@@ -363,14 +367,26 @@ jobs:
                                   .build();
                               shortcuts.addDynamicShortcuts(Collections.singletonList(shortcut));
                               builder.setShortcutId(shortcutId);
+                              // Android 11+ prefers a published long-lived conversation shortcut.
+                              builder.setBubbleMetadata(new Notification.BubbleMetadata.Builder(shortcutId)
+                                  .setDesiredHeight(640).build());
+                              shortcutPublished = true;
                           } catch (Exception ignored) {
-                              // A shortcut limit or OEM restriction should not block the normal alert.
+                              // Fall back to the PendingIntent bubble if shortcut publishing fails.
                           }
                       }
-                      Notification.BubbleMetadata bubble = new Notification.BubbleMetadata.Builder(
+                      if (!shortcutPublished) {
+                          builder.setBubbleMetadata(new Notification.BubbleMetadata.Builder(
+                              bubblePendingIntent, bubbleIcon
+                          ).setDesiredHeight(640).build());
+                      }
+                  } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      int iconResource = getApplicationInfo().icon;
+                      if (iconResource == 0) iconResource = android.R.drawable.sym_action_chat;
+                      Icon bubbleIcon = Icon.createWithResource(this, iconResource);
+                      builder.setBubbleMetadata(new Notification.BubbleMetadata.Builder(
                           bubblePendingIntent, bubbleIcon
-                      ).setDesiredHeight(640).build();
-                      builder.setBubbleMetadata(bubble);
+                      ).setDesiredHeight(640).build());
                   }
 
                   manager.notify(requestCode, builder.build());
@@ -435,65 +451,22 @@ jobs:
               }
           }
           ''')
+          # Keep the launcher Activity focused on the normal full-screen app.
           main_activity = java_dir / "MainActivity.java"
           main_activity.write_text(r'''
           package app.chatter.messenger;
 
-          import android.content.Intent;
-          import android.os.Bundle;
-          import android.os.Handler;
-          import android.os.Looper;
-          import android.webkit.WebView;
-          import org.json.JSONObject;
-          import com.getcapacitor.Bridge;
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
-              private final Handler bubbleHandler = new Handler(Looper.getMainLooper());
-              private int bubbleIntentAttempts = 0;
-
               @Override
-              public void onCreate(Bundle savedInstanceState) {
+              public void onCreate(android.os.Bundle savedInstanceState) {
                   registerPlugin(BubblePermissionPlugin.class);
                   super.onCreate(savedInstanceState);
-                  deliverBubbleIntent(getIntent());
-              }
-
-              @Override
-              protected void onNewIntent(Intent intent) {
-                  super.onNewIntent(intent);
-                  setIntent(intent);
-                  bubbleIntentAttempts = 0;
-                  deliverBubbleIntent(intent);
-              }
-
-              private void deliverBubbleIntent(Intent intent) {
-                  if (intent == null || !"app.chatter.messenger.OPEN_BUBBLE".equals(intent.getAction())) return;
-                  String conversationId = intent.getStringExtra("conversationId");
-                  if (conversationId == null || conversationId.isEmpty()) return;
-                  Bridge bridge = getBridge();
-                  if (bridge == null || bridge.getWebView() == null) {
-                      retryBubbleIntent(intent);
-                      return;
-                  }
-                  WebView webView = bridge.getWebView();
-                  String script = "(function(){if(document.readyState !== 'complete') return false;"
-                      + "localStorage.setItem('chatter_bubble_conversation', "
-                      + JSONObject.quote(conversationId) + ");"
-                      + "window.dispatchEvent(new Event('chatter:bubble-open'));return true;})()";
-                  webView.evaluateJavascript(script, value -> {
-                      if (!"true".equals(value)) retryBubbleIntent(intent);
-                  });
-              }
-
-              private void retryBubbleIntent(Intent intent) {
-                  if (bubbleIntentAttempts++ < 80) {
-                      bubbleHandler.postDelayed(() -> deliverBubbleIntent(intent), 250);
-                  }
               }
           }
           ''')
-          print("Generated native Chatter bubble activity, FCM service, and permission bridge.")
+          print("Generated dedicated Chatter BubbleActivity, FCM service, and permission bridge.")
           PY
 
       - name: Configure release signing and version
