@@ -5,6 +5,7 @@ import {
   KeyRound,
   MessageCircle,
   Menu,
+  Pin,
   Moon,
   Newspaper,
   Search,
@@ -14,7 +15,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   filterConversations,
   formatShortTimestamp,
@@ -84,6 +85,22 @@ export function ConversationSidebar({
   unreadNotifications,
   onOpenNotifications,
 }: ConversationSidebarProps) {
+  const [pinnedConversationIds, setPinnedConversationIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('chatter:pinned:' + currentUser.id);
+      return saved ? JSON.parse(saved) as string[] : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('chatter:pinned:' + currentUser.id, JSON.stringify(pinnedConversationIds));
+  }, [currentUser.id, pinnedConversationIds]);
+  const togglePinnedConversation = (conversationId: string) => {
+    setPinnedConversationIds((previous) => previous.includes(conversationId)
+      ? previous.filter((id) => id !== conversationId)
+      : [...previous, conversationId]);
+  };
   const [searchQuery, setSearchQuery] = useState('');
   const [emailSearchQuery, setEmailSearchQuery] = useState('');
   const [emailSearchResult, setEmailSearchResult] = useState<UserProfile | null>(null);
@@ -383,7 +400,7 @@ export function ConversationSidebar({
               </div>
             ) : (
               <ul className="space-y-0.5" role="list">
-                {filteredConversations.map((conv) => {
+                {[...filteredConversations].sort((a, b) => Number(pinnedConversationIds.includes(b.id)) - Number(pinnedConversationIds.includes(a.id))).map((conv) => {
                   const display = getConversationDisplay(
                     conv,
                     currentUser.id,
@@ -397,6 +414,7 @@ export function ConversationSidebar({
                     currentUser.id
                   );
                   const isSelected = conv.id === selectedConversationId;
+                  const isPinned = pinnedConversationIds.includes(conv.id);
                   const isMuted = conv.mutedBy.includes(currentUser.id);
                   const typingUsers = (typingByConv[conv.id] ?? []).filter(
                     (id) => id !== currentUser.id
@@ -432,12 +450,13 @@ export function ConversationSidebar({
 
                   return (
                     <li key={conv.id}>
+                      <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => onSelectConversation(conv.id)}
                         aria-label={`Open conversation with ${display.title}${unreadCount > 0 ? `, ${unreadCount} unread` : ''}`}
                         aria-current={isSelected ? 'true' : undefined}
-                        className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#0084FF] ${
+                        className={`flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#0084FF] ${
                           isSelected
                             ? 'bg-[#E7F3FF] dark:bg-[#0084FF]/15'
                             : 'hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]/70'
@@ -506,6 +525,10 @@ export function ConversationSidebar({
                           </div>
                         </div>
                       </button>
+                      <button type="button" onClick={() => togglePinnedConversation(conv.id)} aria-label={isPinned ? 'Unpin ' + display.title : 'Pin ' + display.title} aria-pressed={isPinned} title={isPinned ? 'Unpin chat' : 'Pin chat'} className={'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ' + (isPinned ? 'text-[#0084FF] bg-[#E7F3FF] dark:bg-[#0084FF]/20' : 'text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]')}>
+                        <Pin className="h-4 w-4" />
+                      </button>
+                      </div>
                     </li>
                   );
                 })}
