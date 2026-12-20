@@ -1606,6 +1606,7 @@ export default function App() {
       {/* User Profile & Password Management Modal */}
       {modalProfileUser && (
         <ProfileModal
+          key={modalProfileUser.id}
           profile={modalProfileUser}
           currentUser={currentUser}
           allUsers={users}
