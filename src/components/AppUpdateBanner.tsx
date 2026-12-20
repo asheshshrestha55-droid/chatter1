@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Browser } from '@capacitor/browser';
 import { Download, X } from 'lucide-react';
 
 const RELEASES_API = 'https://api.github.com/repos/asheshshrestha55-droid/chatter1/releases/latest';
 const CURRENT_VERSION = import.meta.env.VITE_APP_VERSION || '1.0.0';
+const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 type ReleaseInfo = {
   tag_name?: string;
@@ -27,39 +30,57 @@ function compareVersions(current: string, latest: string): boolean {
 export function AppUpdateBanner() {
   const [release, setRelease] = useState<ReleaseInfo | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const [openingDownload, setOpeningDownload] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    const checkForUpdate = async () => {
-      try {
-        const response = await fetch(RELEASES_API, {
-          headers: { Accept: 'application/vnd.github+json' },
-          cache: 'no-store',
-        });
-        if (!response.ok) return;
-        const latest = (await response.json()) as ReleaseInfo;
-        if (!active || latest.draft || latest.prerelease || !latest.tag_name) return;
-        const apk = latest.assets?.find((asset) => asset.name.toLowerCase().endsWith('.apk'));
-        if (apk && compareVersions(CURRENT_VERSION, latest.tag_name)) {
-          setRelease(latest);
-        }
-      } catch {
-        // Update checks are optional; keep Chatter usable if GitHub is unavailable.
+  const checkForUpdate = useCallback(async () => {
+    // APK updates are only relevant to the installed Android app, not desktop browsers.
+    if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+    try {
+      const response = await fetch(RELEASES_API, {
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store',
+      });
+      if (!response.ok) return;
+      const latest = (await response.json()) as ReleaseInfo;
+      if (latest.draft || latest.prerelease || !latest.tag_name) return;
+      const apk = latest.assets?.find((asset) => asset.name.toLowerCase().endsWith('.apk'));
+      if (apk && compareVersions(CURRENT_VERSION, latest.tag_name)) {
+        setRelease(latest);
+        setDismissed(false);
+      } else {
+        setRelease(null);
       }
-    };
-    void checkForUpdate();
-    return () => {
-      active = false;
-    };
+    } catch {
+      // Update checks are optional; keep Chatter usable if GitHub is unavailable.
+    }
   }, []);
 
+  useEffect(() => {
+    void checkForUpdate();
+    const intervalId = window.setInterval(() => void checkForUpdate(), UPDATE_CHECK_INTERVAL_MS);
+    return () => window.clearInterval(intervalId);
+  }, [checkForUpdate]);
+
+  const openDownload = async (url: string) => {
+    setOpeningDownload(true);
+    try {
+      if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+        // Open the APK link in Android's browser so the user can download and install it.
+        await Browser.open({ url });
+      } else {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+    } catch {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } finally {
+      setOpeningDownload(false);
+    }
+  };
+
   if (!release || dismissed) return null;
-
   const releaseTag = release.tag_name;
-  if (!releaseTag) return null;
-
   const apk = release.assets?.find((asset) => asset.name.toLowerCase().endsWith('.apk'));
-  if (!apk) return null;
+  if (!releaseTag || !apk) return null;
 
   return (
     <div
@@ -75,12 +96,17 @@ export function AppUpdateBanner() {
         <p className="text-xs text-slate-600 dark:text-slate-300">
           Version {releaseTag.replace(/^v/i, '')} is ready to install.
         </p>
-        <a
-          href={apk.browser_download_url}
-          className="mt-2 inline-flex min-h-8 items-center rounded-lg bg-violet-600 px-3 text-xs font-bold text-white hover:bg-violet-700"
+        <button
+          type="button"
+          onClick={() => void openDownload(apk.browser_download_url)}
+          disabled={openingDownload}
+          className="mt-2 inline-flex min-h-8 items-center rounded-lg bg-violet-600 px-3 text-xs font-bold text-white hover:bg-violet-700 disabled:opacity-60"
         >
-          Download update
-        </a>
+          {openingDownload ? 'Opening download…' : 'Download update'}
+        </button>
+        <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+          Android will ask you to confirm installation.
+        </p>
       </div>
       <button
         type="button"
