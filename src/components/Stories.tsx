@@ -105,8 +105,8 @@ export function Stories({ authToken, currentUser, usersById, onSendReply }: Stor
   const ownStory = stories.find(story => story.authorId === currentUser.id);
 
   return (
-    <section className="w-full border-b border-slate-200 bg-white px-4 py-4 dark:border-[#3A3B3C] dark:bg-[#242526]">
-      <div className="mx-auto max-w-4xl">
+    <section className="w-full bg-white px-4 py-5 dark:bg-[#242526]">
+      <div className="mx-auto max-w-5xl">
         <div className="mb-3 flex items-center justify-between">
           <div>
             <h2 className="text-base font-bold text-[#050505] dark:text-[#E4E6EB]">Stories</h2>
@@ -118,24 +118,27 @@ export function Stories({ authToken, currentUser, usersById, onSendReply }: Stor
           </label>
         </div>
         {error && <p role="alert" className="mb-2 text-xs text-red-600">{error}</p>}
-        <div className="flex gap-4 overflow-x-auto pb-1">
-          <button type="button" onClick={() => ownStory ? void openStory(stories.findIndex(item => item.id === ownStory.id)) : fileRef.current?.click()} className="flex w-16 shrink-0 flex-col items-center gap-1.5">
-            <span className="relative rounded-full border-2 border-dashed border-[#0084FF] p-1">
-              <Avatar name={currentUser.name} src={currentUser.avatarUrl} size="lg" />
-              <span className="absolute -right-1 bottom-0 rounded-full bg-[#0084FF] p-1 text-white"><Plus className="h-3 w-3" /></span>
-            </span>
-            <span className="max-w-16 truncate text-xs text-[#65676B] dark:text-[#B0B3B8]">Your story</span>
+        <div className="flex gap-3 overflow-x-auto pb-2 [scrollbar-width:none]">
+          <button type="button" onClick={() => ownStory ? void openStory(stories.findIndex(item => item.id === ownStory.id)) : fileRef.current?.click()} className="relative h-40 w-28 shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-[#dbeafe] via-[#f5d0fe] to-[#fce7f3] text-left shadow-sm ring-1 ring-black/5 dark:from-[#263b59] dark:via-[#49314f] dark:to-[#57344a]">
+            {ownStory && <img src={ownStory.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />}
+            <span className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-black/10" />
+            <span className="absolute left-2.5 top-2.5 rounded-full border-2 border-white p-0.5 shadow"><Avatar name={currentUser.name} src={currentUser.avatarUrl} size="sm" /></span>
+            <span className="absolute bottom-2.5 left-2.5 right-2.5 text-xs font-bold text-white">{ownStory ? 'Your story' : 'Add to story'}</span>
+            {!ownStory && <span className="absolute bottom-7 left-2.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-[#0084FF] text-white"><Plus className="h-4 w-4" /></span>}
           </button>
           {stories.map((story, index) => {
             if (story.authorId === currentUser.id) return null;
             const author = usersById[story.authorId];
             if (!author) return null;
+            const viewed = story.viewerIds.includes(currentUser.id);
             return (
-              <button key={story.id} type="button" onClick={() => void openStory(index)} className="flex w-16 shrink-0 flex-col items-center gap-1.5">
-                <span className={`rounded-full p-1 ${story.viewerIds.includes(currentUser.id) ? 'border-2 border-slate-300 dark:border-slate-600' : 'bg-gradient-to-tr from-amber-400 via-pink-500 to-violet-600'}`}>
-                  <span className="block rounded-full bg-white p-0.5 dark:bg-[#242526]"><Avatar name={author.name} src={author.avatarUrl} size="lg" /></span>
+              <button key={story.id} type="button" onClick={() => void openStory(index)} className="relative h-40 w-28 shrink-0 overflow-hidden rounded-2xl bg-[#303030] text-left shadow-sm ring-1 ring-black/5">
+                <img src={story.imageUrl} alt={`Story by ${author.name}`} className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 hover:scale-105" />
+                <span className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/25" />
+                <span className={`absolute left-2 top-2 rounded-full p-[2px] ${viewed ? 'bg-white/60' : 'bg-gradient-to-tr from-amber-400 via-pink-500 to-violet-600'}`}>
+                  <span className="block rounded-full border-2 border-white"><Avatar name={author.name} src={author.avatarUrl} size="sm" /></span>
                 </span>
-                <span className="max-w-16 truncate text-xs text-[#65676B] dark:text-[#B0B3B8]">{author.name}</span>
+                <span className="absolute bottom-2.5 left-2 right-2 line-clamp-2 text-xs font-bold text-white">{author.name}</span>
               </button>
             );
           })}
