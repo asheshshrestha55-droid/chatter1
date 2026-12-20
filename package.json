@@ -35,7 +35,8 @@
     "web-push": "^4.0.0",
     "ws": "^8.23.3",
     "@capacitor/push-notifications": "^7.0.0",
-    "@capacitor/status-bar": "^7.0.0"
+    "@capacitor/status-bar": "^7.0.0",
+    "@capacitor/browser": "^7.0.0"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",
