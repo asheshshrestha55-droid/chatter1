@@ -198,6 +198,7 @@ export interface VoicePacket {
 export interface LudoRoom {
   sprint?: boolean;
   lastRoll?: number;
+  rollId?: number;
   id: string;
   code: string;
   hostId: string;

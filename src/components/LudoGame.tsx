@@ -99,6 +99,17 @@ export function LudoGame({currentUser,friends,onlineUserIds,sendEvent,events,tok
  const [pendingInviteTarget,setPendingInviteTarget]=useState<string|null>(null);
  const [error,setError]=useState('');
  const [sprint,setSprint]=useState(false);
+ const [settled,setSettled]=useState(()=>{
+   const last=events.find(e=>e.type==='ludo:room');
+   return last?.type==='ludo:room'?last.payload.room.id+':'+last.payload.room.rollId:'';
+ });
+ const rollKey=room?.lastRoll&&room.rollId?room.id+':'+room.rollId:'';
+ const rolling=!!rollKey&&settled!==rollKey;
+ useEffect(()=>{
+   if(!rolling)return;
+   const timer=window.setTimeout(()=>setSettled(rollKey),window.matchMedia('(prefers-reduced-motion: reduce)').matches?450:1580);
+   return ()=>clearTimeout(timer);
+ },[rolling,rollKey]);
  const seen=useRef<WsServerEvent|null>(null);
  useEffect(()=>{
   const event=events[events.length-1];
@@ -121,7 +132,7 @@ export function LudoGame({currentUser,friends,onlineUserIds,sendEvent,events,tok
   if(event.type==='ludo:room-closed')setRoom(old=>old?.id===event.payload.roomId?null:old);
  },[events,pendingInviteTarget,currentUser.id,sendEvent,soloMode]);
  useEffect(()=>{
-  if(!soloMode||!room||room.status!=='playing'||room.winnerId)return;
+  if(rolling||!soloMode||!room||room.status!=='playing'||room.winnerId)return;
   const player=room.players[room.turnIndex];
   if(!player||player.userId===currentUser.id)return;
   const timer=window.setTimeout(()=>{
@@ -132,21 +143,21 @@ export function LudoGame({currentUser,friends,onlineUserIds,sendEvent,events,tok
     if(current.dice===null){
      const dice=1+Math.floor(Math.random()*6);
      const movable=soloMovableTokens(activePlayer,dice);
-     if(!movable.length)return advanceSoloTurn({...current,lastRoll:dice},activePlayer.name+' rolled '+dice+' but had no valid move.');
-     return {...current,lastRoll:dice,dice,movableTokenIndexes:movable,statusMessage:activePlayer.name+' rolled '+dice+'.'};
+     if(!movable.length)return advanceSoloTurn({...current,rollId:(current.rollId??0)+1,lastRoll:dice},activePlayer.name+' rolled '+dice+' but had no valid move.');
+     return {...current,rollId:(current.rollId??0)+1,lastRoll:dice,dice,movableTokenIndexes:movable,statusMessage:activePlayer.name+' rolled '+dice+'.'};
     }
     const tokenIndex=chooseSoloToken(current,soloDifficulty);
     return moveSoloToken(current,tokenIndex);
    });
   },room.dice===null?850:650);
   return ()=>window.clearTimeout(timer);
- },[soloMode,room,currentUser.id,soloDifficulty]);
+ },[rolling,soloMode,room,currentUser.id,soloDifficulty]);
  const active=room?.players[room.turnIndex],myTurn=active?.userId===currentUser.id,isHost=room?.hostId===currentUser.id;
  const emit=(event:WsClientEvent)=>{
   if(soloMode&&room){
    if(event.type==='ludo:roll'&&room.status==='playing'&&!room.winnerId&&room.players[room.turnIndex]?.userId===currentUser.id&&room.dice===null){
     const dice=1+Math.floor(Math.random()*6),player=room.players[room.turnIndex],movable=soloMovableTokens(player,dice);
-    setRoom(movable.length?{...room,lastRoll:dice,dice,movableTokenIndexes:movable,statusMessage:'You rolled '+dice+'. Choose a highlighted token.'}:{...advanceSoloTurn({...room,lastRoll:dice},'You rolled '+dice+' but had no valid move.')});
+    setRoom(movable.length?{...room,rollId:(room.rollId??0)+1,lastRoll:dice,dice,movableTokenIndexes:movable,statusMessage:'You rolled '+dice+'. Choose a highlighted token.'}:{...advanceSoloTurn({...room,rollId:(room.rollId??0)+1,lastRoll:dice},'You rolled '+dice+' but had no valid move.')});
    }else if(event.type==='ludo:move'&&room.players[room.turnIndex]?.userId===currentUser.id){setRoom(moveSoloToken(room,event.payload.tokenIndex));}
    return;
   }
@@ -195,13 +206,13 @@ export function LudoGame({currentUser,friends,onlineUserIds,sendEvent,events,tok
      {room.status==='waiting'?<div className="mx-auto flex min-h-[330px] max-w-xl flex-col items-center justify-center rounded-2xl border border-dashed border-violet-200 bg-violet-50 p-7 text-center"><Users size={34} className="text-violet-600"/><h3 className="mt-4 text-xl font-extrabold text-slate-900">Waiting for players</h3>
       {isHost?<Modes sprint={!!room.sprint} change={sprint=>emit({type:'ludo:mode',payload:{roomId:room.id,sprint}})}/>:<p>{room.sprint?'Sprint · First piece home wins':'Classic · Bring all four home'}</p>}<p className="mt-2 text-sm text-slate-500">{room.statusMessage}</p><div className="mt-5 flex flex-wrap justify-center gap-2">{friends.filter(f=>onlineUserIds.has(f.id)&&!room.players.some(p=>p.userId===f.id)).map(f=><button key={f.id} onClick={()=>emit({type:'ludo:invite',payload:{roomId:room.id,targetUserId:f.id}})} className="rounded-full border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-violet-700">+ Invite {f.name.split(' ')[0]}</button>)}</div>{isHost?<button disabled={room.players.length<2} onClick={()=>emit({type:'ludo:start',payload:{roomId:room.id}})} className="mt-6 rounded-xl bg-violet-600 px-7 py-3 font-bold text-white disabled:opacity-40">Start game · {room.players.length}/4 players</button>:<p className="mt-6 text-xs text-slate-500">Waiting for the host to start…</p>}</div>:<>
       <div role="status" className="mb-2 flex items-center gap-2 rounded-xl bg-slate-100 px-2 py-2 text-xs font-semibold text-slate-700">
-       {active&&!room.winnerId&&<strong className="shrink-0 rounded-lg px-2 py-1 text-indigo-950" style={{background:COLORS[active.color].soft}}>{myTurn?'Your turn':active.name.slice(0,12)+"’s turn"}</strong>}
-       <span>{room.statusMessage}</span>
+       {active&&!rolling&&!room.winnerId&&<strong className="shrink-0 rounded-lg px-2 py-1 text-indigo-950" style={{background:COLORS[active.color].soft}}>{myTurn?'Your turn':active.name.slice(0,12)+"’s turn"}</strong>}
+       <span>{rolling?'Rolling…':room.statusMessage}</span>
       </div>
-      <Board room={room} me={currentUser.id} move={tokenIndex=>emit({type:"ludo:move",payload:{roomId:room.id,tokenIndex}})}/>
+      <Board rolling={rolling} room={room} me={currentUser.id} move={tokenIndex=>emit({type:"ludo:move",payload:{roomId:room.id,tokenIndex}})}/>
       {!room.winnerId&&!room.dice&&<div className="mt-2 flex items-center justify-center gap-3">
-       <button onClick={()=>emit({type:'ludo:roll',payload:{roomId:room.id}})} disabled={!myTurn} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-violet-600 px-5 font-bold text-white disabled:bg-slate-500"><Dices size={20}/>{myTurn?'Roll dice':'Waiting for '+active?.name}</button>
-       <div className="grid h-12 w-12 place-items-center rounded-xl bg-violet-100">{diceFace(room.lastRoll)}</div>
+       <button onClick={()=>emit({type:'ludo:roll',payload:{roomId:room.id}})} disabled={!myTurn||rolling} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-violet-600 px-5 font-bold text-white disabled:bg-slate-500"><Dices size={20}/>{rolling?'Rolling…':myTurn?'Roll dice':'Waiting for '+active?.name}</button>
+       <div className="grid h-12 w-12 place-items-center rounded-xl bg-violet-100">{rolling?<Dices/>:diceFace(room.lastRoll)}</div>
       </div>}
       {room.winnerId&&<div className="mt-4 rounded-xl bg-amber-50 p-4 text-center font-extrabold text-amber-800">🏆 {room.players.find(p=>p.userId===room.winnerId)?.name??'Player'} wins!{(soloMode||isHost)&&<button className="ml-3 rounded-xl bg-violet-700 px-4 py-3 text-white" onClick={()=>soloMode?startSolo():emit({type:'ludo:start',payload:{roomId:room.id}})}>Rematch</button>}</div>}
      </>}
@@ -219,13 +230,56 @@ function Modes({sprint,change}:{sprint:boolean;change:(s:boolean)=>void}){
  </div><p className="mt-2 text-xs text-slate-500 dark:text-slate-300">{sprint?'One piece starts on the track. First piece home wins.':'Roll six to enter. Get all four pieces home to win.'}</p></div>
 }
 function diceFace(n?:number|null){
- return n?<span className="text-4xl text-violet-600 dark:text-violet-300" aria-label={'Rolled '+n}>{'⚀⚁⚂⚃⚄⚅'[n-1]}</span>:<Dices/>;
+ return n?<Die value={n} size={30}/>:<Dices/>;
+}
+
+const dots=[[],[4],[0,8],[0,4,8],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]];
+function Die({value,size}:{value:number;size:number}){
+ // Opposite faces sum to seven. Orient the selected face toward the viewer.
+ const faces=[1,6,2,5,3,4];
+ const orientation=['','rotateY(0deg)','rotateY(-90deg)','rotateX(-90deg)','rotateX(90deg)','rotateY(90deg)','rotateY(180deg)'][value];
+ const rotations=['rotateY(0deg)','rotateY(180deg)','rotateY(90deg)','rotateY(-90deg)','rotateX(90deg)','rotateX(-90deg)'];
+ return <div role="img" aria-label={'Rolled '+value} style={{width:size,height:size,position:'relative',transformStyle:'preserve-3d',transform:'rotateX(-12deg) rotateY(-14deg) '+orientation}}>
+ {faces.map((n,i)=><div key={i} style={{
+   position:'absolute',inset:0,transform:rotations[i]+' translateZ('+(size/2-.6)+'px)',backfaceVisibility:'hidden',
+   display:'grid',gridTemplateColumns:'repeat(3,1fr)',gridTemplateRows:'repeat(3,1fr)',padding:'12%',
+   borderRadius:'16%',background:n===value?'linear-gradient(145deg,#fff,#fffdf6 55%,#e6e1d5)':i===4?'#fffef8':'linear-gradient(140deg,#e8e4de,#b6ad9f)',
+   boxShadow:'inset 0 0 0 1px #82787250, inset 1px 2px 3px #ffffffd9, inset -1px -2px 3px #75664b40'
+ }}>{dots[n].map(d=><span key={d} style={{gridArea:(1+Math.floor(d/3))+' / '+(1+d%3),placeSelf:'center',width:n===1?'100%':'77%',aspectRatio:'1',borderRadius:'50%',background:n===1?'#e12a45':'#232338',boxShadow:'inset 1px 2px 3px #0009,0 1px 1px white'}}/>)}</div>)}
+ </div>
+}
+function RollingDie({value,serial}:{value:number;serial:number}){
+ const cube=useRef<HTMLDivElement>(null),shadow=useRef<HTMLDivElement>(null);
+ useEffect(()=>{
+   if(!cube.current||!shadow.current||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+   const w=cube.current.parentElement!.clientWidth;
+   const side=serial%2?1:-1;
+   const spin:Keyframe[]=[],shade:Keyframe[]=[];
+   // Damped parabolic hops over a slowing diagonal slide.
+   const hits=[0,.43,.69,.85,.95,1],heights=[.19,.075,.026,.008,.002];
+   for(let i=0;i<=90;i++){
+     const t=i/90,k=heights.findIndex((_,j)=>t<=hits[j+1]);
+     const u=(t-hits[k])/(hits[k+1]-hits[k]);
+     const h=4*u*(1-u)*heights[k]*w;
+     const remaining=(1-t)**2;
+     const x=-side*w*.32*remaining,y=w*.32*remaining;
+     spin.push({transform:'translate3d('+x+'px,'+(y-h)+'px,'+h+'px) rotateX('+(720*remaining)+'deg) rotateY('+(-side*540*remaining)+'deg) rotateZ('+(side*200*remaining)+'deg)'});
+     shade.push({transform:'translate('+x+'px,'+(y+14)+'px) scale('+(1+h/w*2)+')',opacity:.44-h/w*1.65});
+   }
+   const a=cube.current.animate(spin,{duration:1040,fill:'forwards'});
+   const b=shadow.current.animate(shade,{duration:1040,fill:'forwards'});
+   return ()=>{a.cancel();b.cancel()};
+ },[serial]);
+ return <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 grid place-items-center" style={{perspective:650}}>
+   <div ref={shadow} className="absolute h-12 w-14 rounded-xl bg-black opacity-30 blur-md"/>
+   <div ref={cube} style={{transformStyle:'preserve-3d'}}><Die value={value} size={50}/></div>
+ </div>
 }
 
 const colors=Object.keys(COLORS) as (keyof typeof COLORS)[];
-function Board({room,me,move}:{room:LudoRoom;me:string;move:(index:number)=>void}){
+function Board({room,me,move,rolling}:{room:LudoRoom;rolling:boolean;me:string;move:(index:number)=>void}){
  const active=room.players[room.turnIndex];
- const choices=active?.userId===me&&!room.winnerId&&room.dice?room.movableTokenIndexes:[];
+ const choices=!rolling&&active?.userId===me&&!room.winnerId&&room.dice?room.movableTokenIndexes:[];
  const [hover,focus]=useState(-1);
  const destinations=choices.map(i=>{
    const step=active.tokens[i]<0?0:active.tokens[i]+room.dice!;
@@ -241,6 +295,7 @@ function Board({room,me,move}:{room:LudoRoom;me:string;move:(index:number)=>void
  return <>
  <div style={{maxWidth:"min(530px, max(260px, 100dvh - 380px))"}} className="mx-auto w-full rounded-[22px] bg-indigo-950 p-2 shadow-lg">
  <div className="relative grid aspect-square grid-cols-[repeat(15,minmax(0,1fr))] grid-rows-[repeat(15,minmax(0,1fr))] overflow-hidden rounded-2xl bg-white">
+ {rolling&&room.lastRoll&&<RollingDie key={room.rollId} value={room.lastRoll} serial={room.rollId??0}/>}
  {Array.from({length:225},(_,i)=>{
    const r=Math.floor(i/15),c=i%15;
    const path=TRACK.findIndex(([x,y])=>x===c&&y===r);
@@ -272,6 +327,6 @@ function Board({room,me,move}:{room:LudoRoom;me:string;move:(index:number)=>void
      style={{left:(c+.5+shift)*100/15+'%',top:(r+.5+shift*.6)*100/15+'%',width:step<0?'7.7%':stack.length>1?'5%':'6%',background:'radial-gradient(circle at 35% 18%,#ffffff88,transparent 38%),'+COLORS[p.color].fill,border:'1.5px solid white',zIndex:movable?14:2,boxShadow:movable?'0 0 0 3px #312e81,0 0 12px #a78bfa':'0 2px 0 #11154c66,0 3px 5px #0004'}}>{i+1}</button>
  })}
  </div></div>
- {room.dice&&<div className="mt-2 flex flex-wrap items-center justify-center gap-2">{diceFace(room.dice)}{destinations.map(d=><button key={d.i} onFocus={()=>focus(d.i)} onBlur={()=>focus(-1)} onMouseEnter={()=>focus(d.i)} onMouseLeave={()=>focus(-1)} onClick={()=>{focus(-1);move(d.i)}} className="min-h-11 rounded-xl bg-indigo-100 px-3 text-xs font-bold text-indigo-900">{d.i+1} · {d.title}</button>)}</div>}
+ {room.dice&&<div className="mt-2 flex flex-wrap items-center justify-center gap-2">{rolling?<span className="grid h-11 place-items-center text-sm font-bold text-indigo-500">Rolling…</span>:diceFace(room.dice)}{destinations.map(d=><button key={d.i} onFocus={()=>focus(d.i)} onBlur={()=>focus(-1)} onMouseEnter={()=>focus(d.i)} onMouseLeave={()=>focus(-1)} onClick={()=>{focus(-1);move(d.i)}} className="min-h-11 rounded-xl bg-indigo-100 px-3 text-xs font-bold text-indigo-900">{d.i+1} · {d.title}</button>)}</div>}
  </>
 }

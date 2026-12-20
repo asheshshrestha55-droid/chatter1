@@ -2763,6 +2763,7 @@ async function startServer() {
         const player = room.players[room.turnIndex];
         room.dice = crypto.randomInt(1, 7);
         room.lastRoll = room.dice;
+        room.rollId = (room.rollId ?? 0) + 1;
         room.movableTokenIndexes = getLudoMovableTokens(room, player);
         if (room.movableTokenIndexes.length === 0) {
           const rolled = room.dice;
