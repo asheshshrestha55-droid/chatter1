@@ -234,7 +234,7 @@ jobs:
                   WebView webView = bridge.getWebView();
                   String escaped = conversationId.replace("\\", "\\\\").replace("'", "\\'");
                   String script = "(function(){if(location.href === 'about:blank' || document.readyState !== 'complete') return false;"
-                      + "localStorage.setItem('chatter_bubble_conversation', '" + escaped + "');"
+                      + "sessionStorage.setItem('chatter_bubble_conversation', '" + escaped + "');"
                       + "window.dispatchEvent(new Event('chatter:bubble-open'));return true;})()";
                   webView.evaluateJavascript(script, value -> {
                       if (!"true".equals(value)) retryRememberConversation();
