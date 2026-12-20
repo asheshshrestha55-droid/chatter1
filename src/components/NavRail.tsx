@@ -1,6 +1,5 @@
 import {
   Bell,
-  Camera,
   Dices,
   Image as ImageIcon,
   MessageCircle,
@@ -53,7 +52,6 @@ export function NavRail({
   }[] = [
     { id: 'chats', label: 'Chats', icon: MessageCircle, badge: totalUnread },
     { id: 'feed', label: 'News Feed', icon: Newspaper },
-    { id: 'stories', label: 'Stories', icon: Camera },
     { id: 'people', label: 'People', icon: Users },
     { id: 'media', label: 'Media', icon: ImageIcon },
   ];
