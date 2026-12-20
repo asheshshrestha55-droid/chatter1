@@ -3,6 +3,7 @@ import {
   Flag,
   ImagePlus,
   Info,
+  Palette,
   Phone,
   Video,
   Mic,
@@ -89,6 +90,18 @@ export function ChatThread({
   onStartCall,
 }: ChatThreadProps) {
   const [draft, setDraft] = useState('');
+  const [wallpaperColor, setWallpaperColor] = useState('#ffffff');
+  const [showWallpaperPicker, setShowWallpaperPicker] = useState(false);
+  useEffect(() => {
+    if (!conversation) return;
+    const saved = localStorage.getItem('chatter:wallpaper:' + conversation.id);
+    setWallpaperColor(saved || '#ffffff');
+  }, [conversation?.id]);
+  const changeWallpaper = (color: string) => {
+    if (!conversation) return;
+    setWallpaperColor(color);
+    localStorage.setItem('chatter:wallpaper:' + conversation.id, color);
+  };
   const [pendingImageUrl, setPendingImageUrl] = useState<string | null>(null);
   const [imageCaption, setImageCaption] = useState('');
   const [isUploadingImage, setIsUploadingImage] = useState(false);
@@ -607,6 +620,15 @@ export function ChatThread({
           </button>
           <button
             type="button"
+            onClick={() => setShowWallpaperPicker((open) => !open)}
+            aria-label="Choose chat wallpaper"
+            aria-pressed={showWallpaperPicker}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[#0084FF] hover:bg-[#F0F2F5] dark:text-[#4599FF] dark:hover:bg-[#3A3B3C]"
+          >
+            <Palette className="h-4.5 w-4.5" />
+          </button>
+          <button
+            type="button"
             onClick={onToggleInfoDrawer}
             aria-label="Toggle conversation details"
             aria-pressed={showInfoDrawer}
@@ -620,6 +642,16 @@ export function ChatThread({
           </button>
         </div>
       </header>
+
+      {showWallpaperPicker && (
+        <div className="flex items-center gap-2 border-b border-slate-200 bg-[#F7F8FA] px-4 py-2 dark:border-[#3A3B3C] dark:bg-[#242526]">
+          <span className="text-xs font-semibold text-[#65676B] dark:text-[#B0B3B8]">Chat wallpaper</span>
+          {['#ffffff', '#f1f5f9', '#dbeafe', '#fce7f3', '#dcfce7', '#fef3c7', '#27272a'].map((color) => (
+            <button key={color} type="button" onClick={() => changeWallpaper(color)} aria-label={'Set wallpaper ' + color} aria-pressed={wallpaperColor === color} className="h-7 w-7 rounded-full border border-slate-300 shadow-sm" style={{ backgroundColor: color, outline: wallpaperColor === color ? '2px solid #0084FF' : 'none', outlineOffset: '2px' }} />
+          ))}
+          <button type="button" onClick={() => changeWallpaper('#ffffff')} className="ml-auto text-xs font-semibold text-[#0084FF]">Reset</button>
+        </div>
+      )}
 
       {/* Search within conversation bar */}
       {showChatSearch && (
@@ -656,6 +688,7 @@ export function ChatThread({
       {/* Scrollable Messages Viewport */}
       <div
         ref={messagesViewportRef}
+        style={{ backgroundColor: wallpaperColor }}
         className="chatter-chat-scroll chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5"
         onScroll={(event) => {
           const element = event.currentTarget;
