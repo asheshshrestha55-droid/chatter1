@@ -1,3 +1,4 @@
+import {readRules, rollDice, movePiece} from './src/shared/ludoRules.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -297,15 +298,6 @@ async function startServer() {
   const findLudoRoomForUser = (userId: string) =>
     [...ludoRooms.values()].find((room) => room.players.some((player) => player.userId === userId));
   const ludoColors = ['red', 'green', 'yellow', 'blue'] as const;
-  const ludoStarts = [0, 13, 26, 39] as const;
-  const ludoSafeSquares = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
-  const getLudoMovableTokens = (room: LudoRoom, player: LudoRoom['players'][number]) => {
-    const dice = room.dice;
-    if (dice === null) return [];
-    return player.tokens.map((steps, index) =>
-      (steps === -1 && dice === 6) || (steps >= 0 && steps + dice <= 57) ? index : -1
-    ).filter((index) => index >= 0);
-  };
   const makeLudoCode = () => {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = '';
@@ -2623,6 +2615,15 @@ async function startServer() {
         }
         return;
       }
+      if(event.type==='ludo:rules'){
+        const room=ludoRooms.get(event.payload?.roomId);
+        if(room && room.hostId===authedUserId && room.status==='waiting'){
+          room.rules=readRules(event.payload.rules);
+          room.updatedAt=Date.now();
+          sendLudoRoom(room);
+        }
+        return;
+      }
       if (event.type === 'ludo:mode') {
         const room = ludoRooms.get(event.payload?.roomId);
         if (room && room.hostId === authedUserId && room.status === 'waiting') {
@@ -2741,6 +2742,7 @@ async function startServer() {
           return;
         }
         room.status = 'playing';
+        room.sixes = 0;
         room.lastRoll = undefined;
         room.players.forEach((player) => { player.tokens = [room.sprint ? 0 : -1, -1, -1, -1]; });
         room.turnIndex = 0;
@@ -2760,20 +2762,7 @@ async function startServer() {
           sendLudoError(ws, 'It is not your turn to roll.');
           return;
         }
-        const player = room.players[room.turnIndex];
-        room.dice = crypto.randomInt(1, 7);
-        room.lastRoll = room.dice;
-        room.rollId = (room.rollId ?? 0) + 1;
-        room.movableTokenIndexes = getLudoMovableTokens(room, player);
-        if (room.movableTokenIndexes.length === 0) {
-          const rolled = room.dice;
-          room.dice = null;
-          room.turnIndex = (room.turnIndex + 1) % room.players.length;
-          room.statusMessage = player.name + ' rolled ' + rolled + ' but had no valid move. ' + room.players[room.turnIndex].name + ' is next.';
-        } else {
-          room.statusMessage = player.name + ' rolled ' + room.dice + '. Choose a highlighted token.';
-        }
-        room.updatedAt = Date.now();
+        Object.assign(room,rollDice(room,crypto.randomInt(1,7)));
         sendLudoRoom(room);
         return;
       }
@@ -2788,45 +2777,7 @@ async function startServer() {
           sendLudoError(ws, 'That token cannot move. Wait for your turn and roll first.');
           return;
         }
-        const player = room.players[room.turnIndex];
-        const roll = room.dice;
-        const oldSteps = player.tokens[tokenIndex];
-        const nextSteps = oldSteps === -1 ? 0 : oldSteps + roll;
-        if (nextSteps > 57) {
-          sendLudoError(ws, 'That move would overshoot home.');
-          return;
-        }
-        player.tokens[tokenIndex] = nextSteps;
-        let captured = 0;
-        if (nextSteps < 51) {
-          const landing = (ludoStarts[ludoColors.indexOf(player.color)] + nextSteps) % 52;
-          if (!ludoSafeSquares.has(landing)) {
-            for (const opponent of room.players) {
-              if (opponent.userId === player.userId) continue;
-              opponent.tokens = opponent.tokens.map((steps) => {
-                if (steps >= 0 && steps < 51 &&
-                    (ludoStarts[ludoColors.indexOf(opponent.color)] + steps) % 52 === landing) {
-                  captured += 1;
-                  return -1;
-                }
-                return steps;
-              });
-            }
-          }
-        }
-        if (room.sprint ? player.tokens.includes(57) : player.tokens.every((steps) => steps === 57)) {
-          room.winnerId = player.userId;
-          room.statusMessage = player.name + ' wins the game! 🎉';
-        } else if (roll === 6) {
-          room.statusMessage = player.name + ' rolled a 6 and gets another turn.';
-        } else {
-          room.turnIndex = (room.turnIndex + 1) % room.players.length;
-          room.statusMessage = player.name + (captured ? ' captured ' + captured + ' token(s). ' : ' moved. ') +
-            room.players[room.turnIndex].name + ' is next.';
-        }
-        room.dice = null;
-        room.movableTokenIndexes = [];
-        room.updatedAt = Date.now();
+        Object.assign(room,movePiece(room,tokenIndex));
         sendLudoRoom(room);
         return;
       }
@@ -2858,7 +2809,7 @@ async function startServer() {
           return;
         }
         if (room.hostId === authedUserId) room.hostId = room.players[0].userId;
-        if (leavingIndex === room.turnIndex) { room.dice = null; room.movableTokenIndexes = []; }
+        if (leavingIndex === room.turnIndex) { room.sixes = 0; room.dice = null; room.movableTokenIndexes = []; }
         if (leavingIndex < room.turnIndex) room.turnIndex -= 1;
         room.turnIndex %= room.players.length;
         if (room.status === 'playing' && room.players.length < 2) {

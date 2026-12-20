@@ -196,6 +196,8 @@ export interface VoicePacket {
   ice?: RTCIceCandidateInit;
 }
 export interface LudoRoom {
+  rules?: import('./ludoRules.ts').Rules;
+  sixes?: number;
   sprint?: boolean;
   lastRoll?: number;
   rollId?: number;
@@ -218,6 +220,7 @@ export type WsClientEvent =
   | { type: 'auth:identify'; token: string }
   | { type: 'ludo:voice'; payload: VoicePacket }
   | { type: 'ludo:create' }
+  | { type: 'ludo:rules'; payload: {roomId:string; rules:import('./ludoRules.ts').Rules} }
   | { type: 'ludo:mode'; payload: { roomId: string; sprint: boolean } }
   | { type: 'ludo:join'; payload: { code: string } }
   | { type: 'ludo:leave'; payload: { roomId: string } }
