@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 
+type CameraSide = 'user' | 'environment';
+function cameraSide(track: MediaStreamTrack | undefined, fallback: CameraSide): CameraSide {
+  const side = track?.getSettings?.().facingMode;
+  if (side === 'user' || side === 'environment') return side;
+  if (/\b(back|rear|environment)\b/i.test(track?.label ?? '')) return 'environment';
+  if (/\b(front|selfie)\b/i.test(track?.label ?? '')) return 'user';
+  return fallback;
+}
+
 type ActiveCall = {
   callId: string;
   conversationId: string;
@@ -44,6 +53,8 @@ export function CallOverlay({
   onEnd,
   onClose,
 }: CallOverlayProps) {
+  const [side, setSide] = useState<CameraSide>('user');
+  const [mirror, setMirror] = useState({user:true, environment:false});
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -160,6 +171,7 @@ export function CallOverlay({
         }
         localStreamRef.current = stream;
         setConnectionState('Connecting…');
+        if (call.media === 'video') setSide(cameraSide(stream.getVideoTracks()[0], 'user'));
         const preview = localVideoRef.current;
         if (preview) {
           preview.muted = true;
@@ -380,7 +392,7 @@ export function CallOverlay({
   const switchCamera = async () => {
     const currentTrack = localStreamRef.current?.getVideoTracks()[0];
     if (!currentTrack || isSwitchingCamera) return;
-    const nextFacingMode = currentTrack.getSettings().facingMode === 'environment' ? 'user' : 'environment';
+    const nextFacingMode = side === 'environment' ? 'user' : 'environment';
     setIsSwitchingCamera(true);
     try {
       const replacement = await navigator.mediaDevices.getUserMedia({
@@ -399,6 +411,7 @@ export function CallOverlay({
         stream.removeTrack(currentTrack);
         stream.addTrack(nextTrack);
       }
+      setSide(cameraSide(nextTrack, nextFacingMode));
       currentTrack.stop();
       replacement.getAudioTracks().forEach((track) => track.stop());
       if (localVideoRef.current && stream) localVideoRef.current.srcObject = stream;
@@ -459,7 +472,21 @@ export function CallOverlay({
               : 'relative aspect-video bg-black'
           }>
             <video ref={remoteVideoRef} autoPlay playsInline className="h-full w-full object-contain" />
-            <video ref={localVideoRef} autoPlay muted playsInline style={{ transform: "scaleX(-1)" }} className={`absolute bottom-3 right-3 w-1/4 max-w-40 rounded-xl border border-white/30 bg-black object-cover shadow-lg ${isMinimized ? 'max-w-20' : ''}`} />
+            <div className={`absolute bottom-3 right-3 w-1/4 ${isMinimized ? 'max-w-20' : 'max-w-40'}`}>
+              <video ref={localVideoRef} autoPlay muted playsInline
+                style={{transform: mirror[side] ? 'scaleX(-1)' : 'none'}}
+                className="block w-full rounded-xl border border-white/30 bg-black object-cover shadow-lg" />
+              {call.status === 'accepted' && !isMinimized && !isCameraOff && (
+                <button type="button" aria-label="Mirror my preview" aria-pressed={mirror[side]}
+                  disabled={isSwitchingCamera}
+                  onClick={() => setMirror(prev => ({...prev, [side]: !prev[side]}))}
+                  className="absolute inset-x-0 bottom-0 flex min-h-11 items-end justify-center pb-1.5 text-white">
+                  <span className="whitespace-nowrap rounded-full bg-black/70 px-2 py-1 text-[10px] font-semibold">
+                    Mirror {mirror[side] ? 'on' : 'off'}
+                  </span>
+                </button>
+              )}
+            </div>
             {call.status !== 'accepted' && <div className="absolute inset-0 flex items-center justify-center text-sm text-white/75">{call.status === 'incoming' ? 'Incoming video call' : 'Waiting for answer…'}</div>}
           </div>
         )}
