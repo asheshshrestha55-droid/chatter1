@@ -1,5 +1,5 @@
 import {
-  ChevronLeft,
+  ChevronLeft, Copy, MoreHorizontal,
   Flag,
   ImagePlus,
   Info,
@@ -112,6 +112,32 @@ export function ChatThread({
   const [replyToMessage, setReplyToMessage] = useState<Message | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [openReactionForId, setOpenReactionForId] = useState<string | null>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const [options, setOptions] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const sheet = useRef<HTMLDialogElement>(null);
+  const press = useRef<{ x: number; y: number; timer: number } | null>(null);
+  const cancelPress = () => {
+    if (press.current) window.clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  const selected = openReactionForId ? messages.find(m => m.id === openReactionForId && !m.isDeleted) : undefined;
+  const closeSheet = () => {
+    sheet.current?.close();
+    setOpenReactionForId(null);
+    setOptions(false);
+    setCopyFailed(false);
+  };
+  useEffect(() => {
+    if (options || selected) sheet.current?.showModal();
+    else sheet.current?.close();
+  }, [options, selected?.id]);
+  useEffect(() => {
+    setOptions(false);
+    const blur = () => cancelPress();
+    window.addEventListener('blur', blur);
+    return () => { cancelPress(); window.removeEventListener('blur', blur); };
+  }, [conversation?.id]);
   const [showChatSearch, setShowChatSearch] = useState(false);
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [isDraggingFile, setIsDraggingFile] = useState(false);
@@ -524,6 +550,40 @@ export function ChatThread({
       onDrop={handleDrop}
       className="chatter-chat relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#18191A]"
     >
+      <dialog ref={sheet} aria-label={options ? 'Conversation options' : 'Message actions'}
+        onCancel={closeSheet} onClick={e => {if (e.target === e.currentTarget) closeSheet();}}
+        className="fixed inset-0 m-auto w-[min(92vw,22rem)] max-h-[85dvh] overflow-y-auto rounded-3xl bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/45 dark:bg-zinc-900 dark:text-white">
+        <div className="p-3 [&_button]:cursor-pointer [&_button]:rounded-2xl [&_button]:transition-colors [&_button:hover]:bg-slate-100 dark:[&_button:hover]:bg-white/10">
+          <div className="flex items-center justify-between gap-3 pl-2">
+            <span className="truncate text-sm font-semibold">{options ? 'Conversation options' : selected?.text || selected?.imageCaption || 'Message'}</span>
+            <button type="button" aria-label="Close menu" className="shrink-0 p-3" onClick={closeSheet}><X size={18}/></button>
+          </div>
+          {selected && <div className="my-2 flex justify-around rounded-full bg-slate-100 p-1 dark:bg-white/5">
+            {QUICK_REACTIONS.map(emoji => <button key={emoji} type="button" aria-label={`React with ${emoji}`}
+              className="h-11 min-w-0 flex-1 text-2xl hover:scale-110 active:scale-95"
+              onClick={() => {closeSheet(); onReactMessage(selected.id, emoji);}}>{emoji}</button>)}
+          </div>}
+          <div className="[&_button]:flex [&_button]:min-h-12 [&_button]:w-full [&_button]:items-center [&_button]:gap-3 [&_button]:px-3 [&_button]:text-sm [&_button]:font-medium [&_svg]:size-5">
+            {options && <>
+              <button type="button" onClick={() => {closeSheet(); setShowChatSearch(!showChatSearch); setChatSearchQuery('');}}><Search/>{showChatSearch ? 'Close search' : 'Search messages'}</button>
+              <button type="button" onClick={() => {closeSheet(); setShowWallpaperPicker(!showWallpaperPicker);}}><Palette/>Chat wallpaper</button>
+              <button type="button" onClick={() => {closeSheet(); onToggleInfoDrawer();}}><Info/>{showInfoDrawer ? 'Close details' : 'Conversation details'}</button>
+            </>}
+            {selected && <>
+              <button type="button" onClick={() => {closeSheet(); setReplyToMessage(selected); composer.current?.focus();}}><Reply/>Reply</button>
+              {selected.text && <button type="button" onClick={async () => {
+                try {await navigator.clipboard.writeText(selected.text); closeSheet();}
+                catch {setCopyFailed(true);}
+              }}><Copy/>Copy text</button>}
+              {copyFailed && <textarea aria-label="Select text to copy" className="w-full rounded-xl bg-transparent p-2" readOnly onFocus={e=>e.target.select()} value={selected.text}/>}
+              {selected.senderId === currentUser.id ? <>
+                {selected.text && <button type="button" onClick={() => {closeSheet(); setEditingMessageId(selected.id); setEditDraft(selected.text);}}><Pencil/>Edit</button>}
+                <button type="button" className="text-red-500" onClick={() => {if(window.confirm('Unsend this message for everyone?')) {closeSheet(); void onDeleteMessage(selected.id);}}}><Trash2/>Unsend</button>
+              </> : <button type="button" className="text-red-500" onClick={() => {closeSheet(); onReportMessage(selected);}}><Flag/>Report</button>}
+            </>}
+          </div>
+        </div>
+      </dialog>
       {/* Drag-and-drop overlay */}
       {isDraggingFile && (
         <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-[#0084FF] bg-[#E7F3FF]/90 backdrop-blur-xs dark:bg-[#242526]/90">
@@ -537,8 +597,8 @@ export function ChatThread({
       )}
 
       {/* Conversation Header */}
-      <header className="chatter-chat-header flex min-h-[64px] pt-safe shrink-0 items-center justify-between gap-4 border-b border-slate-200 px-3 sm:px-5 dark:border-[#3A3B3C] dark:bg-[#242526]">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <header className="chatter-chat-header flex min-h-[64px] pt-safe shrink-0 items-center justify-between gap-1 border-b border-slate-200 px-1.5 sm:px-5 dark:border-[#3A3B3C] dark:bg-[#242526]">
+        <div className="flex min-w-0 items-center gap-0">
           <button
             type="button"
             onClick={onBackMobile}
@@ -562,7 +622,7 @@ export function ChatThread({
                 ? `View profile for ${display.title}`
                 : `View details for ${display.title}`
             }
-            className="flex min-w-0 items-center gap-3 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-[#F0F2F5] focus-visible:outline-2 focus-visible:outline-[#0084FF] dark:hover:bg-[#3A3B3C]"
+            className="flex min-w-0 items-center gap-2 rounded-xl px-1 py-1 text-left transition-colors hover:bg-[#F0F2F5] focus-visible:outline-2 focus-visible:outline-[#0084FF] dark:hover:bg-[#3A3B3C]"
           >
             {conversation.type === 'group' ? (
               <GroupAvatar
@@ -591,7 +651,7 @@ export function ChatThread({
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-0.5">
           {conversation.type === 'direct' && !dmBlocked && (
             <>
               <button type="button" onClick={() => onStartCall('audio')} aria-label="Start voice call" title="Voice call" className="flex h-9 w-9 items-center justify-center rounded-full text-[#0084FF] hover:bg-[#F0F2F5] dark:text-[#4599FF] dark:hover:bg-[#3A3B3C]">
@@ -602,43 +662,9 @@ export function ChatThread({
               </button>
             </>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setShowChatSearch((prev) => !prev);
-              setChatSearchQuery('');
-            }}
-            aria-label="Search in conversation"
-            aria-pressed={showChatSearch}
-            className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-[#0084FF] ${
-              showChatSearch
-                ? 'bg-[#E7F3FF] text-[#0084FF] dark:bg-[#0084FF]/20 dark:text-[#4599FF]'
-                : 'text-[#0084FF] hover:bg-[#F0F2F5] dark:text-[#4599FF] dark:hover:bg-[#3A3B3C]'
-            }`}
-          >
-            <Search className="h-4.5 w-4.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowWallpaperPicker((open) => !open)}
-            aria-label="Choose chat wallpaper"
-            aria-pressed={showWallpaperPicker}
-            className="flex h-9 w-9 items-center justify-center rounded-full text-[#0084FF] hover:bg-[#F0F2F5] dark:text-[#4599FF] dark:hover:bg-[#3A3B3C]"
-          >
-            <Palette className="h-4.5 w-4.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleInfoDrawer}
-            aria-label="Toggle conversation details"
-            aria-pressed={showInfoDrawer}
-            className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-[#0084FF] ${
-              showInfoDrawer
-                ? 'bg-[#E7F3FF] text-[#0084FF] dark:bg-[#0084FF]/20 dark:text-[#4599FF]'
-                : 'text-[#0084FF] hover:bg-[#F0F2F5] dark:text-[#4599FF] dark:hover:bg-[#3A3B3C]'
-            }`}
-          >
-            <Info className="h-4.5 w-4.5" />
+          <button type="button" aria-label="Conversation options" aria-haspopup="dialog"
+            onClick={() => setOptions(true)} className="grid size-10 place-items-center rounded-full text-[#0084FF] hover:bg-sky-100 dark:text-[#4599FF] dark:hover:bg-white/10">
+            <MoreHorizontal className="size-5" />
           </button>
         </div>
       </header>
@@ -691,6 +717,7 @@ export function ChatThread({
         style={{ backgroundColor: wallpaperColor }}
         className="chatter-chat-scroll chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5"
         onScroll={(event) => {
+          cancelPress();
           const element = event.currentTarget;
           wasAtBottomRef.current =
             element.scrollHeight - element.clientHeight - element.scrollTop <= 120;
@@ -786,7 +813,7 @@ export function ChatThread({
                 return (
                   <div key={message.id}>
                     {showTimestampDivider && (
-                      <div className="my-4 flex justify-center">
+                      <div className="my-3 flex justify-center">
                         <span className="text-[11px] font-medium text-[#65676B] tabular-nums dark:text-[#B0B3B8]">
                           {formatDividerTimestamp(message.createdAt)}
                         </span>
@@ -794,7 +821,7 @@ export function ChatThread({
                     )}
 
                     <div
-                      className={`group flex items-end gap-2 ${
+                      className={`group flex items-end gap-1.5 ${
                         isOwn ? 'justify-end' : 'justify-start'
                       } ${isFirstInCluster ? 'mt-2.5' : 'mt-0.5'}`}
                     >
@@ -819,57 +846,34 @@ export function ChatThread({
                         </div>
                       )}
 
-                      {/* Hover actions (left of own bubble) */}
-                      {isOwn && !message.isDeleted && editingMessageId !== message.id && (
-                        <div className="relative flex items-center gap-0.5 opacity-70 md:opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenReactionForId((prev) =>
-                                prev === message.id ? null : message.id
-                              );
-                            }}
-                            aria-label="React to message"
-                            className="flex h-7 w-7 items-center justify-center rounded-full text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]"
-                          >
-                            <Smile className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setReplyToMessage(message)}
-                            aria-label="Reply to message"
-                            className="flex h-7 w-7 items-center justify-center rounded-full text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]"
-                          >
-                            <Reply className="h-3.5 w-3.5" />
-                          </button>
-                          {message.text && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingMessageId(message.id);
-                                setEditDraft(message.text);
-                              }}
-                              aria-label="Edit message"
-                              className="flex h-7 w-7 items-center justify-center rounded-full text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => void onDeleteMessage(message.id)}
-                            aria-label="Unsend message"
-                            className="flex h-7 w-7 items-center justify-center rounded-full text-[#65676B] hover:bg-[#F0F2F5] hover:text-[#DC2626] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      )}
-
                       {/* Message Bubble + Media + Reactions */}
                       <div
-                        className={`relative flex max-w-[78%] sm:max-w-[66%] flex-col ${
+                        onPointerDown={e => {
+                          cancelPress();
+                          if (!e.isPrimary || e.button !== 0 || message.isDeleted || editingMessageId === message.id ||
+                              (e.target as Element).closest('audio,video,input,textarea,a') || ((e.target as Element).closest('button') && !(e.target as Element).closest('button')?.querySelector('img'))) return;
+                          const id = message.id;
+                          press.current = { x: e.clientX, y: e.clientY, timer: window.setTimeout(() => {
+                            press.current = null;
+                            setOpenReactionForId(id);
+                          }, 440) };
+                        }}
+                        onPointerMove={e => {
+                          const p = press.current;
+                          if (p && Math.hypot(e.clientX-p.x,e.clientY-p.y)>10) cancelPress();
+                        }}
+                        onPointerCancel={cancelPress} onPointerLeave={cancelPress} onPointerUp={cancelPress}
+                        onContextMenu={e => {
+                          if (message.isDeleted || editingMessageId === message.id || (e.target as Element).closest('input,textarea,a,audio,video')) return;
+                          e.preventDefault();
+                          cancelPress();
+                          setOpenReactionForId(message.id);
+                        }}
+                        onClickCapture={e => {
+                          if (sheet.current?.open) {e.stopPropagation(); e.preventDefault();}
+                        }}
+                        style={{ WebkitTouchCallout: 'none' }}
+                        className={`relative flex select-none max-w-[80%] sm:max-w-[66%] flex-col ${
                           isOwn ? 'items-end' : 'items-start'
                         }`}
                       >
@@ -999,7 +1003,7 @@ export function ChatThread({
                                   ? { backgroundColor: themeColor }
                                   : undefined
                               }
-                              className={`chatter-chat-bubble px-3.5 py-2 text-[15px] leading-snug whitespace-pre-wrap break-words ${bubbleRadiusClass} ${
+                              className={`chatter-chat-bubble px-3.5 py-2 [overflow-wrap:anywhere] text-[15px] leading-snug whitespace-pre-wrap break-words ${bubbleRadiusClass} ${
                                 isOwn
                                   ? 'chatter-chat-bubble-own text-white'
                                   : 'bg-[#F0F2F5] text-[#050505] dark:bg-[#3A3B3C] dark:text-[#E4E6EB]'
@@ -1023,31 +1027,6 @@ export function ChatThread({
                               )}
                             </div>
                           )
-                        )}
-
-                        {/* Quick Reaction Popover */}
-                        {openReactionForId === message.id && (
-                          <div
-                            onClick={(e) => e.stopPropagation()}
-                            className={`absolute -top-11 z-20 flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-1 shadow-lg dark:border-[#3A3B3C] dark:bg-[#242526] ${
-                              isOwn ? 'right-0' : 'left-0'
-                            }`}
-                          >
-                            {QUICK_REACTIONS.map((emoji) => (
-                              <button
-                                key={emoji}
-                                type="button"
-                                onClick={() => {
-                                  onReactMessage(message.id, emoji);
-                                  setOpenReactionForId(null);
-                                }}
-                                aria-label={`React with ${emoji}`}
-                                className="flex h-7 w-7 items-center justify-center rounded-full text-base transition-transform hover:scale-125 hover:bg-[#F0F2F5] dark:hover:bg-[#3A3B3C]"
-                              >
-                                {emoji}
-                              </button>
-                            ))}
-                          </div>
                         )}
 
                         {/* Reaction Chips */}
@@ -1104,39 +1083,12 @@ export function ChatThread({
                         )}
                       </div>
 
-                      {/* Hover actions (right of incoming bubble) */}
-                      {!isOwn && !message.isDeleted && (
-                        <div className="relative flex items-center gap-0.5 opacity-70 md:opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenReactionForId((prev) =>
-                                prev === message.id ? null : message.id
-                              );
-                            }}
-                            aria-label="React to message"
-                            className="flex h-7 w-7 items-center justify-center rounded-full text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]"
-                          >
-                            <Smile className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setReplyToMessage(message)}
-                            aria-label="Reply to message"
-                            className="flex h-7 w-7 items-center justify-center rounded-full text-[#65676B] hover:bg-[#F0F2F5] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]"
-                          >
-                            <Reply className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onReportMessage(message)}
-                            aria-label="Report message"
-                            className="flex h-7 w-7 items-center justify-center rounded-full text-[#65676B] hover:bg-[#F0F2F5] hover:text-[#DC2626] dark:text-[#B0B3B8] dark:hover:bg-[#3A3B3C]"
-                          >
-                            <Flag className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
+                      {!message.isDeleted && editingMessageId !== message.id && (
+                        <button type="button" aria-label="Message actions" aria-haspopup="dialog"
+                          onClick={e => {e.stopPropagation(); setOpenReactionForId(message.id);}}
+                          className={`sr-only focus:not-sr-only [@media(hover:hover)]:group-hover:not-sr-only rounded-full bg-slate-100 text-slate-600 dark:bg-zinc-700 dark:text-white ${isOwn ? 'order-first' : ''}`}>
+                          <MoreHorizontal className="size-8 p-1.5" />
+                        </button>
                       )}
                     </div>
                   </div>
@@ -1295,13 +1247,13 @@ export function ChatThread({
           </button>
 
           <div className="chatter-chat-composer-field relative flex min-w-0 flex-1 items-end rounded-3xl bg-[#F0F2F5] px-3.5 py-1.5 dark:bg-[#3A3B3C]">
-            <textarea
+            <textarea ref={composer}
               rows={1}
               value={draft}
               onChange={(e) => handleDraftChange(e.target.value)}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
-              placeholder="Aa"
+              placeholder="Message"
               aria-label="Message input"
               className="max-h-28 min-w-0 w-full flex-1 resize-none bg-transparent py-1 text-base sm:text-[15px] text-[#050505] placeholder-[#65676B] focus:outline-none dark:text-[#E4E6EB] dark:placeholder-[#B0B3B8]"
             />
