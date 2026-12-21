@@ -14,6 +14,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
+type AndroidShell = Window & { chatterPush?:(ask:boolean)=>Promise<string|null> };
 export function usePushNotifications(authToken: string | null) {
   const [isSupported, setIsSupported] = useState(false);
   const [isSubscribed, setIsSubscribed] = useState(false);
@@ -21,6 +22,36 @@ export function usePushNotifications(authToken: string | null) {
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('unsupported');
   const [error, setError] = useState<string | null>(null);
   const fcmTokenRef = useRef<string | null>(null);
+
+  const [appPush, setAppPush]=useState(()=>!!(window as AndroidShell).chatterPush);
+  useEffect(()=>{
+    function ready(){setAppPush(true);}
+    window.addEventListener('chatter-push-ready',ready);
+    if((window as AndroidShell).chatterPush)ready();
+    return ()=>window.removeEventListener('chatter-push-ready',ready);
+  },[]);
+  const registerApp = useCallback(async (ask:boolean,remove:boolean)=>{
+    const bridge=(window as AndroidShell).chatterPush;
+    if(!bridge || !authToken)return;
+    const token=remove?fcmTokenRef.current:await bridge(ask);
+    if(!token){
+      if(ask)throw Error('Check notification permission for Chatter and Google Play services.');
+      return;
+    }
+    const response=await fetch('/api/push/fcm-token',{
+      method:remove?'DELETE':'POST',
+      headers:{Authorization:'Bearer '+authToken,'Content-Type':'application/json'},
+      body:JSON.stringify({token,platform:'android'}),
+    });
+    if(!response.ok)throw Error('Unable to update Android push. Try again.');
+    fcmTokenRef.current=remove?null:token;
+    setIsSubscribed(!remove);
+    setPermission('granted');
+    try{localStorage.setItem('chatter-push-opt-in',remove?'no':'yes');}catch{}
+  },[authToken]);
+  const unregisterApp=useCallback(async()=>{
+    if(appPush&&fcmTokenRef.current)await registerApp(false,true);
+  },[appPush,registerApp]);
 
   async function key() {
     const response=await fetch('/api/push/vapid-public-key',{cache:'no-store'});
@@ -34,6 +65,15 @@ export function usePushNotifications(authToken: string | null) {
     return bytes.length===expected.length && bytes.every((b,i)=>b===expected[i]);
   };
   useEffect(() => {
+    if(appPush){
+      setIsSupported(true);
+      setIsSubscribed(false);
+      try{
+        if(authToken && localStorage.getItem('chatter-push-opt-in')==='yes')
+          void registerApp(false,false).catch(()=>setError('Tap Enable push to reconnect notifications.'));
+      }catch{}
+      return;
+    }
     if (Capacitor.isNativePlatform()) {
       setIsSupported(true);
       let active = true;
@@ -145,11 +185,18 @@ export function usePushNotifications(authToken: string | null) {
     return () => {
       active = false;
     };
-  }, [authToken]);
+  }, [authToken,appPush,registerApp]);
 
   const togglePush = useCallback(async () => {
     if (!isSupported || !authToken || isBusy) return;
     setError(null);
+    if(appPush){
+      setIsBusy(true);
+      try {await registerApp(true,isSubscribed);}
+      catch(e){setError(e instanceof Error?e.message:'Could not update notifications.');}
+      finally {setIsBusy(false);}
+      return;
+    }
     if (Capacitor.isNativePlatform()) {
       setIsBusy(true);
       try {
@@ -230,7 +277,7 @@ export function usePushNotifications(authToken: string | null) {
     } finally {
       setIsBusy(false);
     }
-  }, [authToken, isBusy, isSupported, isSubscribed]);
+  }, [authToken, isBusy, isSupported, isSubscribed,appPush,registerApp]);
 
   return {
     isSupported,
@@ -238,6 +285,6 @@ export function usePushNotifications(authToken: string | null) {
     isBusy,
     permission,
     error,
-    togglePush,
+    togglePush,unregisterApp,
   };
 }

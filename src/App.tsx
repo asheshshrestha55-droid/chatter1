@@ -147,7 +147,7 @@ export default function App() {
     isSubscribed: pushSubscribed,
     isBusy: pushBusy,
     error: pushError,
-    togglePush,
+    togglePush,unregisterApp,
   } = usePushNotifications(authToken);
 
   // Show the Android bubble setup once after registration or the first signed-in app open.
@@ -1230,6 +1230,7 @@ export default function App() {
 
   const handleSwitchUser = (_targetUser: UserProfile) => {
     if (authToken) {
+      void unregisterApp().catch(()=>{});
       if ('serviceWorker' in navigator && 'PushManager' in window) {
         void navigator.serviceWorker.ready.then(async reg=>{
           const sub=await reg.pushManager.getSubscription();
