@@ -11,6 +11,7 @@ import { NavRail, type NavTab } from './components/NavRail';
 import { NewConversationModal } from './components/NewConversationModal';
 import { NewsFeed } from './components/NewsFeed';
 import { LivePage } from './components/LivePage';
+import { GamePicker } from './components/GamePicker';
 import { LudoGame } from './components/LudoGame';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { OfflineBanner } from './components/OfflineBanner';
@@ -109,7 +110,11 @@ export default function App() {
     }
   });
 
+  const [game, setGame] = useState<'ludo' | 'rush' | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('chats');
+  useEffect(() => {
+    if (activeTab !== 'games' || !authToken) setGame(null);
+  }, [activeTab, authToken]);
   const [showLiveStudio, setShowLiveStudio] = useState(false);
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | null
@@ -1400,7 +1405,7 @@ export default function App() {
           <button className="flex-1 rounded-xl bg-white/10 py-3" onClick={()=>setGameInvite(null)}>Decline</button>
           <button className="flex-1 rounded-xl bg-violet-500 py-3 font-bold" disabled={connectionState!=='connected'} onClick={()=>{
             if(sendEvent({type:'ludo:join',payload:{code:gameInvite.roomCode}})){
-              setActiveTab('games');setGameInvite(null);
+              setGame('ludo');setActiveTab('games');setGameInvite(null);
             }
           }}>Join game</button>
         </div>
@@ -1506,6 +1511,7 @@ export default function App() {
 
       {activeTab === 'games' && (
         <div className="flex h-full min-w-0 flex-1 flex-col">
+          <GamePicker game={game} select={setGame}>
           <LudoGame
             currentUser={currentUser}
             friends={users.filter((user) => friendRequests.some((request) =>
@@ -1518,6 +1524,7 @@ export default function App() {
             token={authToken ?? ''} online={connectionState==='connected'}
             events={ludoEvents}
           />
+          </GamePicker>
           <MobileBottomNavigation activeTab={activeTab} onSelectTab={setActiveTab} />
         </div>
       )}
