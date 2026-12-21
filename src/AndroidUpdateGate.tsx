@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
-const installer = 'https://github.com/asheshshrestha55-droid/chatter1/releases/download/expo-v0.7.0/Chatter-0.7.0.apk';
+const installer = 'https://github.com/asheshshrestha55-droid/chatter1/releases/download/expo-v0.8.0/Chatter-0.8.0.apk';
 type State = 'checking' | 'required' | 'ready';
 
 // Newer installers identify themselves independently of the old permission bridge.
@@ -47,9 +47,9 @@ export function AndroidUpdateGate({children}: {children: ReactNode}) {
         <img src="/chatter-logo.svg" alt="Chatter" className="mx-auto mb-5 size-16" />
         {state === 'checking' ? <p>Checking your Chatter version…</p> : <>
           <h1 className="text-2xl font-bold">Update Chatter to continue</h1>
-          <p className="mt-3 text-sm leading-6 text-slate-600">Version 0.7.0 uses Android’s built-in camera and microphone permission handling.</p>
-          <a href="/api/android/Chatter-0.7.0.apk" download="Chatter-0.7.0.apk" className="mt-6 block rounded-2xl bg-blue-600 px-4 py-4 font-bold text-white">Download update</a>
-          <p className="mt-4 text-sm leading-6 text-slate-600">Check Downloads for Chatter-0.7.0.apk. Open the file, tap Update, then reopen Chatter. Keep your current app installed.</p>
+          <p className="mt-3 text-sm leading-6 text-slate-600">Version 0.8.0 includes the new Chatter icon and Android sharing.</p>
+          <a href="/api/android/Chatter-0.8.0.apk" download="Chatter-0.8.0.apk" className="mt-6 block rounded-2xl bg-blue-600 px-4 py-4 font-bold text-white">Download update</a>
+          <p className="mt-4 text-sm leading-6 text-slate-600">Check Downloads for Chatter-0.8.0.apk. Open the file, tap Update, then reopen Chatter. Keep your current app installed.</p>
           <a href={installer} className="mt-4 inline-block p-2 font-semibold text-blue-700 underline">Backup download</a>
         </>}
       </section>
