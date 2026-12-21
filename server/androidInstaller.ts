@@ -35,7 +35,7 @@ function registerRelease(app: Express, version: string, digest: string, maxSize:
     }
   }
 
-  app.get('/api/android/' + file, async (_req, res) => {
+  app.get(['/api/android/' + file, '/api/android/manual/' + file], async (_req, res) => {
     try {
       pending ??= download().catch(error => { pending = undefined; throw error; });
       const target = await pending;

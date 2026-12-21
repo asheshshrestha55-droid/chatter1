@@ -16,7 +16,8 @@ import {
   UserCog,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { UpdateContext } from '../AndroidUpdateGate';
+import { useContext, useEffect, useRef, useState, type FormEvent } from 'react';
 import { validateProfileInput } from '../shared/chatLogic';
 import type { UserProfile } from '../shared/types';
 import { preparePhoto } from '../utils/imageResize';
@@ -120,6 +121,7 @@ export function ProfileModal({
   onReportUser,
   onLogoutAllDevices,
 }: ProfileModalProps) {
+  const update = useContext(UpdateContext);
   const isOwnProfile = profile.id === currentUser.id;
   const [name, setName] = useState(profile.name);
   const [username, setUsername] = useState(profile.username);
@@ -544,6 +546,9 @@ export function ProfileModal({
                   }}>Cancel</button>
                 </div>}
                 {photoSaved && <p role="status" className="text-sm text-emerald-600">Photo saved</p>}
+                {update && <button type="button" onClick={update.open} className="w-full rounded-xl bg-teal-700 p-3 font-semibold text-white">
+                  Update Chatter to {update.version}
+                </button>}
                 <ReferChatter />
                 {errorMsg && (
                   <div

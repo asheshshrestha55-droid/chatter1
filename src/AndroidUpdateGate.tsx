@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useEffect, useState, type ReactNode } from 'react';
 
 const fallback = {latest:'0.8.0', minimum:'0.5.0'};
 const valid = (v: unknown): v is string => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v);
@@ -16,6 +16,49 @@ function installed() {
 function reminder(version:string) {
   try {return Number(localStorage.getItem('chatter:remind:'+version)) || 0;} catch {return 0;}
 }
+export const UpdateContext = createContext<{version:string; open:()=>void} | null>(null);
+
+function UpdateActions({version}:{version:string}) {
+  const [notice, setNotice] = useState('');
+  const [showLink, setShowLink] = useState(false);
+  const file = 'Chatter-'+version+'.apk';
+  const url = 'https://chatter-133o.onrender.com/api/android/'+file;
+  const shell = window as Window & {
+    chatterInstallerVersion?:string;
+    ReactNativeWebView?:{postMessage:(value:string)=>void};
+  };
+  const native = valid(shell.chatterInstallerVersion) && typeof shell.ReactNativeWebView?.postMessage === 'function';
+  const update = () => {
+    try {
+      if (!shell.ReactNativeWebView) throw Error();
+      shell.ReactNativeWebView.postMessage(JSON.stringify({type:'installChatter',version}));
+      setNotice('Tap Download in the Android prompt. If nothing opens, use Download APK below.');
+    } catch {
+      setNotice('The installer could not open. Use Download APK below.');
+    }
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setNotice('Link copied. Paste it in Chrome, then open the downloaded APK and tap Update.');
+    } catch {
+      setShowLink(true);
+      setNotice('Copy this link and open it in Chrome.');
+    }
+  };
+  return <div className="mt-5">
+    {native && <button type="button" onClick={update} className="w-full rounded-xl bg-teal-700 p-3 font-semibold text-white">Update now</button>}
+    {notice && <p role="status" className="mt-3 text-sm text-slate-700">{notice}</p>}
+    {showLink && <input readOnly aria-label="APK link" className="mt-2 w-full select-text rounded border bg-white p-2 text-slate-950" value={url} onFocus={e=>e.target.select()} />}
+    <div className="mt-2 flex flex-wrap justify-center gap-1 text-sm font-semibold">
+      <a href={'/api/android/manual/'+file} download={file}
+        onClick={()=>setNotice('Check Downloads for '+file+'. Open it and tap Update. If the download does not start, copy the link into Chrome.')}
+        className="rounded-xl bg-teal-50 px-3 py-3 text-teal-800">Download APK</a>
+      <button type="button" onClick={copy} className="rounded-xl px-3 py-3 text-teal-800">Copy link</button>
+    </div>
+  </div>;
+}
+
 type State = 'checking' | 'required' | 'ready';
 
 // Newer installers identify themselves independently of the old permission bridge.
@@ -28,6 +71,7 @@ export function checkAndroidShell(): State {
 }
 
 export function AndroidUpdateGate({children}: {children: ReactNode}) {
+  const [requested, setRequested] = useState(false);
   const [release, setRelease] = useState(fallback);
   const [current, setCurrent] = useState(installed);
   const [now, setNow] = useState(Date.now);
@@ -93,16 +137,19 @@ export function AndroidUpdateGate({children}: {children: ReactNode}) {
   const required = state === 'required' || (!!current && older(current,release.minimum));
   const snoozed = Math.max(reminder(version),later.version===version ? later.until : 0);
   if (state === 'ready' && !required) return <>
-    {children}
-    {current && older(current,version) && snoozed <= now && (
+    <UpdateContext.Provider value={current && older(current,version) ? {version,open:()=>setRequested(true)} : null}>
+      {children}
+    </UpdateContext.Provider>
+    {current && older(current,version) && (requested || snoozed <= now) && (
       <div className="fixed inset-0 z-[999] grid place-items-center overflow-y-auto bg-slate-950/50 p-4">
         <section role="dialog" aria-labelledby="android-update-title" className="w-full max-w-sm rounded-3xl bg-white p-6 text-center text-slate-950 shadow-xl">
           <img src="/chatter-logo.svg" alt="" className="mx-auto mb-4 size-16"/>
           <h2 id="android-update-title" className="text-xl font-bold">Chatter {version} is available</h2>
           <p className="mt-2 text-sm text-slate-600">{version==='0.8.0' ? 'Get the new Chatter icon and share the app directly from your profile.' : 'A new Android update is ready to install.'}</p>
-          <a href={'/api/android/'+file} download={file} className="mt-5 block rounded-xl bg-teal-700 p-3 font-semibold text-white">Update now</a>
+          <UpdateActions key={version} version={version}/>
           <button type="button" className="mt-2 w-full p-3 font-semibold text-teal-800" onClick={()=>{
             const until = Date.now()+86400000;
+            setRequested(false);
             setLater({version,until});
             try {localStorage.setItem('chatter:remind:'+version,String(until));} catch {}
           }}>Remind me later</button>
@@ -118,7 +165,7 @@ export function AndroidUpdateGate({children}: {children: ReactNode}) {
         {state === 'checking' ? <p>Checking your Chatter version…</p> : <>
           <h1 className="text-2xl font-bold">Update Chatter to continue</h1>
           <p className="mt-3 text-sm leading-6 text-slate-600">Version {version} is required to keep using Chatter.</p>
-          <a href={'/api/android/'+file} download={file} className="mt-6 block rounded-2xl bg-blue-600 px-4 py-4 font-bold text-white">Download update</a>
+          <UpdateActions key={version} version={version}/>
           <p className="mt-4 text-sm leading-6 text-slate-600">Check Downloads for {file}. Open the file, tap Update, then reopen Chatter. Keep your current app installed.</p>
           <a href={installer} className="mt-4 inline-block p-2 font-semibold text-blue-700 underline">Backup download</a>
         </>}
