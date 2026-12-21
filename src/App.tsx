@@ -284,6 +284,118 @@ export default function App() {
     };
   }, []);
 
+  // Refresh the visible list without remounting the composer or an active call.
+  const listRoot = useRef<HTMLDivElement>(null);
+  const refreshAction = useRef<() => void>(() => {});
+  const [refreshHint, setRefreshHint] = useState('');
+  const snapshot = useRef({messages, conversations, users, feedPosts});
+  useEffect(() => { snapshot.current = {messages, conversations, users, feedPosts}; },
+    [messages, conversations, users, feedPosts]);
+
+  useEffect(() => {
+    const root = listRoot.current;
+    if (!root || !authToken || (activeTab !== 'chats' && activeTab !== 'feed')) return;
+    const list = root.querySelector<HTMLElement>(activeTab === 'chats'
+      ? 'aside[aria-label="Conversations and directory"] .chat-scroll'
+      : 'main[aria-label="Chatter News Feed"]');
+    if (!list) return;
+    const oldOverscroll = list.style.overscrollBehaviorY;
+    list.style.overscrollBehaviorY = 'contain';
+    let request: AbortController | undefined;
+    let dismiss: number | undefined;
+    let start: {x:number; y:number} | undefined;
+    let distance = 0;
+    const refresh = async () => {
+      list.scrollTo({top:0, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+      if (request) return;
+      window.clearTimeout(dismiss);
+      setRefreshHint('Refreshing…');
+      const controller = new AbortController();
+      request = controller;
+      const timeout = window.setTimeout(() => controller.abort(), 15000);
+      const before = snapshot.current;
+      try {
+        const response = await fetch('/api/bootstrap', {
+          headers: {Authorization: 'Bearer ' + authToken}, cache:'no-store', signal:controller.signal
+        });
+        if (!response.ok) throw Error('Refresh failed');
+        const data: BootstrapPayload = await response.json();
+        if (request !== controller) return;
+        // Keep live socket updates and pending sends that arrived during the fetch.
+        setUsers(prev => prev === before.users ? data.users : prev);
+        setConversations(prev => prev === before.conversations ? data.conversations : prev);
+        if (activeTab === 'chats') {
+          setMessages(prev => prev === before.messages
+            ? [...data.messages, ...prev.filter(m => m.id.startsWith('temp_'))] : prev);
+        } else {
+          setFeedPosts(prev => prev === before.feedPosts ? data.feedPosts ?? [] : prev);
+        }
+        setRefreshHint(activeTab === 'chats' ? 'Chats updated' : 'News Feed updated');
+      } catch {
+        if (request === controller) setRefreshHint('Couldn’t refresh. Try again.');
+      } finally {
+        window.clearTimeout(timeout);
+        if (request === controller) {
+          request = undefined;
+          dismiss = window.setTimeout(() => setRefreshHint(''), 1600);
+        }
+      }
+    };
+    refreshAction.current = refresh;
+    const reset = () => {
+      if (distance && !request) setRefreshHint('');
+      start = undefined;
+      distance = 0;
+    };
+    const begin = (e: TouchEvent) => {
+      reset();
+      if (request || e.touches.length !== 1 || list.scrollTop > 0 ||
+          (e.target as Element).closest('textarea,input,video,audio,[contenteditable=true]')) return;
+      const t = e.touches[0];
+      start = {x:t.clientX,y:t.clientY};
+    };
+    const move = (e: TouchEvent) => {
+      if (!start) return;
+      if (e.touches.length !== 1 || list.scrollTop > 0) return reset();
+      const dx = Math.abs(e.touches[0].clientX - start.x);
+      const dy = e.touches[0].clientY - start.y;
+      if (dy < 0 || (dx > 8 && dx > dy)) return reset();
+      if (dy < 8 && !distance) return;
+      if (e.cancelable) e.preventDefault();
+      distance = dy;
+      setRefreshHint(dy >= 72 ? 'Release to refresh' : 'Pull to refresh');
+    };
+    const end = () => {
+      const ready = distance >= 72;
+      reset();
+      if (ready) void refresh();
+    };
+    list.addEventListener('touchstart', begin, {passive:true});
+    list.addEventListener('touchmove', move, {passive:false});
+    list.addEventListener('touchend', end);
+    list.addEventListener('touchcancel', reset);
+    return () => {
+      const pending = request;
+      request = undefined;
+      pending?.abort();
+      refreshAction.current = () => {};
+      window.clearTimeout(dismiss);
+      setRefreshHint('');
+      list.style.overscrollBehaviorY = oldOverscroll;
+      list.removeEventListener('touchstart', begin);
+      list.removeEventListener('touchmove', move);
+      list.removeEventListener('touchend', end);
+      list.removeEventListener('touchcancel', reset);
+    };
+  }, [activeTab, authToken, isLoading, loadError, currentUserId]);
+
+  const selectTab = (tab: NavTab) => {
+    const next = tab === 'stories' ? 'feed' : tab;
+    setMobileShowThread(false);
+    if (next === activeTab && (next === 'chats' || next === 'feed')) refreshAction.current();
+    else setActiveTab(next);
+  };
+
   const fetchBootstrap = useCallback(async () => {
     if (isSessionChecking) return;
     if (!authToken) {
@@ -1397,7 +1509,12 @@ export default function App() {
     activeTab === 'chats' || activeTab === 'people' || activeTab === 'media';
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-white dark:bg-[#18191A]">
+    <div ref={listRoot} className="flex h-full w-full overflow-hidden bg-white dark:bg-[#18191A]">
+      {refreshHint && <div role="status" style={{top:'calc(env(safe-area-inset-top, 0px) + 4.5rem)'}}
+        className="pointer-events-none fixed left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow-lg dark:bg-white dark:text-slate-900">
+        {refreshHint === 'Refreshing…' && <span className="size-4 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin" />}
+        {refreshHint}
+      </div>}
       {gameInvite && !ludoEvents.some(e=>e.type==='ludo:room') && <div role="dialog" aria-label="Ludo invitation" className="fixed inset-x-3 top-4 z-[120] mx-auto max-w-sm rounded-3xl bg-indigo-950 p-5 text-white shadow-xl">
         <p className="text-xs font-bold uppercase tracking-widest text-violet-300">Ludo invitation</p>
         <p className="my-3 text-lg font-bold">{gameInvite.fromUser.name} invited you to play</p>
@@ -1422,10 +1539,7 @@ export default function App() {
       <AppUpdateBanner />
       <NavRail
         activeTab={activeTab}
-        onSelectTab={(tab) => {
-          setActiveTab(tab === 'stories' ? 'feed' : tab);
-          setMobileShowThread(false);
-        }}
+        onSelectTab={selectTab}
         totalUnread={totalUnread}
         unreadNotifications={unreadNotifications}
         currentUser={currentUser}
@@ -1468,7 +1582,7 @@ export default function App() {
             onOpenImageLightbox={(msg) => setLightboxMessage(msg)}
             onSendStoryReply={handleSendStoryReply}
           />
-          <MobileBottomNavigation activeTab={activeTab} onSelectTab={setActiveTab} />
+          <MobileBottomNavigation activeTab={activeTab} onSelectTab={selectTab} />
         </div>
       )}
 
@@ -1505,7 +1619,7 @@ export default function App() {
               setFeedPosts((prev) => prev.filter((p) => p.id !== postId))
             }
           />
-          <MobileBottomNavigation activeTab={activeTab} onSelectTab={setActiveTab} />
+          <MobileBottomNavigation activeTab={activeTab} onSelectTab={selectTab} />
         </div>
       )}
 
@@ -1525,7 +1639,7 @@ export default function App() {
             events={ludoEvents}
           />
           </GamePicker>
-          <MobileBottomNavigation activeTab={activeTab} onSelectTab={setActiveTab} />
+          <MobileBottomNavigation activeTab={activeTab} onSelectTab={selectTab} />
         </div>
       )}
 
@@ -1539,7 +1653,7 @@ export default function App() {
           >
             <ConversationSidebar
               activeTab={activeTab}
-              onSelectTab={setActiveTab}
+              onSelectTab={selectTab}
               users={users}
               friendRequests={friendRequests}
               onSendFriendRequest={handleSendFriendRequest}
