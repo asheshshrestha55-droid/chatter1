@@ -1,0 +1,18 @@
+name: Publish Chatter Android 0.8.0
+on:
+  push:
+    branches: [publish-chatter-expo-080]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify and publish the signed build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl --fail --location --retry 3 'https://expo.dev/artifacts/eas/jw1_1CzJyHjg7uIcgNrDHIZ-VWbZZo-_db57vBH6_LE.apk' -o Chatter-0.8.0.apk
+          echo '9798c2370b945162fe72793e3b0e03ffbd6cf3505dc67d886d66000d44461006  Chatter-0.8.0.apk' | sha256sum --check
+          gh release create expo-v0.8.0 Chatter-0.8.0.apk --repo "$GITHUB_REPOSITORY" --target 'e4bc2f57cc418907d77750c4c1112a4366d601e8' --title 'Chatter Android 0.8.0' --notes 'New teal Chatter icon and native Android sharing from your profile. Install over the previous Chatter Expo APK.' --latest=false
