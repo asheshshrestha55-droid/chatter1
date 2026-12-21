@@ -1,0 +1,18 @@
+name: Publish Chatter Android 0.10.0
+on:
+  push:
+    branches: [publish-chatter-expo-0100]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify and publish the signed build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl --fail --location --retry 3 'https://expo.dev/artifacts/eas/Z2X2KPSviEYSZyY1kazm60IUvFIl1ycNo3TZwc6gILU.apk' -o Chatter-0.10.0.apk
+          echo '7f42e7f54b26d1d079962e406bf3223c97efbabf2a8ae9868011ae35eab41662  Chatter-0.10.0.apk' | sha256sum --check
+          gh release create expo-v0.10.0 Chatter-0.10.0.apk --repo "$GITHUB_REPOSITORY" --target '49e8b633b9e5b965550cdf204ffe6768c7a10810' --title 'Chatter Android 0.10.0' --notes 'Answer, decline and end calls from Android notifications. Install over the previous Chatter Expo APK.' --latest=false
