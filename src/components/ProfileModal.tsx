@@ -35,6 +35,17 @@ function ReferChatter() {
   async function invite(share: boolean) {
     setNotice('');
     setManual(false);
+    const shell = window as Window & {
+      chatterInstallerVersion?: string;
+      ReactNativeWebView?: { postMessage: (message: string) => void };
+    };
+    const [major, minor] = (shell.chatterInstallerVersion ?? '').split('.').map(Number);
+    if (share && (major > 0 || (major === 0 && minor >= 8)) && shell.ReactNativeWebView) {
+      try {
+        shell.ReactNativeWebView.postMessage(JSON.stringify({ type: 'shareChatter' }));
+        return;
+      } catch { /* Fall back to Web Share or clipboard. */ }
+    }
     if (share && typeof navigator.share === 'function') {
       try {
         await navigator.share({title: 'Chatter', text: 'Join me on Chatter for messages, video calls and games!', url});

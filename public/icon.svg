@@ -1,16 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<defs>
-<linearGradient id="glass" x1="80" y1="90" x2="430" y2="420" gradientUnits="userSpaceOnUse"><stop stop-color="#E7B8FF"/><stop offset=".34" stop-color="#793BFF"/><stop offset=".68" stop-color="#286DFF"/><stop offset="1" stop-color="#35E6D1"/></linearGradient>
-<linearGradient id="edge" x1="65" y1="70" x2="440" y2="440" gradientUnits="userSpaceOnUse"><stop stop-color="#F9DFFF"/><stop offset=".5" stop-color="#8C62FF"/><stop offset="1" stop-color="#48EBDD"/></linearGradient>
-<linearGradient id="shine" x1="120" y1="110" x2="370" y2="370" gradientUnits="userSpaceOnUse"><stop stop-color="#FFF" stop-opacity=".76"/><stop offset=".45" stop-color="#FFF" stop-opacity=".08"/><stop offset="1" stop-color="#FFF" stop-opacity=".02"/></linearGradient>
-<radialGradient id="bg"><stop stop-color="#171735"/><stop offset="1" stop-color="#080B18"/></radialGradient>
-<filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="13" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-</defs>
-<rect width="512" height="512" rx="108" fill="url(#bg)"/><rect x="8" y="8" width="496" height="496" rx="100" fill="none" stroke="url(#edge)" stroke-opacity=".62" stroke-width="3"/>
-<path d="M256 65c-103 0-184 69-184 157 0 55 31 99 82 126l-10 67 77-48c12 3 23 4 35 4 103 0 184-69 184-157S359 65 256 65Z" fill="url(#glass)" filter="url(#glow)"/>
-<path d="M256 79c-94 0-168 62-168 143 0 48 28 87 73 111l-8 49 57-36c15 4 30 6 46 6 94 0 168-62 168-143S350 79 256 79Z" fill="#11152A" stroke="url(#edge)" stroke-width="5"/>
-<path d="M124 160c18-40 67-67 126-67 40 0 77 13 102 35-33-12-77-13-111 1-37 14-62 39-70 68-8 27-1 57 20 81-57-18-89-67-67-118Z" fill="url(#shine)" opacity=".75"/>
-<g fill="#F7F3FF" filter="url(#glow)"><circle cx="207" cy="228" r="13"/><circle cx="256" cy="228" r="13"/><circle cx="305" cy="228" r="13"/></g>
-<path d="M180 345c44 16 97 13 139-8" fill="none" stroke="url(#edge)" stroke-width="7" stroke-linecap="round" opacity=".7"/>
-<path d="M143 390c76-31 151-31 226 0" fill="none" stroke="url(#edge)" stroke-width="4" stroke-linecap="round" opacity=".65"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<title>Chatter</title>
+<defs><linearGradient id="lagoon" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#135864"/><stop offset="1" stop-color="#032935"/></linearGradient>
+<linearGradient id="mint" x1=".2" y1="0" x2=".7" y2="1"><stop stop-color="#52f5cb"/><stop offset="1" stop-color="#00b8a8"/></linearGradient></defs>
+<rect width="512" height="512" rx="120" fill="url(#lagoon)"/>
+<g transform="translate(256 256) scale(1) translate(-256 -256)">
+<path fill="url(#mint)" d="M253 67c-113 0-191 71-191 171 0 68 38 121 103 148l-6 48q-2 22 19 12l105-42c101-9 167-71 167-166C450 136 369 67 253 67Z"/>
+<path d="M145 240v-14m55 58v-98m56 132V148m56 136v-98m55 54v-14" stroke="#064453" stroke-width="35" stroke-linecap="round"/>
+<path d="M256 318V148" stroke="#fff5cc" stroke-width="35" stroke-linecap="round"/>
+</g></svg>
