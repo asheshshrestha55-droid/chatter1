@@ -1,3 +1,4 @@
+import { IPhoneUpdateGate } from './IPhoneUpdateGate';
 import { AndroidUpdateGate } from './AndroidUpdateGate';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar } from '@capacitor/status-bar';
@@ -37,4 +38,4 @@ if (Capacitor.getPlatform() === 'android') {
   });
 }
 
-createRoot(document.getElementById('root')!).render(<AndroidUpdateGate><App /></AndroidUpdateGate>);
+createRoot(document.getElementById('root')!).render(<IPhoneUpdateGate><AndroidUpdateGate><App /></AndroidUpdateGate></IPhoneUpdateGate>);

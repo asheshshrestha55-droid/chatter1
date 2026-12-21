@@ -49,7 +49,7 @@ export default defineConfig(() => {
         workbox: {
           importScripts: ['/sw-push.js'],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/games\/chatter-rush\.html$/, /^\/api\//, /^\/uploads\//, /^\/ws$/],
+          navigateFallbackDenylist: [/[?&]chatterRefresh=/, /^\/games\/chatter-rush\.html$/, /^\/api\//, /^\/uploads\//, /^\/ws$/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
