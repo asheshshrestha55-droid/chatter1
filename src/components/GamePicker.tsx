@@ -62,7 +62,7 @@ export function GamePicker({ game, select, children, token }: {
         <strong className="text-slate-900 dark:text-white">{games.find(g => g.id === game)?.name}</strong>
       </div>
       {game === 'ludo' ? children : (
-        <iframe ref={frame} title={games.find(g => g.id === game)?.name} src={game === 'orbit' ? '/games/orbit-slots.html' : game === 'lake' ? '/games/drift-lake.html?v=3' : '/games/chatter-rush.html'} className="min-h-0 w-full flex-1 border-0 bg-slate-950"
+        <iframe ref={frame} title={games.find(g => g.id === game)?.name} src={game === 'orbit' ? '/games/orbit-slots.html' : game === 'lake' ? '/games/drift-lake.html' : '/games/chatter-rush.html'} className="min-h-0 w-full flex-1 border-0 bg-slate-950"
           onLoad={event => {
             event.currentTarget.contentWindow?.focus();
             if(game==='rush'&&event.currentTarget.contentDocument)watchRush(event.currentTarget.contentDocument);
