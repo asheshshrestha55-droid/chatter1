@@ -503,6 +503,19 @@ async function startServer() {
   const meteredSecretKey = process.env.METERED_SECRET_KEY?.trim() ?? '';
   // Optional pre-created TURN credential. This is distinct from the account secret.
   const provisionedTurnKey = process.env.METERED_TURN_API_KEY?.trim() ?? '';
+  // A dedicated relay login from Metered's RTCConfiguration can be used
+  // without the account API. Only the authenticated ICE endpoint serves it.
+  const relayUser = process.env.METERED_TURN_USERNAME?.trim();
+  const relayPassword = process.env.METERED_TURN_PASSWORD?.trim();
+  const directRelay = relayUser && relayPassword && relayPassword !== '<PASSWORD>' ? [
+    {urls:'stun:stun.relay.metered.ca:80'},
+    ...['turn:global.relay.metered.ca:80',
+        'turn:global.relay.metered.ca:80?transport=tcp',
+        'turn:global.relay.metered.ca:443',
+        'turns:global.relay.metered.ca:443?transport=tcp'
+    ].map(urls => ({urls,username:relayUser,credential:relayPassword})),
+  ] : null;
+  if (directRelay) console.info('Chatter direct TURN configuration loaded.');
   const meteredConfigured = /^[a-z0-9.-]+\.metered\.live$/i.test(meteredDomain) && Boolean(meteredSecretKey || provisionedTurnKey);
   const turnCredentialLifetimeMs = 48 * 60 * 60_000;
   let turnIceServers: unknown[] | null = null;
@@ -620,6 +633,11 @@ async function startServer() {
     const claims = authenticateRequest(req);
     if (!claims) {
       res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    if (directRelay) {
+      res.setHeader('Cache-Control','private, no-store');
+      res.json({iceServers:directRelay});
       return;
     }
     if (!meteredConfigured) {
@@ -3330,7 +3348,7 @@ async function startServer() {
     console.log(`Chatter server listening on http://0.0.0.0:${PORT}`);
   });
 
-  if (meteredConfigured) {
+  if (meteredConfigured && !directRelay) {
     void refreshTurnIceServers().catch((error) => {
       console.error('Unable to initialize Metered TURN servers:', error instanceof Error ? error.message : 'Unknown error');
     });
