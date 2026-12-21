@@ -12,8 +12,8 @@ button:active{transform:translateY(2px)}button:focus-visible{outline:3px solid w
 #play:active{box-shadow:0 0.6cqw #af482b}#play:disabled{filter:saturate(.45);cursor:default}
 #note{position:absolute;bottom:16.6%;width:100%;text-align:center;font-size:3.7cqw;line-height:1.3;text-shadow:0 2px 4px #102243}
 dialog{background:#151e40;color:#fff;width:min(90vw,370px);border:1px solid #fff4;border-radius:24px;padding:22px;line-height:1.55;font-weight:500}dialog::backdrop{background:#060824bc}dialog h2{margin:0;color:#ffda78}dialog button{width:100%;border-radius:14px;height:46px;font-size:16px;background:#394a84}
-</style><main><canvas aria-label="Drift Lake"></canvas><header><span id="score"></span><button id="audio" aria-label="Toggle sound">♫</button><button id="help" aria-label="Game instructions">?</button></header><div id="note" role="status"></div><button id="play">CAST LINE</button></main>
-<dialog><h2>Drift Lake</h2><p>Tap Cast line. When the float dives, tap Hook now within 1.65 seconds.</p><p>Hold to reel the fish in. Release when the tension bar reaches the white mark, then hold again. Land your fish within 18 seconds.</p><p>Use the action button or space bar. Catch all five species and beat your best weight.</p><button id="back">Back to game</button></dialog>
+</style><main><canvas aria-label="Drift Lake"></canvas><header><span id="score"></span><button id="book" aria-label="Catch journal" style="font-size:3.3cqw;width:14cqw;border-radius:18px"></button><button id="audio" aria-label="Toggle sound">♫</button><button id="help" aria-label="Game instructions">?</button></header><div id="note" role="status"></div><button id="play">CAST LINE</button></main>
+<dialog><div id="pages"></div><button id="back">Back to game</button></dialog>
 <script>
 'use strict'
 const $=id=>document.getElementById(id),cv=document.querySelector('canvas'),c=cv.getContext('2d'),play=$('play'),note=$('note'),score=$('score'),help=document.querySelector('dialog')
@@ -37,7 +37,14 @@ function wake(){if(muted&&ac){bus.gain.value=0;return}try{if(!ac){ac=new (window
 function tone(hz,d=.12,v=.18,type='sine',delay=0,end=hz){if(!ac||muted||ac.state!=='running')return;let o=ac.createOscillator(),g=ac.createGain(),s=ac.currentTime+delay;o.type=type;o.frequency.setValueAtTime(hz,s);o.frequency.exponentialRampToValueAtTime(end,s+d);g.gain.setValueAtTime(.0001,s);g.gain.exponentialRampToValueAtTime(v,s+.009);g.gain.exponentialRampToValueAtTime(.0001,s+d);o.connect(g);g.connect(bus);o.start(s);o.stop(s+d+.02)}
 function chime(notes){notes.forEach((n,i)=>tone(n,.48,.34,'triangle',.095*i))}
 $('audio').onclick=()=>{muted=!muted;save('arcadeMute',+muted);wake();soundUI();tone(660)}
-$('help').onclick=()=>{help.showModal();ac?.suspend()}
+function journal(book){
+ release()
+ $('pages').innerHTML=book?'<h2>Catch journal</h2><p>Personal bests on this device</p>'+kinds.map((name,i)=>'<div style="display:flex;justify-content:space-between;padding:9px 0;border-top:1px solid #ffffff21;color:'+colors[i]+'"><b>'+name+'</b><span>'+(records[i]?(records[i]/10).toFixed(1)+' kg':'—')+'</span></div>').join('')+'<p>Land three fish to summon the Crownfin. It stays until you beat it.</p>':
+ '<h2>Drift Lake</h2><p>Start your cast, then tap again to stop the marker. The shallow bank has calmer fish. Aim for the deep water for heavier fish, or hit the gold zone for a weight bonus.</p><p>Tap when the float dives. A quick hook gives you a head start. Hold to reel and release to cool the line. Let go before a red rush and stay off until it ends to gain distance.</p><p>Marlin rush often. Rays make long dives. Land three fish to summon the Crownfin. Tap the journal counter to see your records. Space also controls the rod.</p>'
+ help.showModal();ac?.suspend()
+}
+$('help').onclick=()=>journal(false)
+$('book').onclick=()=>journal(true)
 $('back').onclick=()=>help.close()
 help.onclose=()=>{if(ac)wake()}
 document.onvisibilitychange=()=>{if(document.hidden)ac?.suspend();else if(ac&&!help.open)wake()}
@@ -46,20 +53,36 @@ function frame(now){let dt=min(.045,(now-last)/1000);last=now;if(!help.open&&!do
 draw(dt);for(let p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=370*dt;p.life-=dt;c.globalAlpha=clamp(p.life*3);at(p.x,p.y,p.x/14,()=>box(-p.r,-p.r/2,p.r*2,p.r,1,p.col))}c.globalAlpha=1;particles=particles.filter(p=>p.life>0)}
 requestAnimationFrame(frame)}
 const tempo=.58,music=[196,293.66,392,440,0,370,294,0,220,330,440,494,392,330,294,0]
-const kinds=['Coral trout','Blue tang','Sun perch','Jade carp','Moon koi']
-const colors=['#ff7958','#55d7ff','#ffc542','#65ebad','#f8ecff']
+const kinds=['Coral trout','Blue tang','Sun perch','Jade carp','Moon koi','Ember ray','Star marlin','Crownfin']
+const colors=['#ff7958','#55d7ff','#ffc542','#65ebad','#f8ecff','#ff806d','#a78bfa','#ffd257']
 let landed=read('lakeCatch'),best=read('lakeBest'),state='ready',age=0,hold=false,depth=0,tension=0,target=0,bite=0,kg=0,until=0,soundAt=0
 const water=214,hook={x:255,y:194},school=Array.from({length:10},(_,i)=>({x:(i*157+46)%390,y:277+i*21,k:i%5,s:rand(.45,.94),v:rand(15,44)*(i%2?1:-1)}))
-function hud(){score.textContent='Caught '+landed+'   ·   Best '+(best/10).toFixed(1)+' kg'}
-hud();note.textContent='Cast out and watch the float'
+const records=kinds.map((_,i)=>read('driftRecord'+i))
+let progress=clamp(read('driftQuest'),0,3),perfect=false,quick=false,zone=0,spot=0,castX=255
+let rushAt=0,rushEnd=0,warning=false,rushing=false,dodge=false,bonus=0,won=false,record=false
+const aim=()=>.5-.5*cos(age*3.25)
+const boss=()=>progress===3
+function hud(){$('book').textContent=records.filter(Boolean).length+'/8';score.textContent='Caught '+landed+'   ·   Best '+(best/10).toFixed(1)+' kg'}
+hud();note.textContent='Start a cast, then tap to aim'
 function stage(next,title,msg){state=next;age=0;play.textContent=title;note.textContent=msg}
 function tap(){
  if(help.open)return
  wake()
  if(state==='ready'||state==='end'){
- if(parent!==window)parent.postMessage({type:'cast'},location.origin);stage('cast','CASTING…','Watch for the splash');tone(680,.44,.25,'sine',0,130);target=floor(random()*5);kg=floor(rand(6,29)+target*7);bite=rand(1.6,3.7);tension=0
+ won=false;spot=rand(.23,.88);stage('aim','CAST HERE','Stop on gold for a heavier catch');tone(440)
+ }else if(state==='aim'){
+ const power=aim()
+ zone=min(2,floor(power*3));perfect=abs(power-spot)<.064
+ castX=184+power*148
+ target=boss()?7:[[0,1,2],[2,3,4,5],[3,4,5,6]][zone][floor(random()*(zone?4:3))]
+ kg=min(56,floor(rand(6,23))+[0,4,8,13,19,22,26,28][target]+(perfect?7:0)+(boss()?5:0))
+ bite=rand(1.55,3.25);tension=0
+ if(parent!==window)parent.postMessage({type:'cast'},location.origin)
+ stage('cast','CASTING…',perfect?'Golden cast! Weight boost':['Shallow bank','Reed beds','Deep water'][zone])
+ tone(680,.44,.25,'sine',0,130);if(perfect){burst(195,350,25,['#ffe184','#fff']);chime([660,880,1320])}
  }else if(state==='bite'){
- stage('fight','HOLD TO REEL','Release to cool the line');depth=1;tension=.18;chime([392,588]);hold=true
+ quick=age<.42;warning=rushing=false;bonus=0;rushAt=1.85+random()*.6
+ stage('fight','HOLD TO REEL','Release to cool the line');depth=quick?.86:1;tension=.18;chime([392,588]);hold=true
  }else if(state==='fight')hold=true
  else if(state==='wait')note.textContent='Wait until the float dips!'
 }
@@ -73,21 +96,43 @@ window.onkeyup=e=>{if(e.code==='Space')release()}
 window.onblur=release;document.addEventListener("visibilitychange",release)
 function splash(){burst(hook.x,water,20,['#fff','#69faff']);for(let j=0;j<7;j++)tone(rand(340,800),.15,.15,'sine',j*.037,rand(110,290))}
 function fight(dt){
- let pull=.5+.5*sin(age*3.8+sin(age*2))
- depth=clamp(depth+dt*(hold?-.32+.085*pull:.058*pull));tension=clamp(tension+dt*(hold?.33+.37*pull:-.59))
+ const style=[.1,.25,.32,.44,.56,.68,.82,1][target]
+ const wave=.5+.5*sin(age*(2.8+style*3)+sin(age*2))
+ const pull=target===1||target===6?wave**4:target===3||target===5?1-wave*.4:wave
+ if(!warning&&!rushing&&age>=rushAt-.7){
+   warning=true;chime([330,247])
+ }
+ if(warning&&age>=rushAt){
+   warning=false;rushing=true;dodge=!hold;rushEnd=age+[.5,.35,.58,.78,.6,.95,.42,.82][target]
+   tone(210,.45,.27,'sawtooth',0,72);burst(hook.x,hook.y,14,['#9afaff','#fff'])
+ }
+ if(rushing&&hold)dodge=false
+ if(rushing&&age>=rushEnd){
+   rushing=false;rushAt=age+[3.2,1.95,2.8,3,2.4,3.1,1.7,1.9+random()*.65][target]
+   if(dodge){depth-=.12;bonus=age+.75;chime([698,1047]);burst(hook.x,hook.y,10,['#fff196'])}
+ }
+ depth=clamp(depth+dt*(rushing?(target===5?.108:.075):hold?-.338+.09*style+.045*pull:.035*pull))
+ tension=clamp(tension+dt*(hold?(rushing?1.55:.30+.22*style+.21*pull):-.70))
  if(hold&&soundAt<t){soundAt=t+.088;tone(140+280*(1-depth),.066,.16,'triangle',0,640)}
- if(tension>.8){note.textContent='Too tight! Release now';play.textContent='RELEASE!'}
+ if(warning||rushing){note.textContent=rushing?'Let the fish run!':'Rush coming! Let go now';play.textContent='RELEASE!'}
+ else if(tension>.78){note.textContent='Too tight! Release now';play.textContent='RELEASE!'}
  else{note.textContent='Reel in  •  '+floor((1-depth)*100)+'%';play.textContent=hold?'REELING…':'HOLD TO REEL'}
- if(tension>=1||age>18){stage('end','CAST AGAIN',tension>=1?'Line snapped! Release sooner':'The fish escaped');tone(360,.34,.3,'triangle',0,80);release()}
- else if(depth<=0){if(parent!==window)parent.postMessage({type:'land',weight:kg},location.origin);landed++;best=max(best,kg);save('lakeCatch',landed);save('lakeBest',best);hud();release();stage('land','LANDED!',kinds[target]+'  •  '+(kg/10).toFixed(1)+' kg');splash();chime([392,494,587,784,988])}
+ if(tension>=1||age>21){stage('end','CAST AGAIN',tension>=1?'Line snapped! Release sooner':'The fish escaped');tone(360,.34,.3,'triangle',0,80);release()}
+ else if(depth<=0){if(parent!==window)parent.postMessage({type:'land',weight:kg},location.origin);won=true;record=kg>records[target];records[target]=max(kg,records[target]);save('driftRecord'+target,records[target])
+ progress=boss()?0:progress+1;save('driftQuest',progress)
+ landed++;best=max(best,kg);save('lakeCatch',landed);save('lakeBest',best);hud();release();stage('land','LANDED!',(record?'New best!  ':'')+kinds[target]+'  •  '+(kg/10).toFixed(1)+' kg');splash();chime([392,494,587,784,988])}
 }
 function fish(x,y,k,s,d,phase){
  at(x,y,.08*sin(phase),()=>{
  c.scale(s*d,s);let col=colors[k],tail=6*sin(phase)
+ if(k===5){path([[-15,0],[-64,13*sin(phase)],[-75,21*sin(phase)]],col,2);path([[-22,0],[-8,-33+tail],[20,0],[-8,33-tail]],col)}
+ if(k===6){path([[12,-1],[47,-1],[15,4]],'#ebdbff');path([[-18,-4],[-16,-31],[8,-13]],'#926aff')}
+ if(k===7){glow(0,0,43,'#ffc83988');path([[-7,-10],[-11,-24],[0,-17],[6,-29],[11,-16],[20,-22],[16,-8]],'#ffdb54');oval(6,-18,2,3,'#f54e42')}
  path([[-16,0],[-37,-13+tail],[-33,tail],[-37,13+tail]],col)
  path([[-16,-6],[-7,-20],[9,-8]],col)
  oval(0,0,25,13,grad(-13,26,col,col,'#fffce5'))
- for(let j=-1;j<2;j++)oval(-5+j*7,-4,2.4,6,'#16426742')
+ if(k===4||k===7){oval(-9,-4,7,5,'#ef5230');oval(4,4,4,4,'#ff682e')}
+ else for(let j=-1;j<2;j++)oval(-5+j*7,-4,2.4,6,'#16426742')
  oval(14,-3,4,4,'white');oval(15,-3,2.6,2.6,'#113256');oval(16,-4,1,1,'white')
  path([[3,1],[-10,4],[-4,10]],'#14345755')
  })
@@ -117,10 +162,14 @@ function draw(dt){
  age+=dt;school.forEach(a=>{a.x+=a.v*dt;if(a.x>435)a.x=-45;if(a.x< -45)a.x=435})
  if(state==='cast'&&age>.66){stage('wait','WAIT FOR BITE','Wait for the float to dip');splash()}
  if(state==='wait'&&age>bite){stage('bite','HOOK NOW!','Bite! Tap now');splash();chime([880,1175,880])}
- if(state==='bite'&&age>1.65)stage('end','CAST AGAIN','Missed it! Tap as the float dips')
+ if(state==='bite'&&age>(boss()?1.12:1.65))stage('end','CAST AGAIN','Missed it! Tap as the float dips')
  if(state==='fight')fight(dt)
  if(state==='land'&&age>1.3)stage('end','CAST AGAIN',note.textContent)
  landscape()
+ if((boss()||target===7&&won)&&state!=='land'){
+   box(0,0,390,510,0,grad(0,510,'#201052aa','#64306844','#13084b99'))
+   for(let i=0;i<28;i++)oval((17+i*79)%390,75+(31*i)%71,1.2+sin(t*3+i),1.2,'#fffbd5')
+ }
  const bob=sin(t*2)*2,active=state==='fight',dip=state==='bite',u=clamp(age/.66)
  const bend=active?tension*28:0,tip=[172,153+bob+bend]
  at(89,210+bob,0,()=>{
@@ -130,21 +179,48 @@ function draw(dt){
  path([[1,-31],[22,-21]],'#ffd49e',7)
  c.beginPath();c.moveTo(18,-18);c.quadraticCurveTo(62,-76,83,-57+bend);c.lineWidth=3;c.strokeStyle='#37243f';c.stroke()
  })
- hook.x=active?164+depth*92+sin(t*5)*depth*52:state==='cast'?172+84*u:256+sin(t)*6
+ hook.x=active?164+depth*(castX-164)+sin(t*(rushing?10:5))*depth*24:state==='cast'?172+(castX-172)*u:castX+sin(t)*6
  hook.y=active?221+depth*169:dip?249+sin(t*23)*8:state==='cast'?154+60*u-84*sin(pi*u):water+sin(t*4)*2
- if(state==='ready'||state==='end'||state==='land'){
+ if(state==='aim'){
+   box(23,291,344,117,20,'#071731ed')
+   label(boss()?'CROWNFIN  •  AIM FOR GOLD':'CHOOSE YOUR WATER',195,318,15,'#ffe593')
+   for(let i=0;i<3;i++){
+     box(41+103*i,337,101,23,6,['#71e5c7','#3ca6e7','#8364ed'][i])
+     label(['BANK','REEDS','DEEP'][i],91+103*i,386,12)
+   }
+   box(41+307*(spot-.064),334,39,29,6,'#ffd554')
+   let x=41+aim()*307
+   path([[x-8,325],[x+8,325],[x,335]],'white');box(x-2,332,4,34,2,'white')
+   for(let i=1;i<=20;i++){let f=i/20;oval(172+(184+148*aim()-172)*f,154+60*f-84*sin(pi*f),2,2,'white')}
+ }else if(state==='ready'||state==='end'||state==='land'){
  label('DRIFT LAKE',195,94,33,'#37204f');label('DRIFT LAKE',195,91,33,'#fff6da')
+ box(54,465,282,35,17,'#071731df')
+ label(boss()?'★  CROWNFIN AWAITS  ★':'CROWNFIN   '+progress+' / 3   •   '+(3-progress)+' to go',195,488,15,'#ffe095')
+ if(!won&&boss()){glow(195,355,112,'#f7ad5266');fish(195+15*sin(t),355,2.45,1,t*4)}
  }else{
  path([tip,[hook.x,hook.y]],tension>.8?'#ff786b':'#fffbdc',1.6)
  if(!active){box(hook.x-2,hook.y-18,4,16,2,'#fff');oval(hook.x,hook.y,6,9,'#ff5239');box(hook.x-6,hook.y-2,12,4,1,'white')}
  if(state==='wait'||dip){c.strokeStyle='#fffb';c.lineWidth=1;c.beginPath();c.ellipse(hook.x,water,10+age*22%32,3+age*5%7,0,0,tau);c.stroke()}
- if(state==='wait')fish(hook.x+34,hook.y+124-88*age/bite,target,1.32,-1,t*8)
- if(dip||active)fish(hook.x+26,hook.y+6,target,1.35,-1,t*16)
- if(dip)label('BITE!',195,104+4*sin(t*13),46,'#fff')
- if(active){label('LINE TENSION',195,81,13);box(65,95,260,17,9,'#142748');box(69,99,252*tension,9,5,tension>.78?'#ff513d':'#9cffad');box(269,94,3,19,1,'white')}
+ if(state==='wait')label(boss()?'★ CROWNFIN ★':['BANK','REEDS','DEEP'][zone],195,90,18)
+ if(state==='wait')fish(hook.x-34,hook.y+124-88*age/bite,target,1.32,1,t*8)
+ if(dip||active){
+   let d=hook.x>273?1:-1
+   fish(hook.x-d*27,hook.y+6,target,target===7?1.85:1.35,d,t*(rushing?26:10))
  }
- if(state==='land'||state==='end'&&depth===0&&note.textContent.includes('kg')){
- glow(195,361,117,'#fff8bd85');fish(195,359+sin(t*3)*6,target,2.85,1,t*5);label(kinds[target],195,449,24)
+ if(dip)label('BITE!',195,104+4*sin(t*13),46,'#fff')
+ if(active){
+ box(38,61,314,82,18,'#091833df')
+ label(kinds[target]+'   •   '+Math.ceil(21-age)+'s   •   '+floor((1-depth)*100)+'%',195,83,15)
+ box(68,124,254,6,3,'#ffffff33');box(68,124,254*(1-depth),6,3,'#55eccc')
+ if(warning||rushing||bonus>age||quick&&age<1){
+   let alarm=warning||rushing
+   box(72,433,246,44,22,alarm?'#ac2145':'#006a5e')
+   label(alarm?(warning?'⚠  RUSH COMING':'RELEASE THE LINE'):bonus>age?'PERFECT DODGE':'QUICK HOOK',195,461,18)
+ }
+ box(65,95,260,17,9,'#142748');box(69,99,252*tension,9,5,tension>.78?'#ff513d':'#9cffad');box(269,94,3,19,1,'white')}
+ }
+ if(won&&(state==='land'||state==='end')){
+ label(target===7?'★  BOSS LANDED  ★':record?'PERSONAL BEST':'CATCH OF THE DAY',195,254,18,'#fff5cc');glow(195,361,117,'#fff8bd85');fish(195,359+sin(t*3)*6,target,2.85,1,t*5);label(kinds[target],195,449,24)
  }
 }
 requestAnimationFrame(frame)
