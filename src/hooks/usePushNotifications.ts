@@ -23,6 +23,20 @@ export function usePushNotifications(authToken: string | null) {
   const [error, setError] = useState<string | null>(null);
   const fcmTokenRef = useRef<string | null>(null);
 
+  const [remind,setRemind]=useState(false);
+  const [opening,setOpening]=useState(0);
+  const prompting=useRef(false);
+  useEffect(()=>{
+    let hidden=document.hidden;
+    function visibility(){
+      if(document.hidden){hidden=!prompting.current;return;}
+      if(hidden&&!prompting.current)setOpening(n=>n+1);
+      hidden=false;
+    }
+    document.addEventListener('visibilitychange',visibility);
+    return ()=>document.removeEventListener('visibilitychange',visibility);
+  },[]);
+
   const [appPush, setAppPush]=useState(()=>!!(window as AndroidShell).chatterPush);
   useEffect(()=>{
     function ready(){setAppPush(true);}
@@ -30,10 +44,10 @@ export function usePushNotifications(authToken: string | null) {
     if((window as AndroidShell).chatterPush)ready();
     return ()=>window.removeEventListener('chatter-push-ready',ready);
   },[]);
-  const registerApp = useCallback(async (ask:boolean,remove:boolean)=>{
+  const registerApp = useCallback(async (ask:boolean,remove:boolean,knownToken?:string)=>{
     const bridge=(window as AndroidShell).chatterPush;
     if(!bridge || !authToken)return;
-    const token=remove?fcmTokenRef.current:await bridge(ask);
+    const token=remove?fcmTokenRef.current:knownToken??await bridge(ask);
     if(!token){
       if(ask)throw Error('Check notification permission for Chatter and Google Play services.');
       return;
@@ -45,12 +59,16 @@ export function usePushNotifications(authToken: string | null) {
     });
     if(!response.ok)throw Error('Unable to update Android push. Try again.');
     fcmTokenRef.current=remove?null:token;
+    if(!remove)setRemind(false);
     setIsSubscribed(!remove);
     setPermission('granted');
     try{localStorage.setItem('chatter-push-opt-in',remove?'no':'yes');}catch{}
   },[authToken]);
   const unregisterApp=useCallback(async()=>{
-    if(appPush&&fcmTokenRef.current)await registerApp(false,true);
+    if(appPush&&fcmTokenRef.current){
+      await registerApp(false,true);
+      try{localStorage.removeItem('chatter-push-opt-in');}catch{}
+    }
   },[appPush,registerApp]);
 
   async function key() {
@@ -65,14 +83,27 @@ export function usePushNotifications(authToken: string | null) {
     return bytes.length===expected.length && bytes.every((b,i)=>b===expected[i]);
   };
   useEffect(() => {
+    setRemind(false);
+    setError(null);
     if(appPush){
       setIsSupported(true);
-      setIsSubscribed(false);
-      try{
-        if(authToken && localStorage.getItem('chatter-push-opt-in')==='yes')
-          void registerApp(false,false).catch(()=>setError('Tap Enable push to reconnect notifications.'));
-      }catch{}
-      return;
+      let active=true;
+      if(!authToken){setIsSubscribed(false);return;}
+      const check=async()=>{
+        const token=await (window as AndroidShell).chatterPush!(false);
+        if(!active||prompting.current)return;
+        if(!token){
+          setPermission('default');
+          setIsSubscribed(false);
+          setRemind(true);
+          return;
+        }
+        setPermission('granted');
+        try{if(localStorage.getItem('chatter-push-opt-in')==='no')return;}catch{}
+        await registerApp(false,false,token);
+      };
+      void check().catch(()=>{if(active)setError('Tap Enable push to reconnect notifications.');});
+      return ()=>{active=false;};
     }
     if (Capacitor.isNativePlatform()) {
       setIsSupported(true);
@@ -157,13 +188,23 @@ export function usePushNotifications(authToken: string | null) {
       return;
     }
     setPermission(Notification.permission);
+    if(Notification.permission!=='granted'){
+      setIsSubscribed(false);
+      setRemind(!!authToken);
+      return;
+    }
 
     let active = true;
     navigator.serviceWorker.ready
       .then((reg) => reg.pushManager.getSubscription())
       .then(async sub => {
         if(!active || !sub || !authToken || Notification.permission!=='granted'){
-          if(active)setIsSubscribed(false);
+          if(active){
+            setIsSubscribed(false);
+            if(authToken&&!sub&&Notification.permission==='granted'){
+              try{if(localStorage.getItem('chatter-web-push-off')!=='yes')setRemind(true);}catch{}
+            }
+          }
           return;
         }
         const matches=validKey(sub,await key());
@@ -185,7 +226,7 @@ export function usePushNotifications(authToken: string | null) {
     return () => {
       active = false;
     };
-  }, [authToken,appPush,registerApp]);
+  }, [authToken,appPush,registerApp,opening]);
 
   const togglePush = useCallback(async () => {
     if (!isSupported || !authToken || isBusy) return;
@@ -245,6 +286,7 @@ export function usePushNotifications(authToken: string | null) {
           if(!response.ok)throw Error('Could not turn off push. Please retry.');
           await existing.unsubscribe();
         }
+        try{localStorage.setItem('chatter-web-push-off','yes');}catch{}
         setIsSubscribed(false);
         return;
       }
@@ -267,6 +309,8 @@ export function usePushNotifications(authToken: string | null) {
         throw new Error(body.error ?? 'Could not save push subscription.');
       }
 
+      try{localStorage.removeItem('chatter-web-push-off');}catch{}
+      setRemind(false);
       setIsSubscribed(true);
     } catch (err) {
       setError(
@@ -279,7 +323,13 @@ export function usePushNotifications(authToken: string | null) {
     }
   }, [authToken, isBusy, isSupported, isSubscribed,appPush,registerApp]);
 
+  async function enableFromReminder(){
+    if(prompting.current||isBusy||isSubscribed)return;
+    prompting.current=true;
+    try{await togglePush();}finally{prompting.current=false;}
+  }
   return {
+    remind, dismissReminder:()=>setRemind(false),enableFromReminder,appPush,
     isSupported,
     isSubscribed,
     isBusy,

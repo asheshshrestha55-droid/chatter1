@@ -147,7 +147,7 @@ export default function App() {
     isSubscribed: pushSubscribed,
     isBusy: pushBusy,
     error: pushError,
-    togglePush,unregisterApp,
+    togglePush,unregisterApp,remind,dismissReminder,enableFromReminder,appPush,permission:pushPermission,
   } = usePushNotifications(authToken);
 
   // Show the Android bubble setup once after registration or the first signed-in app open.
@@ -1561,6 +1561,21 @@ export default function App() {
           }}>Join game</button>
         </div>
       </div>}
+      {remind && !pushSubscribed && !activeCall && !showBubbleSetup && !showNotificationsDrawer && !gameInvite && (
+        <aside role="dialog" aria-labelledby="notify-title" className="fixed inset-x-3 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-[120] mx-auto max-w-sm rounded-3xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl">
+          <h2 id="notify-title" className="text-lg font-bold">Turn on notifications?</h2>
+          <p className="mt-1 text-sm text-slate-600">Get alerts for messages, calls and friend requests when Chatter is in the background.</p>
+          {pushPermission==='denied' ? (
+            <p role="status" className="mt-3 text-sm">{/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1
+              ? 'Open Settings → Notifications → Chatter and turn on Allow Notifications.'
+              : 'Allow notifications for Chatter in your browser’s site settings.'}</p>
+          ) : pushError && <p role="status" className="mt-3 text-sm">{pushError}{appPush && ' In Settings → Apps → Chatter → Notifications, turn on Allow notifications.'}</p>}
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" onClick={dismissReminder} className="min-h-11 rounded-full px-4 font-semibold text-slate-600">Not now</button>
+            {pushPermission!=='denied' && <button type="button" disabled={pushBusy} onClick={()=>void enableFromReminder()} className="min-h-11 rounded-full bg-blue-600 px-5 font-semibold text-white disabled:opacity-60">{pushBusy?'Checking…':'Allow notifications'}</button>}
+          </div>
+        </aside>
+      )}
       {showBubbleSetup && (
         <BubbleSetupPrompt
           onClose={() => {
