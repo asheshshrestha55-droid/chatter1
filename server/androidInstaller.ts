@@ -48,7 +48,17 @@ function registerRelease(app: Express, version: string, digest: string, maxSize:
 }
 
 export function registerInstaller(app: Express) {
-  registerRelease(app, '0.5.0', '855b4745ff197624bc3ebf958dfa430d22191e9984d50988dc67f20e3a570259', 68860341);
-  registerRelease(app, '0.7.0', '572a55e020cc7177742606b150357dfa26616945f0f499a52530a0b3039ba490', 68858761);
-  registerRelease(app, '0.8.0', '9798c2370b945162fe72793e3b0e03ffbd6cf3505dc67d886d66000d44461006', 68924393);
+  let latest = '';
+  // Register signed releases oldest first. Raise minimum only for required upgrades.
+  const publish = (version: string, digest: string, bytes: number) => {
+    registerRelease(app, version, digest, bytes);
+    latest = version;
+  };
+  publish('0.5.0', '855b4745ff197624bc3ebf958dfa430d22191e9984d50988dc67f20e3a570259', 68860341);
+  publish('0.7.0', '572a55e020cc7177742606b150357dfa26616945f0f499a52530a0b3039ba490', 68858761);
+  publish('0.8.0', '9798c2370b945162fe72793e3b0e03ffbd6cf3505dc67d886d66000d44461006', 68924393);
+  app.get('/api/android/version', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({latest, minimum: '0.5.0'});
+  });
 }
