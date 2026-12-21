@@ -52,6 +52,9 @@ export function CallOverlay({
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const [peerReady, setPeerReady] = useState(false);
+  const signalQueue = useRef(Promise.resolve());
+  const sendRef = useRef(onSignal);
+  useEffect(() => { sendRef.current = onSignal; }, [onSignal]);
   const handledSignalRef = useRef<number>(0);
   const [mediaError, setMediaError] = useState('');
   const [isMuted, setIsMuted] = useState(false);
@@ -123,6 +126,8 @@ export function CallOverlay({
   useEffect(() => {
     if (call.status !== 'accepted') return;
     let cancelled = false;
+    let timer: number | undefined;
+    setConnectionState('Connecting…');
 
     const connect = async () => {
       try {
@@ -145,6 +150,7 @@ export function CallOverlay({
           const turnResponse = await fetch('/api/turn/ice-servers', {
             headers: { Authorization: `Bearer ${authToken}` },
             credentials: 'same-origin',
+            signal: AbortSignal.timeout(6000),
           });
           if (turnResponse.ok) {
             const turnConfig = await turnResponse.json() as { iceServers?: RTCIceServer[] };
@@ -192,7 +198,7 @@ export function CallOverlay({
         };
         peer.onicecandidate = (event) => {
           if (event.candidate) {
-            onSignal({
+            sendRef.current({
               callId: call.callId,
               conversationId: call.conversationId,
               targetUserId: call.peerId,
@@ -201,33 +207,53 @@ export function CallOverlay({
             });
           }
         };
-        peer.onconnectionstatechange = () => {
-          setConnectionState(
-            peer.connectionState === 'connected'
-              ? 'Connected'
-              : peer.connectionState === 'failed'
-                ? 'Connection failed — try again'
-                : peer.connectionState === 'disconnected'
-                  ? 'Connection interrupted'
-                  : peer.connectionState === 'closed'
-                    ? 'Call ended'
-                    : 'Connecting…'
-          );
-        };
-
-        // The caller creates the offer. The recipient waits for it.
-        if (isCaller && call.status === 'accepted') {
-          const offer = await peer.createOffer();
+        let retried = false;
+        const offerCall = async (restart = false) => {
+          const offer = await peer.createOffer({ iceRestart: restart });
+          if (cancelled) return;
           await peer.setLocalDescription(offer);
-          onSignal({
+          sendRef.current({
             callId: call.callId,
             conversationId: call.conversationId,
             targetUserId: call.peerId,
             kind: 'description',
             description: peer.localDescription?.toJSON(),
           });
-        }
+        };
+        const connected = () => peer.connectionState === 'connected' ||
+          (peer.connectionState !== 'failed' && ['connected','completed'].includes(peer.iceConnectionState));
+        const check = () => {
+          if (cancelled) return;
+          if (connected()) {
+            window.clearTimeout(timer);
+            timer = undefined;
+            retried = false;
+            setConnectionState('Connected');
+            return;
+          }
+          if (timer !== undefined) return;
+          const interrupted = ['failed','disconnected'].includes(peer.iceConnectionState) ||
+            ['failed','disconnected'].includes(peer.connectionState);
+          setConnectionState(interrupted ? 'Reconnecting…' : 'Connecting…');
+          timer = window.setTimeout(async () => {
+            if (cancelled || connected()) return;
+            if (isCaller && !retried && peer.signalingState === 'stable') {
+              retried = true;
+              setConnectionState('Reconnecting…');
+              try { await offerCall(true); } catch { /* Report timeout below. */ }
+              if (cancelled || connected()) return;
+              timer = window.setTimeout(() => {
+                if (!cancelled && !connected()) setConnectionState('Connection failed — try again');
+              }, 15000);
+            } else setConnectionState('Connection failed — try again');
+          }, isCaller ? (interrupted ? 3500 : 15000) : 32000);
+        };
+        peer.onconnectionstatechange = check;
+        peer.oniceconnectionstatechange = check;
+        check();
+        if (isCaller) await offerCall();
       } catch (error) {
+        if (cancelled) return;
         setMediaError(error instanceof Error ? error.message : 'Could not start the call.');
       }
     };
@@ -235,13 +261,14 @@ export function CallOverlay({
     void connect();
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
       peerRef.current?.close();
       peerRef.current = null;
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
       localStreamRef.current = null;
       remoteStreamRef.current = null;
     };
-  }, [authToken, call.callId, call.media, call.peerId, call.status, isCaller, onSignal]);
+  }, [authToken, call.callId, call.media, call.peerId, call.status, isCaller]);
 
   useEffect(() => {
     if (!peerRef.current) return;
@@ -253,9 +280,9 @@ export function CallOverlay({
     if (incomingSignals.length === 0) return;
     handledSignalRef.current = incomingSignals[incomingSignals.length - 1].sequence;
 
+    const peer = peerRef.current;
     const applySignals = async () => {
-      const peer = peerRef.current;
-      if (!peer) return;
+      if (peer !== peerRef.current) return;
       try {
         for (const incoming of incomingSignals) {
           if (incoming.kind === 'description' && incoming.description) {
@@ -263,7 +290,7 @@ export function CallOverlay({
             if (incoming.description.type === 'offer') {
               const answer = await peer.createAnswer();
               await peer.setLocalDescription(answer);
-              onSignal({
+              sendRef.current({
                 callId: call.callId,
                 conversationId: call.conversationId,
                 targetUserId: call.peerId,
@@ -272,11 +299,11 @@ export function CallOverlay({
               });
             }
             for (const candidate of pendingCandidatesRef.current.splice(0)) {
-              await peer.addIceCandidate(candidate);
+              await peer.addIceCandidate(candidate).catch(() => undefined);
             }
           } else if (incoming.kind === 'candidate' && incoming.candidate) {
             if (peer.remoteDescription) {
-              await peer.addIceCandidate(incoming.candidate);
+              await peer.addIceCandidate(incoming.candidate).catch(() => undefined);
             } else {
               pendingCandidatesRef.current.push(incoming.candidate);
             }
@@ -286,8 +313,8 @@ export function CallOverlay({
         setMediaError(error instanceof Error ? error.message : 'Could not negotiate the call connection.');
       }
     };
-    void applySignals();
-  }, [signals, peerReady, call.callId, call.conversationId, call.peerId, onSignal]);
+    signalQueue.current = signalQueue.current.then(applySignals);
+  }, [signals, peerReady, call.callId, call.conversationId, call.peerId]);
 
   useEffect(() => {
     handledSignalRef.current = 0;

@@ -20,10 +20,10 @@ export function safe(square:number,rules?:Rules){
 }
 const square=(p:LudoPlayer,t:number)=>(offset[p.color]+t)%52;
 export function destination(step:number,roll:number){
-  return step<0?0:Math.min(57,step+roll);
+  return step<0?0:Math.min(56,step+roll);
 }
 function canMove(room:LudoRoom,player:LudoPlayer,step:number,roll:number,r:Rules){
-  if(step===57 || (r.exact&&step+roll>57))return false;
+  if(step===56 || (r.exact&&step+roll>56))return false;
   if(step<0 && r.entry!=='any' && roll!==6 && !(r.entry==='oneSix'&&roll===1))return false;
   if(r.blockade){
     for(let i=step+1;i<=Math.min(50,destination(step,roll));i++){
@@ -70,11 +70,11 @@ export function movePiece(room:LudoRoom,index:number):LudoRoom {
     });
   }
   const next:LudoRoom={...room,players,dice:null,movableTokenIndexes:[],updatedAt:Date.now()};
-  if(room.sprint?player.tokens.includes(57):player.tokens.every(t=>t===57)){
+  if(room.sprint?player.tokens.includes(56):player.tokens.every(t=>t===56)){
     next.winnerId=player.userId;next.statusMessage=player.name+' wins!';
   }else{
-    const bonus=(rules.sixBonus&&roll===6)||(rules.captureBonus&&captures>0)||(rules.homeBonus&&step===57);
-    endTurn(next,player.name+(captures?' captured '+captures+' piece(s).':step===57?' reached home.':' moved.'),bonus);
+    const bonus=(rules.sixBonus&&roll===6)||(rules.captureBonus&&captures>0)||(rules.homeBonus&&step===56);
+    endTurn(next,player.name+(captures?' captured '+captures+' piece(s).':step===56?' reached home.':' moved.'),bonus);
   }
   return next;
 }

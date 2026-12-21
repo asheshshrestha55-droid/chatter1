@@ -38,7 +38,7 @@ const HOMES: Record<keyof typeof COLORS,[number,number][]> = {
 };
 function position(color:keyof typeof COLORS,steps:number,index:number):[number,number] {
  if(steps<0)return HOMES[color][index];
- if(steps===57)return [7,7];
+ if(steps===56)return [7,7];
  if(steps>=51)return LANES[color][Math.min(5,steps-51)];
  const [c,r]=TRACK[(STARTS[color]+steps)%52];return [r,c];
 }
@@ -48,7 +48,7 @@ function chooseSoloToken(room: LudoRoom, difficulty: SoloDifficulty): number {
  const roll=room.dice??1;
  const ranked=room.movableTokenIndexes.map(index=>{
   const old=player.tokens[index],next=destination(old,roll);
-  let score=next===57?1000:next>=51?100+next:next;
+  let score=next===56?1000:next>=51?100+next:next;
   if(old===-1)score+=difficulty==='easy'?0:25;
   if(next<51){
    const landing=(STARTS[player.color]+next)%52;
@@ -176,7 +176,7 @@ export function LudoGame({currentUser,friends,onlineUserIds,sendEvent,events,tok
      <div className="mb-2 flex items-center justify-between gap-2">
      <h2 className="text-lg font-black tracking-tight text-indigo-950 dark:text-white">Ludo <span className="text-violet-600 dark:text-violet-300">{room.sprint?'Sprint':'Classic'}</span></h2>
      <div className="flex gap-2">{sounds}<button onClick={leave} className="flex items-center gap-2 rounded-xl border border-red-200 px-3 py-2 text-xs font-bold text-red-600"><DoorOpen size={14}/> Leave</button></div></div>
-     <div className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-4">{room.players.map(p=><div key={p.userId} className="flex items-center gap-2 rounded-xl border p-2" style={{borderColor:COLORS[p.color].fill,background:COLORS[p.color].soft}}><span className="h-3 w-3 rounded-full" style={{background:COLORS[p.color].fill}}/><div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-slate-800">{p.name}</p><p className="text-[10px] text-slate-500">{p.userId===room.hostId?'Host':p.userId===currentUser.id?'You':p.userId.startsWith('cpu-')?'Computer':'Player'}</p></div><span className="text-xs font-bold text-slate-800">{p.tokens.filter(t=>t===57).length}/{room.sprint?1:4}</span>{p.userId===room.hostId&&<Crown size={13}/>}</div>)}</div>
+     <div className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-4">{room.players.map(p=><div key={p.userId} className="flex items-center gap-2 rounded-xl border p-2" style={{borderColor:COLORS[p.color].fill,background:COLORS[p.color].soft}}><span className="h-3 w-3 rounded-full" style={{background:COLORS[p.color].fill}}/><div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-slate-800">{p.name}</p><p className="text-[10px] text-slate-500">{p.userId===room.hostId?'Host':p.userId===currentUser.id?'You':p.userId.startsWith('cpu-')?'Computer':'Player'}</p></div><span className="text-xs font-bold text-slate-800">{p.tokens.filter(t=>t===56).length}/{room.sprint?1:4}</span>{p.userId===room.hostId&&<Crown size={13}/>}</div>)}</div>
      {room.status==='waiting'?<div className="mx-auto flex min-h-[330px] max-w-xl flex-col items-center justify-center rounded-2xl border border-dashed border-violet-200 bg-violet-50 p-7 text-center"><Users size={34} className="text-violet-600"/><h3 className="mt-4 text-xl font-extrabold text-slate-900">Waiting for players</h3>
       {isHost?<Modes sprint={!!room.sprint} change={sprint=>emit({type:'ludo:mode',payload:{roomId:room.id,sprint}})}/>:<p>{room.sprint?'Sprint · First piece home wins':'Classic · Bring all four home'}</p>}<RulePanel rules={room.rules??defaults} onChange={isHost?rules=>emit({type:"ludo:rules",payload:{roomId:room.id,rules}}):undefined}/><p className="mt-2 text-sm text-slate-500">{room.statusMessage}</p><div className="mt-5 flex flex-wrap justify-center gap-2">{friends.filter(f=>onlineUserIds.has(f.id)&&!room.players.some(p=>p.userId===f.id)).map(f=><button key={f.id} onClick={()=>emit({type:'ludo:invite',payload:{roomId:room.id,targetUserId:f.id}})} className="rounded-full border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-violet-700">+ Invite {f.name.split(' ')[0]}</button>)}</div>{isHost?<button disabled={room.players.length<2} onClick={()=>emit({type:'ludo:start',payload:{roomId:room.id}})} className="mt-6 rounded-xl bg-violet-600 px-7 py-3 font-bold text-white disabled:opacity-40">Start game · {room.players.length}/4 players</button>:<p className="mt-6 text-xs text-slate-500">Waiting for the host to start…</p>}</div>:<>
       <div role="status" className="mb-2 flex items-center gap-2 rounded-xl bg-slate-100 px-2 py-2 text-xs font-semibold text-slate-700">
@@ -273,7 +273,7 @@ function Board({room,me,move,rolling,onMoving}:{onMoving:(moving:boolean)=>void;
    const [r,c]=position(active.color,step,i);
    const index=step<51?(STARTS[active.color]+step)%52:-1;
    const capture=index>=0&&!safe(index,room.rules)&&room.players.some(p=>p.userId!==me&&p.tokens.some(t=>t>=0&&t<51&&(STARTS[p.color]+t)%52===index));
-   return {i,r,c,title:step===57?'Home':capture?'Capture':step===0?'Enter':safe(index,room.rules)?'Safe':step>=51?'Home lane':'Move'};
+   return {i,r,c,title:step===56?'Home':capture?'Capture':step===0?'Enter':safe(index,room.rules)?'Safe':step>=51?'Home lane':'Move'};
  });
  const pieces=room.players.flatMap(player=>player.tokens.map((step,i)=>{
    const [r,c]=position(player.color,step,i);
@@ -309,9 +309,9 @@ function Board({room,me,move,rolling,onMoving}:{onMoving:(moving:boolean)=>void;
    const rank=stack.findIndex(t=>t.player===p&&t.i===i);
    const movable=p.userId===me&&choices.includes(i);
    const shift=stack.length>1?(rank-(stack.length-1)/2)*Math.min(.37,1/stack.length):0;
-   return <button key={p.userId+i} data-piece={p.color+i} aria-hidden={step===57} aria-label={p.name+' · Piece '+(i+1)} disabled={!movable} onClick={()=>move(i)}
+   return <button key={p.userId+i} data-piece={p.color+i} aria-hidden={step===56} aria-label={p.name+' · Piece '+(i+1)} disabled={!movable} onClick={()=>move(i)}
      className="absolute grid aspect-square -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[9px] font-black text-white sm:text-xs"
-     style={{opacity:step===57?0:1,pointerEvents:step===57?"none":undefined,left:(c+.5+shift)*100/15+'%',top:(r+.5+shift*.6)*100/15+'%',width:step<0?'7.7%':stack.length>1?'5%':'6%',background:'radial-gradient(circle at 32% 15%,#fffc,transparent 38%),radial-gradient(circle at 50% 40%,transparent 44%,#0003 70%),'+COLORS[p.color].fill,border:'1.5px solid white',zIndex:movable?14:2,boxShadow:movable?'0 0 0 3px #312e81,0 0 12px #a78bfa':'0 2px 0 #11154c66,0 3px 5px #0004'}}>{i+1}</button>
+     style={{opacity:step===56?0:1,pointerEvents:step===56?"none":undefined,left:(c+.5+shift)*100/15+'%',top:(r+.5+shift*.6)*100/15+'%',width:step<0?'7.7%':stack.length>1?'5%':'6%',background:'radial-gradient(circle at 32% 15%,#fffc,transparent 38%),radial-gradient(circle at 50% 40%,transparent 44%,#0003 70%),'+COLORS[p.color].fill,border:'1.5px solid white',zIndex:movable?14:2,boxShadow:movable?'0 0 0 3px #312e81,0 0 12px #a78bfa':'0 2px 0 #11154c66,0 3px 5px #0004'}}>{i+1}</button>
  })}
  </div></div>
  {room.dice&&<div className="mt-2 flex flex-wrap items-center justify-center gap-2">{rolling?<span className="grid h-11 place-items-center text-sm font-bold text-indigo-500">Rolling…</span>:diceFace(room.dice)}{destinations.map(d=><button key={d.i} onFocus={()=>focus(d.i)} onBlur={()=>focus(-1)} onMouseEnter={()=>focus(d.i)} onMouseLeave={()=>focus(-1)} onClick={()=>{focus(-1);move(d.i)}} className="min-h-11 rounded-xl bg-indigo-100 px-3 text-xs font-bold text-indigo-900">{d.i+1} · {d.title}</button>)}</div>}
@@ -364,7 +364,7 @@ function animateMove(board:HTMLElement,old:LudoRoom,room:LudoRoom,player:LudoRoo
      animations.push(piece.animate([keyframe(r,c,0,0,1,0),keyframe((r+y)/2,(c+x)/2,1.3,.45,1.18,-25),keyframe(y,x,0,1,1,0)],{delay:duration,duration:340,fill:'backwards'}));
    });
  }
- if(end===57||captured)finishSound(reduced?0:duration/1000,end===57);
+ if(end===56||captured)finishSound(reduced?0:duration/1000,end===56);
  if(reduced)return;
  onMoving(true);
  const timer=window.setTimeout(()=>onMoving(false),duration+(captured?340:0));
