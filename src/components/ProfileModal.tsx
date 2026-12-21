@@ -1,5 +1,7 @@
 import {
   Camera,
+  Copy,
+  Share2,
   Check,
   CheckCircle2,
   Flag,
@@ -20,6 +22,56 @@ import type { UserProfile } from '../shared/types';
 import { preparePhoto } from '../utils/imageResize';
 import { Avatar } from './Avatar';
 import { PWAInstallButton } from './PWAInstallButton';
+
+function ReferChatter() {
+  const url = 'https://chatter-133o.onrender.com/';
+  const [notice, setNotice] = useState('');
+  const [manual, setManual] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (manual) { field.current?.focus(); field.current?.select(); }
+  }, [manual]);
+
+  async function invite(share: boolean) {
+    setNotice('');
+    setManual(false);
+    if (share && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({title: 'Chatter', text: 'Join me on Chatter for messages, video calls and games!', url});
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setNotice(share ? 'Link copied. Paste it into a message to invite a friend.' : 'Chatter link copied.');
+    } catch {
+      setManual(true);
+      setNotice('Press and hold the link to copy it.');
+    }
+  }
+
+  return (
+    <section aria-label="Refer Chatter" className="rounded-2xl border border-indigo-100 bg-indigo-50 p-3.5 dark:border-indigo-400/20 dark:bg-indigo-400/10">
+      <h3 className="flex items-center gap-2 font-bold text-indigo-950 dark:text-indigo-100">
+        <Share2 size={18} aria-hidden="true" /> Refer Chatter
+      </h3>
+      <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Invite friends to chat, video call and play games.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" onClick={() => void invite(true)}
+          className="min-h-11 flex-1 whitespace-nowrap rounded-xl bg-indigo-600 px-3 text-sm font-semibold text-white hover:bg-indigo-700">Share app</button>
+        <button type="button" onClick={() => void invite(false)}
+          className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-indigo-200 bg-white px-3 text-sm font-semibold text-indigo-700 dark:border-white/10 dark:bg-white/10 dark:text-indigo-100">
+          <Copy size={15} aria-hidden="true"/> Copy link
+        </button>
+      </div>
+      {manual && <input ref={field} readOnly aria-label="Chatter invitation link" value={url}
+        onClick={e => e.currentTarget.select()} className="mt-2 w-full select-text rounded-lg bg-white p-2 text-sm text-slate-900" />}
+      <p role="status" className="mt-2 text-xs text-indigo-800 empty:hidden dark:text-indigo-200">{notice}</p>
+    </section>
+  );
+}
 
 interface ProfileModalProps {
   profile: UserProfile;
@@ -481,6 +533,7 @@ export function ProfileModal({
                   }}>Cancel</button>
                 </div>}
                 {photoSaved && <p role="status" className="text-sm text-emerald-600">Photo saved</p>}
+                <ReferChatter />
                 {errorMsg && (
                   <div
                     role="alert"
