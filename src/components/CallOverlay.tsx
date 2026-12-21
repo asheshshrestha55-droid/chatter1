@@ -56,6 +56,9 @@ export function CallOverlay({
   const sendRef = useRef(onSignal);
   useEffect(() => { sendRef.current = onSignal; }, [onSignal]);
   const handledSignalRef = useRef<number>(0);
+  const [attempt, setAttempt] = useState(0);
+  const [captureFailed, setCaptureFailed] = useState(false);
+  const [blockedPlayback, setBlockedPlayback] = useState(false);
   const [mediaError, setMediaError] = useState('');
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
@@ -127,23 +130,42 @@ export function CallOverlay({
     if (call.status !== 'accepted') return;
     let cancelled = false;
     let timer: number | undefined;
-    setConnectionState('Connecting…');
+    let captureTimer: number | undefined;
+    let expired = false;
+    setCaptureFailed(false);
+    setBlockedPlayback(false);
+    setMediaError('');
+    setConnectionState(call.media === 'video' ? 'Starting camera…' : 'Starting microphone…');
 
     const connect = async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
           throw new Error('This browser cannot access your camera or microphone. Open Chatter over HTTPS in a supported browser.');
         }
+        captureTimer = window.setTimeout(() => {
+          expired = true;
+          setConnectionState('Media unavailable');
+          setMediaError('Check microphone' + (call.media === 'video' ? ' and camera' : '') +
+            ' access in Settings → Apps → Chatter → Permissions. Close other calls and try again.');
+          setCaptureFailed(true);
+        }, 20000);
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: true,
-          video: call.media === 'video',
+          video: call.media === 'video' ? { facingMode: { ideal: 'user' } } : false,
         });
-        if (cancelled) {
+        window.clearTimeout(captureTimer);
+        if (cancelled || expired) {
           stream.getTracks().forEach((track) => track.stop());
           return;
         }
         localStreamRef.current = stream;
-        if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+        setConnectionState('Connecting…');
+        const preview = localVideoRef.current;
+        if (preview) {
+          preview.muted = true;
+          preview.srcObject = stream;
+          void preview.play().catch(() => { if (!cancelled) setBlockedPlayback(true); });
+        }
 
         let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
         try {
@@ -186,13 +208,13 @@ export function CallOverlay({
           if (remoteVideoRef.current) {
             remoteVideoRef.current.srcObject = remote;
             void remoteVideoRef.current.play().catch(() => {
-              // Autoplay may wait for the user's first interaction.
+              if (!cancelled) setBlockedPlayback(true);
             });
           }
           if (remoteAudioRef.current) {
             remoteAudioRef.current.srcObject = remote;
             void remoteAudioRef.current.play().catch(() => {
-              // Autoplay may wait for the user's first interaction.
+              if (!cancelled) setBlockedPlayback(true);
             });
           }
         };
@@ -253,7 +275,10 @@ export function CallOverlay({
         check();
         if (isCaller) await offerCall();
       } catch (error) {
-        if (cancelled) return;
+        window.clearTimeout(captureTimer);
+        if (cancelled || expired) return;
+        setConnectionState('Call setup failed');
+        if (!localStreamRef.current) setCaptureFailed(true);
         setMediaError(error instanceof Error ? error.message : 'Could not start the call.');
       }
     };
@@ -261,6 +286,7 @@ export function CallOverlay({
     void connect();
     return () => {
       cancelled = true;
+      window.clearTimeout(captureTimer);
       window.clearTimeout(timer);
       peerRef.current?.close();
       peerRef.current = null;
@@ -268,7 +294,7 @@ export function CallOverlay({
       localStreamRef.current = null;
       remoteStreamRef.current = null;
     };
-  }, [authToken, call.callId, call.media, call.peerId, call.status, isCaller]);
+  }, [attempt, authToken, call.callId, call.media, call.peerId, call.status, isCaller]);
 
   useEffect(() => {
     if (!peerRef.current) return;
@@ -446,6 +472,19 @@ export function CallOverlay({
         {call.media === 'audio' && <audio ref={remoteAudioRef} autoPlay />}
 
         {!isMinimized && callError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-200 sm:mx-6">{callError}</p>}
+        {!isMinimized && call.status === 'accepted' && captureFailed && (
+          <button type="button" className="mx-auto rounded-xl bg-white px-5 py-3 font-semibold text-black"
+            onClick={() => setAttempt(n => n + 1)}>Retry {call.media === 'video' ? 'camera and microphone' : 'microphone'}</button>
+        )}
+        {!isMinimized && blockedPlayback && call.status === 'accepted' && (
+          <button type="button" className="mx-auto rounded-xl bg-white px-5 py-3 font-semibold text-black"
+            onClick={() => {
+              setBlockedPlayback(false);
+              for (const el of [localVideoRef.current, remoteVideoRef.current, remoteAudioRef.current]) {
+                if (el?.srcObject) void el.play().catch(() => setBlockedPlayback(true));
+              }
+            }}>Resume media</button>
+        )}
         {!isMinimized && mediaError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-200 sm:mx-6">{mediaError}</p>}
 
         <footer className={`flex flex-wrap items-center justify-center gap-3 px-4 ${isMinimized ? 'py-2' : 'py-5'} ${isFullScreen ? 'pb-safe' : ''}`}>
