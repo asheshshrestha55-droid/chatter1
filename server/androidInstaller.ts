@@ -59,6 +59,7 @@ export function registerInstaller(app: Express) {
   publish('0.8.0', '9798c2370b945162fe72793e3b0e03ffbd6cf3505dc67d886d66000d44461006', 68924393);
   publish('0.9.0', 'bf7923b496a77f99f2a229ea1a5b3ad4e10f089437f8f5396adeb094bbd85ec6', 69267487);
   publish('0.10.0', '7f42e7f54b26d1d079962e406bf3223c97efbabf2a8ae9868011ae35eab41662', 69268479);
+  publish('0.11.0', '1a8a9918c4654ac436190239a00562233d2c48581c319922ca964caa277e293f', 69269419);
   app.get('/api/android/version', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({latest, minimum: '0.5.0'});

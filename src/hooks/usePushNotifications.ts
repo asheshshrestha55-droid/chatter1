@@ -28,7 +28,12 @@ async function pushFetch(url:string,options:RequestInit){
     return await within(fetch(url,{...options,signal:controller.signal}),'Chatter took too long to respond. Check your internet and retry.',7500);
   }catch(error){controller.abort();throw error;}
 }
-const phoneTimeout='Android did not respond. Check Google Play services and retry.';
+function phoneTimeout(){
+  const version=(window as AndroidShell).chatterInstallerVersion;
+  return version==='0.9.0'||version==='0.10.0'
+    ? 'Android did not respond. Install Chatter 0.11.0 or later and retry.'
+    : 'Android did not respond. Reopen Chatter and retry.';
+}
 type AndroidShell = Window & { chatterInstallerVersion?:string; chatterPush?:(ask:boolean)=>Promise<string|null> };
 export function usePushNotifications(authToken: string | null) {
   const [isSupported, setIsSupported] = useState(false);
@@ -62,7 +67,7 @@ export function usePushNotifications(authToken: string | null) {
   const registerApp = useCallback(async (ask:boolean,remove:boolean,knownToken?:string)=>{
     const bridge=(window as AndroidShell).chatterPush;
     if(!bridge || !authToken)return;
-    const token=remove?fcmTokenRef.current:knownToken??await within(bridge(ask),phoneTimeout);
+    const token=remove?fcmTokenRef.current:knownToken??await within(bridge(ask),phoneTimeout(),ask?21000:9000);
     if(!token){
       if(ask)throw Error('Check Settings → Apps → Chatter → Notifications. If already allowed, check Google Play services and retry.');
       return;
@@ -105,7 +110,7 @@ export function usePushNotifications(authToken: string | null) {
       let active=true;
       if(!authToken){setIsSubscribed(false);return;}
       const check=async()=>{
-        const token=await within((window as AndroidShell).chatterPush!(false),phoneTimeout);
+        const token=await within((window as AndroidShell).chatterPush!(false),phoneTimeout());
         if(!active||prompting.current)return;
         if(!token){
           setPermission('default');
@@ -117,7 +122,7 @@ export function usePushNotifications(authToken: string | null) {
         try{if(localStorage.getItem('chatter-push-opt-in')==='no')return;}catch{}
         await registerApp(false,false,token);
       };
-      void check().catch(()=>{if(active&&!prompting.current){setIsSubscribed(false);setRemind(true);setError('Could not connect to notifications. Try again.');}});
+      void check().catch((e)=>{if(active&&!prompting.current){setIsSubscribed(false);setRemind(true);setError(e instanceof Error?e.message:'Could not connect to notifications. Try again.');}});
       return ()=>{active=false;};
     }
     if (Capacitor.isNativePlatform()) {
