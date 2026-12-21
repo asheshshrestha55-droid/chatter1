@@ -1,4 +1,78 @@
-import { useEffect, useRef, useState } from 'react';
+import { Maximize2, Minimize2, Mic, MicOff, Video, VideoOff, SwitchCamera, Sparkles, PhoneOff, X } from 'lucide-react';
+import { useLayoutEffect, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
+
+const reactions = ['❤️','😂','👏','😮','👍','🎉'];
+const looks = [
+  ['Natural', 'none', '#75d3ba'],
+  ['Glow', 'brightness(1.12) contrast(.94) saturate(1.12)', '#facaa1'],
+  ['Golden', 'sepia(.34) saturate(1.32) contrast(1.07)', '#ffb23e'],
+  ['Frost', 'hue-rotate(18deg) saturate(.86) brightness(1.08)', '#79d4fa'],
+  ['Vivid', 'contrast(1.15) saturate(1.55)', '#ed68af'],
+  ['Film', 'sepia(.65) contrast(.94) brightness(1.06)', '#bf9065'],
+  ['Mono', 'grayscale(1) contrast(1.14)', '#a9a9b0'],
+] as const;
+
+function useFloatingTile(active:boolean, expand:()=>void) {
+  const tile = useRef<HTMLDivElement>(null);
+  const drag = useRef<{id:number;x:number;y:number;left:number;top:number;moved:boolean}|null>(null);
+  const saved = useRef<{x:number;y:number}|null>(null);
+  function place(x:number,y:number) {
+    const node=tile.current;
+    if(!node) return;
+    const view=window.visualViewport;
+    const left=view?.offsetLeft??0, top=view?.offsetTop??0;
+    const w=view?.width??window.innerWidth, h=view?.height??window.innerHeight;
+    const ceiling=top+(h>500?48:8);
+    const floor=Math.max(ceiling,top+h-node.offsetHeight-12);
+    const edge=Math.max(left+8,left+w-node.offsetWidth-8);
+    const pos={x:Math.min(edge,Math.max(left+8,x)),y:Math.min(floor,Math.max(ceiling,y))};
+    saved.current=pos;
+    node.style.left=pos.x+'px';
+    node.style.top=pos.y+'px';
+  }
+  useLayoutEffect(()=>{
+    if(!active) return;
+    const fit=()=>place(saved.current?.x??Infinity,saved.current?.y??(window.innerHeight-(tile.current?.offsetHeight??0)-86));
+    fit();
+    const view=window.visualViewport;
+    view?.addEventListener('resize',fit);
+    view?.addEventListener('scroll',fit);
+    window.addEventListener('resize',fit);
+    return ()=>{
+      view?.removeEventListener('resize',fit);
+      view?.removeEventListener('scroll',fit);
+      window.removeEventListener('resize',fit);
+      drag.current=null;
+      if(tile.current){tile.current.style.left='';tile.current.style.top='';}
+    };
+  },[active]);
+  const handlers = active ? {
+    onPointerDown(e:ReactPointerEvent<HTMLDivElement>){
+      if(!e.isPrimary || e.button!==0 || (e.target as Element).closest('button')) return;
+      const node=e.currentTarget;
+      const r=node.getBoundingClientRect();
+      drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false};
+      node.setPointerCapture(e.pointerId);
+    },
+    onPointerMove(e:ReactPointerEvent<HTMLDivElement>){
+      const d=drag.current;
+      if(!d||d.id!==e.pointerId)return;
+      const dx=e.clientX-d.x,dy=e.clientY-d.y;
+      if(!d.moved && Math.hypot(dx,dy)<6) return;
+      d.moved=true;
+      place(d.left+dx,d.top+dy);
+    },
+    onPointerUp(e:ReactPointerEvent<HTMLDivElement>){
+      const d=drag.current;
+      if(!d||d.id!==e.pointerId)return;
+      drag.current=null;
+      if(!d.moved)expand();
+    },
+    onLostPointerCapture(){drag.current=null;},
+    onPointerCancel(){drag.current=null;},
+  } : {};
+  return {tile,handlers};
+}
 
 type CameraSide = 'user' | 'environment';
 function cameraSide(track: MediaStreamTrack | undefined, fallback: CameraSide): CameraSide {
@@ -78,6 +152,33 @@ export function CallOverlay({
   const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
+
+  const [reaction,reactWith]=useState<{emoji:string;id:number}|null>(null);
+  const flash=(emoji:string)=>reactWith({emoji,id:Date.now()});
+  useEffect(()=>{
+    if(!reaction)return;
+    const stop=window.setTimeout(()=>reactWith(null),1700);
+    return ()=>window.clearTimeout(stop);
+  },[reaction]);
+  const [look,setLook]=useState(0);
+  const [theirs,setTheirs]=useState(0);
+  const [filters,setFilters]=useState(false);
+  const [shared,setShared]=useState(false);
+  const choice=useRef(0);
+  const channel=useRef<RTCDataChannel|null>(null);
+  const expand=()=>{setIsMinimized(false);setIsFullScreen(true);};
+  const {tile,handlers}=useFloatingTile(isMinimized,expand);
+  const selectLook=(index:number)=>{
+    choice.current=index;
+    setLook(index);
+    if(channel.current?.readyState==='open'){
+      try {channel.current.send('look:'+index);} catch {setShared(false);}
+    }
+  };
+  useEffect(()=>{
+    choice.current=0;
+    setLook(0);setTheirs(0);setFilters(false);setShared(false);
+  },[call.callId]);
 
   // Play a short repeating ringtone while a call is ringing. Stop it as soon
   // as the call is answered, declined, or ended.
@@ -204,6 +305,31 @@ export function CallOverlay({
         }
         const peer = new RTCPeerConnection({ iceServers });
         peerRef.current = peer;
+        if(call.media==='video'){
+          // Send a preset index only. Effects never change the source media.
+          const bind=(link:RTCDataChannel)=>{
+            if(cancelled || link.label!=='chatter-looks')return;
+            channel.current=link;
+            const opened=()=>{
+              if(cancelled)return;
+              try {link.send('look:'+choice.current);setShared(true);} catch {setShared(false);}
+            };
+            link.onopen=opened;
+            if(link.readyState==='open')opened();
+            link.onmessage=({data})=>{
+              if(cancelled || typeof data!=='string')return;
+              if(reactions.includes(data)){flash(data);return;}
+              if(!/^look:[0-6]$/.test(data))return;
+              setTheirs(Number(data.slice(5)));
+            };
+            link.onclose=()=>{if(!cancelled){setShared(false);setTheirs(0);}};
+          };
+          peer.ondatachannel=e=>bind(e.channel);
+          if(isCaller){
+            try{bind(peer.createDataChannel('chatter-looks'));}catch{ /* Preview only. */ }
+          }
+        }
+
         setPeerReady(true);
         const remote = new MediaStream();
         remoteStreamRef.current = remote;
@@ -320,6 +446,8 @@ export function CallOverlay({
       cancelled = true;
       window.clearTimeout(captureTimer);
       window.clearTimeout(timer);
+      channel.current?.close();
+      channel.current=null;
       peerRef.current?.close();
       peerRef.current = null;
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -443,8 +571,8 @@ export function CallOverlay({
   };
 
   return (
-    <div className={isMinimized
-      ? 'fixed bottom-4 right-4 z-[100] w-[min(88vw,320px)] overflow-hidden rounded-2xl border border-white/20 bg-[#17191f] text-white shadow-2xl'
+    <div ref={tile} {...handlers} className={isMinimized
+      ? 'fixed z-[150] w-[min(43vw,200px,58dvh)] cursor-grab touch-none select-none overflow-hidden rounded-3xl border border-white/20 bg-zinc-950 text-white shadow-2xl active:cursor-grabbing'
       : isFullScreen
         ? 'fixed inset-0 z-[100] flex flex-col bg-black text-white'
         : 'fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-3 sm:p-6'
@@ -456,7 +584,7 @@ export function CallOverlay({
           : 'w-full max-w-3xl overflow-hidden rounded-3xl border border-white/10 bg-[#17191f] text-white shadow-2xl'
       }>
         <header
-          className={`flex w-full min-w-0 items-center justify-between gap-3 border-b border-white/10 bg-[#17191f]/95 px-3 py-3 text-white backdrop-blur-md sm:px-5 ${isFullScreen ? '' : ''}`}
+          className={isMinimized ? 'hidden' : `flex w-full min-w-0 items-center justify-between gap-2 border-b border-white/10 bg-[#17191f]/95 px-3 py-2 text-white backdrop-blur-md sm:px-5 ${isFullScreen ? '' : ''}`}
           style={isFullScreen ? {
             paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.75rem)',
             paddingLeft: 'max(0.75rem, env(safe-area-inset-left, 0px))',
@@ -470,31 +598,47 @@ export function CallOverlay({
           <div className="flex shrink-0 items-center justify-end gap-1.5 sm:gap-2">
             {call.media === 'video' && call.status === 'accepted' && (
               <>
-                {isMinimized ? (
-                  <button type="button" onClick={() => { setIsMinimized(false); setIsFullScreen(true); }} className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">Open</button>
-                ) : (
-                  <>
-                    {isFullScreen && <button type="button" onClick={() => setIsFullScreen(false)} className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">Back</button>}
-                    <button type="button" onClick={() => { setIsMinimized(true); setIsFullScreen(false); }} aria-label="Minimize video call" className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">Minimize</button>
-                  </>
-                )}
+                <button type="button" aria-label="Minimize video call" title="Minimize"
+                  onClick={()=>{setFilters(false);setIsMinimized(true);setIsFullScreen(false);}}
+                  className="grid size-11 place-items-center rounded-full bg-white/10"><Minimize2 size={19}/></button>
               </>
             )}
-            <button type="button" onClick={() => call.status === 'incoming' ? onDecline() : call.status === 'calling' || call.status === 'accepted' ? onEnd() : onClose()} aria-label="Close call window" className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl bg-white/10 px-3 text-xs font-semibold text-white/80 hover:bg-red-500/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">{isMinimized ? 'End' : 'Close'}</button>
+            <button type="button" onClick={() => call.status === 'incoming' ? onDecline() : call.status === 'calling' || call.status === 'accepted' ? onEnd() : onClose()} aria-label="Close call window" className="inline-flex size-11 items-center justify-center rounded-full bg-white/10 text-white/80 hover:bg-red-500/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><X size={18}/></button>
           </div>
         </header>
 
         {call.media === 'video' && (
           <div className={isMinimized
-            ? 'relative aspect-video w-full bg-black'
+            ? 'relative aspect-[3/4] w-full bg-zinc-900'
             : isFullScreen
               ? 'relative min-h-0 flex-1 bg-black'
               : 'relative aspect-video bg-black'
           }>
-            <video ref={remoteVideoRef} autoPlay playsInline className="h-full w-full object-contain" />
-            <div className={`absolute bottom-3 right-3 w-1/4 ${isMinimized ? 'max-w-20' : 'max-w-40'}`}>
+            <video ref={remoteVideoRef} autoPlay playsInline style={{filter:looks[theirs][1]}}
+              className={isMinimized?'pointer-events-none size-full object-cover':'size-full object-contain'} />
+            {reaction && <span key={reaction.id} role="status" aria-label={'Reaction '+reaction.emoji}
+              ref={node=>{if(node&&!matchMedia('(prefers-reduced-motion: reduce)').matches)node.animate?.([
+                {transform:'translate(0, 45%) scale(.4)',opacity:0},
+                {transform:'translate(0, -10%) scale(1.15)',opacity:1,offset:.24},
+                {transform:'translate(0, -70%) scale(1)',opacity:1,offset:.75},
+                {transform:'translate(0, -130%) scale(.8)',opacity:0}
+              ],{duration:1650,fill:'forwards'});}}
+              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 text-5xl drop-shadow-lg">{reaction.emoji}</span>}
+            {isMinimized && <>
+              <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/75 to-transparent px-3 pt-2 pb-5">
+                <div className="mx-auto mb-2 h-1 w-8 rounded-full bg-white/70"/>
+                <p className="truncate text-xs font-bold">{peerName}</p>
+                {connectionState!=='Connected'&&<p className="truncate text-[10px]">{connectionState}</p>}
+              </div>
+              <div className="absolute inset-x-0 bottom-0 flex items-center justify-evenly bg-gradient-to-t from-black/90 to-transparent pb-1 pt-4">
+                <button type="button" aria-label="Expand call" onClick={expand} className="grid size-10 place-items-center rounded-full bg-black/50"><Maximize2 size={17}/></button>
+                <button type="button" aria-label={isMuted?'Unmute':'Mute'} onClick={toggleMute} className="grid size-10 place-items-center rounded-full bg-black/50">{isMuted?<MicOff size={17}/>:<Mic size={17}/>}</button>
+                <button type="button" aria-label="End call" onClick={onEnd} className="grid size-10 place-items-center rounded-full bg-red-600"><PhoneOff size={17}/></button>
+              </div>
+            </>}
+            <div className={isMinimized?'hidden':'absolute bottom-3 right-3 w-1/4 max-w-40'}>
               <video ref={localVideoRef} autoPlay muted playsInline
-                style={{transform: mirror[side] ? 'scaleX(-1)' : 'none'}}
+                style={{filter:looks[look][1],transform: mirror[side] ? 'scaleX(-1)' : 'none'}}
                 className="block w-full rounded-xl border border-white/30 bg-black object-cover shadow-lg" />
               {call.status === 'accepted' && !isMinimized && !isCameraOff && (
                 <button type="button" aria-label="Mirror my preview" aria-pressed={mirror[side]}
@@ -535,7 +679,31 @@ export function CallOverlay({
         {!isMinimized && networkError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-amber-500/15 p-3 text-sm text-amber-100">{networkError}</p>}
         {!isMinimized && mediaError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-200 sm:mx-6">{mediaError}</p>}
 
-        <footer className={`flex flex-wrap items-center justify-center gap-3 px-4 ${isMinimized ? 'py-2' : 'py-5'} ${isFullScreen ? 'pb-safe' : ''}`}>
+        {!isMinimized && call.status==='accepted' && call.media==='video' && filters && (
+          <div className="max-h-[33dvh] shrink-0 overflow-y-auto bg-zinc-950 px-3 pt-2">
+            <div className="flex items-center justify-between gap-2 text-xs text-white/75">
+              <span>{shared?'Both of you see your filter':'Filter preview · waiting for the other app'}</span>
+              <button type="button" onClick={()=>setFilters(false)} className="px-2 py-1 font-bold text-teal-300">Done</button>
+            </div>
+            {shared && <div className="mx-auto flex max-w-lg justify-around">
+              {reactions.map(emoji=><button key={emoji} type="button" className="size-10 text-2xl" aria-label={'Send '+emoji}
+                onClick={()=>{
+                  if(channel.current?.readyState!=='open')return;
+                  try{channel.current.send(emoji);flash(emoji);}catch{setShared(false);}
+                }}>{emoji}</button>)}
+            </div>}
+            <div className="mx-auto flex max-w-lg gap-1 overflow-x-auto py-1">
+              {looks.map(([name,,color],index)=><button key={name} type="button" aria-pressed={index===look} onClick={()=>selectLook(index)}
+                className="flex min-w-14 flex-1 flex-col items-center gap-1 py-1 text-[11px] font-medium">
+                <span style={{background:'linear-gradient(140deg,#fff5d7,'+color+' 48%,#483477)',filter:looks[index][1]}}
+                  className={'size-9 rounded-full '+(look===index?'ring-2 ring-white ring-offset-2 ring-offset-black':'')}/>
+                {name}
+              </button>)}
+            </div>
+          </div>
+        )}
+        <footer className={isMinimized?'hidden':'flex shrink-0 flex-wrap items-center justify-center gap-2 px-2 py-3 sm:gap-4'}
+          style={isFullScreen?{paddingBottom:'max(12px,env(safe-area-inset-bottom,0px))'}:undefined}>
           {call.status === 'incoming' ? (
             <>
               <button type="button" onClick={onAccept} className="rounded-full bg-green-600 px-6 py-3 text-sm font-semibold hover:bg-green-500">Accept</button>
@@ -545,14 +713,14 @@ export function CallOverlay({
             <button type="button" onClick={onEnd} className="rounded-full bg-red-600 px-6 py-3 text-sm font-semibold hover:bg-red-500">Cancel call</button>
           ) : call.status === 'accepted' ? (
             <>
-              <button type="button" onClick={toggleMute} className="rounded-full bg-white/10 px-4 py-2 text-xs font-semibold hover:bg-white/20">{isMuted ? 'Unmute' : 'Mute'}</button>
-              {call.media === 'video' && (
-                <>
-                  <button type="button" onClick={toggleCamera} className="rounded-full bg-white/10 px-4 py-2 text-xs font-semibold hover:bg-white/20">{isCameraOff ? 'Camera on' : 'Camera off'}</button>
-                  <button type="button" onClick={() => void switchCamera()} disabled={isCameraOff || isSwitchingCamera} className="rounded-full bg-white/10 px-4 py-2 text-xs font-semibold hover:bg-white/20 disabled:opacity-40">{isSwitchingCamera ? 'Switching…' : 'Switch camera'}</button>
-                </>
-              )}
-              <button type="button" onClick={onEnd} className="rounded-full bg-red-600 px-5 py-2 text-xs font-semibold hover:bg-red-500">End call</button>
+              <button type="button" aria-label={isMuted?'Unmute':'Mute'} onClick={toggleMute} className="grid size-12 place-items-center rounded-full bg-white/15 aria-pressed:bg-teal-700" aria-pressed={isMuted}>{isMuted?<MicOff size={21}/>:<Mic size={21}/>}</button>
+              {call.media==='video' && <>
+                <button type="button" aria-label={isCameraOff?'Camera on':'Camera off'} onClick={toggleCamera} disabled={isSwitchingCamera} className="grid size-12 place-items-center rounded-full bg-white/15">{isCameraOff?<VideoOff size={21}/>:<Video size={21}/>}</button>
+                <button type="button" aria-label="Switch camera" onClick={()=>void switchCamera()} disabled={isCameraOff||isSwitchingCamera} className="grid size-12 place-items-center rounded-full bg-white/15 disabled:opacity-40"><SwitchCamera size={21}/></button>
+                <button type="button" aria-label="Video filters" title="Filters" aria-expanded={filters} onClick={()=>setFilters(v=>!v)}
+                  className={'grid size-12 place-items-center rounded-full '+(filters||look?'bg-teal-600':'bg-white/15')}><Sparkles size={21}/></button>
+              </>}
+              <button type="button" aria-label="End call" onClick={onEnd} className="grid size-12 place-items-center rounded-full bg-red-600"><PhoneOff size={21}/></button>
             </>
           ) : (
             <button type="button" onClick={onClose} className="rounded-full bg-white/10 px-6 py-3 text-sm font-semibold hover:bg-white/20">Close</button>
