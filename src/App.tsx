@@ -219,6 +219,8 @@ export default function App() {
 
   const soundAlertsRef = useRef(soundAlertsEnabled);
   soundAlertsRef.current = soundAlertsEnabled;
+  const subscribedRef=useRef(pushSubscribed);
+  subscribedRef.current=pushSubscribed;
   const desktopAlertsRef = useRef(desktopAlertsEnabled);
   desktopAlertsRef.current = desktopAlertsEnabled;
 
@@ -706,7 +708,7 @@ export default function App() {
           playNotificationChime();
         }
         if (
-          desktopAlertsRef.current &&
+          desktopAlertsRef.current && !subscribedRef.current &&
           typeof Notification !== 'undefined' &&
           Notification.permission === 'granted'
         ) {
@@ -728,6 +730,7 @@ export default function App() {
       case 'call:end': {
         const callEvent = event.payload;
         setActiveCall((current) => {
+          if (event.type === 'call:invite' && current?.callId===callEvent.callId) return current;
           if (event.type === 'call:invite') return { callId: callEvent.callId, conversationId: callEvent.conversationId, peerId: callEvent.fromUserId, media: callEvent.media, status: 'incoming', isCaller: false };
           if (!current || current.callId !== callEvent.callId) return current;
           if (event.type === 'call:decline' || event.type === 'call:end') return null;
@@ -776,6 +779,28 @@ export default function App() {
     onServerEvent: handleServerEvent,
     onReconnectSync: fetchBootstrap,
   });
+  useEffect(()=>{
+    if (!authToken) return;
+    function openPush(hash:string) {
+      if(hash==='#people'){
+        setActiveTab('people');setMobileShowThread(false);void fetchBootstrap();
+      } else if(hash==='#alerts')setShowNotificationsDrawer(true);
+      else if(hash.startsWith('#chat=')){
+        const id=new URLSearchParams(hash.slice(1)).get('chat');
+        if(!id || !conversations.some(c=>c.id===id))return;
+        pendingBubbleConversationIdRef.current=id;
+        setActiveTab('chats');setSelectedConversationId(id);setMobileShowThread(true);
+      } else return;
+      if(location.hash===hash)history.replaceState(history.state,'',location.pathname+location.search);
+    }
+    function message(e:MessageEvent){
+      if(e.data?.type==='chatter-push-open'&&typeof e.data.hash==='string')openPush(e.data.hash);
+    }
+    openPush(location.hash);
+    navigator.serviceWorker?.addEventListener('message',message);
+    return ()=>navigator.serviceWorker?.removeEventListener('message',message);
+  },[authToken,conversations,fetchBootstrap]);
+
   const startCall = (media: 'audio' | 'video') => {
     if (!selectedConversation || selectedConversation.type !== 'direct' || !currentUser) return;
     const peerId = selectedConversation.participantIds.find((id) => id !== currentUser.id);
@@ -1205,6 +1230,14 @@ export default function App() {
 
   const handleSwitchUser = (_targetUser: UserProfile) => {
     if (authToken) {
+      if ('serviceWorker' in navigator && 'PushManager' in window) {
+        void navigator.serviceWorker.ready.then(async reg=>{
+          const sub=await reg.pushManager.getSubscription();
+          if(!sub)return;
+          await sub.unsubscribe();
+          await fetch('/api/push/subscribe',{method:'DELETE',headers:{'Content-Type':'application/json',Authorization:'Bearer '+authToken},body:JSON.stringify({endpoint:sub.endpoint})});
+        }).catch(()=>{});
+      }
       void fetch('/api/auth/logout', {
         method: 'POST',
         headers: { Authorization: `Bearer ${authToken}` },

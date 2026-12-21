@@ -111,6 +111,7 @@ export async function dispatchWebPushNotification(
     body: string;
     tag?: string;
     url?: string;
+    ttl?: number;
   }
 ): Promise<void> {
   const subs = store.getPushSubscriptionsForUser(userId);
@@ -137,7 +138,7 @@ export async function dispatchWebPushNotification(
             },
           },
           encoded,
-          { TTL: 60 * 60 }
+          { TTL: payload.ttl ?? 3600, urgency: payload.ttl ? 'high' : 'normal' }
         );
       } catch (err) {
         const statusCode =

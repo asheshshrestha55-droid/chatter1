@@ -175,6 +175,9 @@ async function startServer() {
     clearTimeout(pending.timer);
     pendingCalls.delete(callId);
 
+    const ended = {type:'call:end' as const,payload:{callId,conversationId:pending.conversationId,fromUserId:pending.callerId,media:pending.media}};
+    sendToUser(pending.recipientId,ended);
+    sendToUser(pending.callerId,{...ended,payload:{...ended.payload,fromUserId:pending.recipientId}});
     // Save the missed call as a conversation message so it appears in chat
     // history on every device, even after the app is closed or refreshed.
     const snapshot = store.getSnapshot();
@@ -199,6 +202,10 @@ async function startServer() {
       });
     }
 
+    void dispatchWebPushNotification(store,pending.recipientId,{
+      title:'Missed Chatter call',body:pending.callerName+' called you',
+      tag:'call:'+callId,url:'/#chat='+encodeURIComponent(pending.conversationId)
+    });
     void sendFcmToUser(store, pending.recipientId, {
       title: 'Missed Chatter call',
       body: `${pending.callerName} called you`,
@@ -453,7 +460,7 @@ async function startServer() {
       title: 'Chatter',
       body: notification.previewText,
       tag: `${params.targetType}:${params.targetId}`,
-      url: '/',
+      url: params.targetType==='conversation' ? '/#chat='+encodeURIComponent(params.targetId) : '/#alerts',
     });
     void sendFcmToUser(store, params.recipientId, {
       title: data.users.find((user) => user.id === params.actorId)?.name || 'Chatter',
@@ -1619,6 +1626,9 @@ async function startServer() {
     if (existing?.status === 'pending') { res.status(409).json({ error: existing.senderId === sender.id ? 'Request already sent.' : 'This person has already sent you a request.' }); return; }
     const request: FriendRequest = { id: `fr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`, senderId: sender.id, recipientId: target.id, status: 'pending', createdAt: Date.now(), updatedAt: Date.now() };
     data.friendRequests.push(request);
+    const alert={title:'New friend request',body:sender.name+' wants to connect on Chatter.'};
+    void dispatchWebPushNotification(store,target.id,{...alert,tag:'friend:'+request.id,url:'/#people'});
+    void sendFcmToUser(store,target.id,{...alert,data:{type:'friend_request'},priority:'high'});
     store.persist();
     res.status(201).json({ friendRequest: request });
   });
@@ -2643,6 +2653,14 @@ async function startServer() {
         }
         clearTimeout(authTimeout);
         socketToUser.set(ws, user.id);
+        // Restore a still-ringing call after a notification opens a sleeping app.
+        for (const [callId,call] of pendingCalls) {
+          if (call.recipientId !== user.id || !areContacts(call.callerId,user.id)) continue;
+          ws.send(JSON.stringify({type:'call:invite',payload:{
+            callId,conversationId:call.conversationId,fromUserId:call.callerId,media:call.media,
+          }} satisfies WsServerEvent));
+          break;
+        }
         user.lastSeenAt = Date.now();
         broadcastPresence();
         ws.send(JSON.stringify({ type: 'live:list', payload: { rooms: getPublicLiveRooms() } } satisfies WsServerEvent));
@@ -3083,6 +3101,11 @@ async function startServer() {
           payload: { callId: payload.callId, conversationId: conv.id, fromUserId: authedUserId, media: payload.media },
         });
         if (event.type === 'call:invite') {
+          void dispatchWebPushNotification(store,payload.targetUserId,{
+            title: payload.media === 'video'?'Incoming video call':'Incoming voice call',
+            body:sender.name+' is calling you',tag:'call:'+payload.callId,
+            url:'/#chat='+encodeURIComponent(conv.id),ttl:30
+          });
           void sendFcmToUser(store, payload.targetUserId, {
             title: 'Incoming Chatter call',
             body: `${sender.name} is calling you`,
@@ -3097,7 +3120,8 @@ async function startServer() {
             channelId: 'chatter_calls',
           });
         }
-        const hasRegisteredPushDevice = store.getFcmTokensForUser(payload.targetUserId).length > 0;
+        const hasRegisteredPushDevice = store.getFcmTokensForUser(payload.targetUserId).length > 0 ||
+          store.getPushSubscriptionsForUser(payload.targetUserId).length > 0;
         if (event.type === 'call:invite' && !delivered && !hasRegisteredPushDevice) {
           ws.send(JSON.stringify({
             type: 'error',

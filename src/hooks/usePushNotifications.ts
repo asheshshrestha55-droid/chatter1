@@ -22,6 +22,17 @@ export function usePushNotifications(authToken: string | null) {
   const [error, setError] = useState<string | null>(null);
   const fcmTokenRef = useRef<string | null>(null);
 
+  async function key() {
+    const response=await fetch('/api/push/vapid-public-key',{cache:'no-store'});
+    if(!response.ok) throw Error('Could not load push settings.');
+    return urlBase64ToUint8Array((await response.json()).publicKey);
+  }
+  const validKey=(sub:PushSubscription,expected:Uint8Array)=>{
+    const actual=sub.options?.applicationServerKey;
+    if(!actual)return false;
+    const bytes=new Uint8Array(actual);
+    return bytes.length===expected.length && bytes.every((b,i)=>b===expected[i]);
+  };
   useEffect(() => {
     if (Capacitor.isNativePlatform()) {
       setIsSupported(true);
@@ -110,8 +121,23 @@ export function usePushNotifications(authToken: string | null) {
     let active = true;
     navigator.serviceWorker.ready
       .then((reg) => reg.pushManager.getSubscription())
-      .then((sub) => {
-        if (active) setIsSubscribed(Boolean(sub));
+      .then(async sub => {
+        if(!active || !sub || !authToken || Notification.permission!=='granted'){
+          if(active)setIsSubscribed(false);
+          return;
+        }
+        const matches=validKey(sub,await key());
+        if(!active)return;
+        if(!matches){
+          setIsSubscribed(false);
+          setError('Notifications changed. Tap Enable push to reconnect this device.');
+          return;
+        }
+        const response=await fetch('/api/push/subscribe',{
+          method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+authToken},
+          body:JSON.stringify(sub.toJSON())
+        });
+        if(active)setIsSubscribed(response.ok);
       })
       .catch(() => {
         // Ignore if service worker is not ready yet
@@ -155,43 +181,32 @@ export function usePushNotifications(authToken: string | null) {
     setIsBusy(true);
 
     try {
+      // iOS requires the permission dialog to start from the tap.
+      if (!isSubscribed && Notification.permission !== 'granted') {
+        const result=await Notification.requestPermission();
+        setPermission(result);
+        if(result!=='granted')throw Error('Allow notifications for Chatter in your device settings.');
+      }
       const reg = await navigator.serviceWorker.ready;
-      const existing = await reg.pushManager.getSubscription();
-
-      if (existing) {
-        await fetch('/api/push/subscribe', {
-          method: 'DELETE',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`,
-          },
-          body: JSON.stringify({ endpoint: existing.endpoint }),
-        });
-        await existing.unsubscribe();
+      let existing = await reg.pushManager.getSubscription();
+      if (isSubscribed) {
+        if(existing) {
+          const response=await fetch('/api/push/subscribe',{
+            method:'DELETE',headers:{'Content-Type':'application/json',Authorization:'Bearer '+authToken},
+            body:JSON.stringify({endpoint:existing.endpoint})
+          });
+          if(!response.ok)throw Error('Could not turn off push. Please retry.');
+          await existing.unsubscribe();
+        }
         setIsSubscribed(false);
         return;
       }
-
-      const perm =
-        Notification.permission === 'granted'
-          ? 'granted'
-          : await Notification.requestPermission();
-      setPermission(perm);
-      if (perm !== 'granted') {
-        setError('Notification permission was not granted.');
-        return;
+      const applicationServerKey=await key();
+      if(existing&&!validKey(existing,applicationServerKey)){
+        await existing.unsubscribe();
+        existing=null;
       }
-
-      const keyRes = await fetch('/api/push/vapid-public-key');
-      if (!keyRes.ok) {
-        throw new Error('Could not fetch push public key.');
-      }
-      const { publicKey } = (await keyRes.json()) as { publicKey: string };
-      const subscription = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey),
-      });
-
+      const subscription=existing??await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey});
       const subRes = await fetch('/api/push/subscribe', {
         method: 'POST',
         headers: {
@@ -215,7 +230,7 @@ export function usePushNotifications(authToken: string | null) {
     } finally {
       setIsBusy(false);
     }
-  }, [authToken, isBusy, isSupported]);
+  }, [authToken, isBusy, isSupported, isSubscribed]);
 
   return {
     isSupported,

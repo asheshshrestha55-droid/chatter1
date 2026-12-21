@@ -161,11 +161,17 @@ export function NotificationsDrawer({
                   className={`h-3.5 w-3.5 ${pushSubscribed ? 'text-[#0084FF]' : ''}`}
                 />
                 <span>
-                  {pushBusy ? 'Updating...' : pushSubscribed ? 'Push On' : 'Push Off'}
+                  {pushBusy ? 'Updating...' : pushSubscribed ? 'Push on' : 'Enable push'}
                 </span>
               </button>
             )}
           </div>
+          {!pushSupported && /iPhone|iPad/i.test(navigator.userAgent) && (
+            <p className="mt-2 text-xs">For push alerts, add Chatter to your Home Screen in Safari, open it there and tap Enable push.</p>
+          )}
+          {!pushSupported && /Android/i.test(navigator.userAgent) && (
+            <p className="mt-2 text-xs">For web notifications, open Chatter in Chrome, sign in and tap Enable push in Notifications.</p>
+          )}
           {pushError && (
             <p className="mt-1.5 text-[11px] font-medium text-red-600 dark:text-red-400">
               {pushError}

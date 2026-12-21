@@ -35,22 +35,16 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl =
-    (event.notification.data && event.notification.data.url) || '/';
-
-  event.waitUntil(
-    self.clients
-      .matchAll({ type: 'window', includeUncontrolled: true })
-      .then((clientList) => {
-        for (const client of clientList) {
-          if ('focus' in client) {
-            return client.focus();
-          }
-        }
-        if (self.clients.openWindow) {
-          return self.clients.openWindow(targetUrl);
-        }
-        return undefined;
-      })
-  );
+  const path = event.notification.data?.url || '/';
+  const target = new URL(path.startsWith('/#') ? path : '/', self.location.origin);
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    const app = windows.find(client => new URL(client.url).pathname === '/' && client.frameType === 'top-level');
+    if (app) {
+      app.postMessage({type:'chatter-push-open',hash:target.hash});
+      await app.focus();
+    } else {
+      await self.clients.openWindow(target.href);
+    }
+  })());
 });
