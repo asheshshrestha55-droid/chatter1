@@ -1,3 +1,4 @@
+import { registerInstaller } from './server/androidInstaller.ts';
 import {readRules, rollDice, movePiece} from './src/shared/ludoRules.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -583,6 +584,7 @@ async function startServer() {
   });
 
   // Health & readiness probes for Cloud Run / container orchestrators
+  registerInstaller(app);
   app.get(['/api/health', '/api/ready'], (_req, res) => {
     res.json({
       status: 'ok',

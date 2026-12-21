@@ -49,8 +49,9 @@ export function AndroidUpdateGate({children}: {children: ReactNode}) {
         {state === 'checking' ? <p>Checking your Chatter version…</p> : <>
           <h1 className="text-2xl font-bold">Update Chatter to continue</h1>
           <p className="mt-3 text-sm leading-6 text-slate-600">Version 0.5.0 fixes camera and microphone permissions for calls.</p>
-          <a href={installer} className="mt-6 block rounded-2xl bg-blue-600 px-4 py-4 font-bold text-white">Download update · 66 MB</a>
-          <p className="mt-4 text-sm leading-6 text-slate-600">Open the downloaded APK, tap Update, then reopen Chatter. Keep your current app installed.</p>
+          <a href="/api/android/Chatter-0.5.0.apk" download="Chatter-0.5.0.apk" className="mt-6 block rounded-2xl bg-blue-600 px-4 py-4 font-bold text-white">Download update · 66 MB</a>
+          <p className="mt-4 text-sm leading-6 text-slate-600">Check Downloads for Chatter-0.5.0.apk. Open the file, tap Update, then reopen Chatter. Keep your current app installed.</p>
+          <a href={installer} className="mt-4 inline-block p-2 font-semibold text-blue-700 underline">Backup download</a>
         </>}
       </section>
     </main>
