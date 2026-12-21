@@ -1,3 +1,4 @@
+import { AndroidUpdateGate } from './AndroidUpdateGate';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar } from '@capacitor/status-bar';
 import {createRoot} from 'react-dom/client';
@@ -36,4 +37,4 @@ if (Capacitor.getPlatform() === 'android') {
   });
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<AndroidUpdateGate><App /></AndroidUpdateGate>);
