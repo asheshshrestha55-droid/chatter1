@@ -1,7 +1,9 @@
-import { ArrowLeft, ChevronRight, Dices, Zap } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Dices, Zap, Fish, Orbit } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 const games = [
+  { id: 'lake', name: 'Drift Lake', description: 'Solo · Cast, hook and reel in five fish species', Icon: Fish, color: 'bg-teal-300 text-teal-950' },
+  { id: 'orbit', name: 'Orbit Slots', description: 'Solo · Free spins for points only', Icon: Orbit, color: 'bg-fuchsia-300 text-purple-950' },
   { id: 'rush', name: 'Chatter Rush', description: 'Solo · Dodge traffic on the streets of Kathmandu', Icon: Zap, color: 'bg-lime-300 text-indigo-950' },
   { id: 'ludo', name: 'Ludo', description: 'Play solo or with friends', Icon: Dices, color: 'bg-indigo-600 text-white' },
 ] as const;
@@ -21,7 +23,7 @@ export function GamePicker({ game, select, children }: {
         <strong className="text-slate-900 dark:text-white">{games.find(g => g.id === game)?.name}</strong>
       </div>
       {game === 'ludo' ? children : (
-        <iframe title="Chatter Rush" src="/games/chatter-rush.html" className="min-h-0 w-full flex-1 border-0 bg-slate-950"
+        <iframe title={games.find(g => g.id === game)?.name} src={game === 'orbit' ? '/games/orbit-slots.html' : game === 'lake' ? '/games/drift-lake.html' : '/games/chatter-rush.html'} className="min-h-0 w-full flex-1 border-0 bg-slate-950"
           onLoad={event => event.currentTarget.contentWindow?.focus()} />
       )}
     </div>

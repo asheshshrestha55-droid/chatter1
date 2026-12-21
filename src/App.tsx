@@ -110,7 +110,7 @@ export default function App() {
     }
   });
 
-  const [game, setGame] = useState<'ludo' | 'rush' | null>(null);
+  const [game, setGame] = useState<'ludo' | 'rush' | 'lake' | 'orbit' | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('chats');
   useEffect(() => {
     if (activeTab !== 'games' || !authToken) setGame(null);
