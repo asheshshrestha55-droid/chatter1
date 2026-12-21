@@ -24,7 +24,7 @@ export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 export interface StoredFcmToken {
   token: string;
   userId: string;
-  platform: 'android';
+  platform: 'android'|'android-calls';
   createdAt: number;
   updatedAt: number;
 }
@@ -225,7 +225,7 @@ export class MessengerStore {
         createdAt: Number(row.created_at),
       }));
       const fcmResult = await pool.query<{ token: string; user_id: string; platform: string; created_at: string; updated_at: string }>('SELECT token, user_id, platform, created_at, updated_at FROM chatter_fcm_tokens');
-      const fcmTokens: StoredFcmToken[] = fcmResult.rows.map((row) => ({ token: row.token, userId: row.user_id, platform: 'android', createdAt: Number(row.created_at), updatedAt: Number(row.updated_at) }));
+      const fcmTokens: StoredFcmToken[] = fcmResult.rows.map((row) => ({ token: row.token, userId: row.user_id, platform: row.platform==='android-calls'?'android-calls':'android', createdAt: Number(row.created_at), updatedAt: Number(row.updated_at) }));
       const cleaned = removeBundledDemoRecords(data);
       const store = new MessengerStore(pool, cleaned, subscriptions, fcmTokens);
       if (!result.rows[0]?.data || cleaned !== data) {

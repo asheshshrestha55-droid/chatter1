@@ -162,6 +162,7 @@ async function startServer() {
   // Track unanswered calls so the callee receives one missed-call alert.
   // This is intentionally short-lived and is cleared on accept, decline, or hang-up.
   const pendingCalls = new Map<string, {
+    declineKey: string;
     timer: ReturnType<typeof setTimeout>;
     callerId: string;
     callerName: string;
@@ -207,7 +208,7 @@ async function startServer() {
       tag:'call:'+callId,url:'/#chat='+encodeURIComponent(pending.conversationId)
     });
     void sendFcmToUser(store, pending.recipientId, {
-      title: 'Missed Chatter call',
+      title: 'Missed Chatter call',dataOnly:true,
       body: `${pending.callerName} called you`,
       data: {
         type: 'missed_call',
@@ -684,6 +685,23 @@ async function startServer() {
     });
   });
 
+  function dismissRing(userId:string,callId:string){
+    void sendFcmToUser(store,userId,{title:'Call ended',body:'',priority:'high',dataOnly:true,
+      data:{type:'call_closed',callId}});
+  }
+  app.post('/api/call/decline',(req,res)=>{
+    const {callId,key}=req.body??{};
+    const call=typeof callId==='string'?pendingCalls.get(callId):undefined;
+    if(!call||typeof key!=='string'||key!==call.declineKey){res.sendStatus(404);return;}
+    pendingCalls.delete(callId);
+    clearTimeout(call.timer);
+    const payload={callId,conversationId:call.conversationId,media:call.media};
+    sendToUser(call.callerId,{type:'call:decline',payload:{...payload,fromUserId:call.recipientId}});
+    sendToUser(call.recipientId,{type:'call:end',payload:{...payload,fromUserId:call.callerId}});
+    dismissRing(call.recipientId,callId);
+    res.sendStatus(204);
+  });
+
   app.post('/api/push/subscribe', async (req, res) => {
     const claims = authenticateRequest(req);
     if (!claims) {
@@ -726,7 +744,7 @@ async function startServer() {
       res.status(401).json({ error: 'Authentication required.' });
       return;
     }
-    const body = req.body as { token?: unknown; platform?: unknown };
+    const body = req.body as { token?: unknown; callButtons?:boolean; platform?: unknown };
     if (typeof body?.token !== 'string' || body.token.length < 20 || body.token.length > 4096 ||
         (body.platform !== undefined && body.platform !== 'android')) {
       res.status(400).json({ error: 'A valid Android FCM token is required.' });
@@ -736,7 +754,7 @@ async function startServer() {
     store.upsertFcmToken({
       token: body.token,
       userId: claims.userId,
-      platform: 'android',
+      platform: body.callButtons===true?'android-calls':'android',
       createdAt: now,
       updatedAt: now,
     });
@@ -3071,9 +3089,9 @@ async function startServer() {
         }
 
         if (event.type === 'call:invite') {
-          const previous = pendingCalls.get(payload.callId);
-          if (previous) clearTimeout(previous.timer);
+          if (pendingCalls.has(payload.callId)) return;
           const pending = {
+            declineKey: crypto.randomBytes(24).toString('hex'),
             timer: setTimeout(() => sendMissedCallAlert(payload.callId), 35_000),
             callerId: authedUserId,
             callerName: sender.name,
@@ -3084,11 +3102,14 @@ async function startServer() {
           pendingCalls.set(payload.callId, pending);
         } else if (event.type === 'call:accept' || event.type === 'call:decline') {
           const pending = pendingCalls.get(payload.callId);
-          if (pending) clearTimeout(pending.timer);
+          if(!pending||pending.recipientId!==authedUserId||pending.callerId!==payload.targetUserId||pending.conversationId!==conv.id)return;
+          clearTimeout(pending.timer);
           pendingCalls.delete(payload.callId);
+          dismissRing(authedUserId,payload.callId);
         } else if (event.type === 'call:end') {
           const pending = pendingCalls.get(payload.callId);
           if (pending) {
+            if(pending.conversationId!==conv.id)return;
             if (pending.callerId === authedUserId) sendMissedCallAlert(payload.callId);
             else {
               clearTimeout(pending.timer);
@@ -3107,10 +3128,14 @@ async function startServer() {
             url:'/#chat='+encodeURIComponent(conv.id),ttl:30
           });
           void sendFcmToUser(store, payload.targetUserId, {
-            title: 'Incoming Chatter call',
+            title: payload.media==='video'?'Incoming video call':'Incoming voice call',
+            dataOnly:true,
             body: `${sender.name} is calling you`,
             data: {
               type: 'incoming_call',
+              callerName: sender.name.slice(0,70),
+              avatar: /^\/(uploads|assets)\//.test(sender.avatarUrl||'') ? (sender.avatarUrl||'').slice(0,480) : '',
+              key:pendingCalls.get(payload.callId)!.declineKey,
               callId: payload.callId,
               conversationId: conv.id,
               fromUserId: authedUserId,

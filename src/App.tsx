@@ -849,6 +849,35 @@ export default function App() {
     return map;
   }, [users]);
 
+  const noticeName=activeCall?usersById[activeCall.peerId]?.name:undefined;
+  useEffect(()=>{
+    const bridge=(window as Window & {ReactNativeWebView?:{postMessage:(msg:string)=>void}}).ReactNativeWebView;
+    if(!activeCall||!bridge||window!==window.top)return;
+    const {callId:id,status,media}=activeCall;
+    if(status!=='incoming'&&status!=='accepted')return;
+    const post=(value:string)=>bridge.postMessage(JSON.stringify({type:'callNotice',id,status:value,name:noticeName,video:media==='video'}));
+    if(status==='accepted')post('accepted');
+    return ()=>post('closed');
+  },[activeCall?.callId,activeCall?.status,noticeName]);
+  useEffect(()=>{
+    const bridge=(window as Window & {ReactNativeWebView?:{postMessage:(msg:string)=>void}}).ReactNativeWebView;
+    if(!bridge||!activeCall||connectionState!=='connected'||window!==window.top)return;
+    const {callId:id,status}=activeCall;
+    if(status!=='incoming'&&status!=='accepted')return;
+    const act=(e:Event)=>{
+      const detail=(e as CustomEvent).detail;
+      if(detail?.id!==id)return;
+      if(detail.action==='answer'&&status==='incoming')respondToCall(true);
+      if(detail.action==='decline'&&status==='incoming')respondToCall(false);
+      if(detail.action==='end'&&status==='accepted')endCall();
+    };
+    const poll=()=>bridge.postMessage(JSON.stringify({type:'callNotice',id,status:'poll'}));
+    window.addEventListener('chatter:call-button',act);
+    poll();
+    const timer=setInterval(poll,700);
+    return ()=>{clearInterval(timer);window.removeEventListener('chatter:call-button',act);};
+  },[activeCall?.callId,activeCall?.status,connectionState]);
+
   const currentUser = usersById[currentUserId] ?? users[0] ?? null;
 
   const userConversations = useMemo(
@@ -1569,10 +1598,10 @@ export default function App() {
             <p role="status" className="mt-3 text-sm">{/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1
               ? 'Open Settings → Notifications → Chatter and turn on Allow Notifications.'
               : 'Allow notifications for Chatter in your browser’s site settings.'}</p>
-          ) : pushError && <p role="status" className="mt-3 text-sm">{pushError}{appPush && ' In Settings → Apps → Chatter → Notifications, turn on Allow notifications.'}</p>}
+          ) : pushError && <p role="status" className="mt-3 text-sm">{pushError}</p>}
           <div className="mt-4 flex justify-end gap-2">
             <button type="button" onClick={dismissReminder} className="min-h-11 rounded-full px-4 font-semibold text-slate-600">Not now</button>
-            {pushPermission!=='denied' && <button type="button" disabled={pushBusy} onClick={()=>void enableFromReminder()} className="min-h-11 rounded-full bg-blue-600 px-5 font-semibold text-white disabled:opacity-60">{pushBusy?'Checking…':'Allow notifications'}</button>}
+            {pushPermission!=='denied' && <button type="button" disabled={pushBusy} onClick={()=>void enableFromReminder()} className="min-h-11 rounded-full bg-blue-600 px-5 font-semibold text-white disabled:opacity-60">{pushBusy?'Checking…':pushError?'Retry':'Allow notifications'}</button>}
           </div>
         </aside>
       )}

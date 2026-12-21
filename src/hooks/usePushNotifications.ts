@@ -14,7 +14,22 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
-type AndroidShell = Window & { chatterPush?:(ask:boolean)=>Promise<string|null> };
+async function within<T>(task:Promise<T>,message:string,ms=9000):Promise<T>{
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{
+    return await Promise.race([task,new Promise<never>((_,reject)=>{
+      timer=setTimeout(()=>reject(Error(message)),ms);
+    })]);
+  }finally{clearTimeout(timer);}
+}
+async function pushFetch(url:string,options:RequestInit){
+  const controller=new AbortController();
+  try{
+    return await within(fetch(url,{...options,signal:controller.signal}),'Chatter took too long to respond. Check your internet and retry.',7500);
+  }catch(error){controller.abort();throw error;}
+}
+const phoneTimeout='Android did not respond. Check Google Play services and retry.';
+type AndroidShell = Window & { chatterInstallerVersion?:string; chatterPush?:(ask:boolean)=>Promise<string|null> };
 export function usePushNotifications(authToken: string | null) {
   const [isSupported, setIsSupported] = useState(false);
   const [isSubscribed, setIsSubscribed] = useState(false);
@@ -47,15 +62,15 @@ export function usePushNotifications(authToken: string | null) {
   const registerApp = useCallback(async (ask:boolean,remove:boolean,knownToken?:string)=>{
     const bridge=(window as AndroidShell).chatterPush;
     if(!bridge || !authToken)return;
-    const token=remove?fcmTokenRef.current:knownToken??await bridge(ask);
+    const token=remove?fcmTokenRef.current:knownToken??await within(bridge(ask),phoneTimeout);
     if(!token){
-      if(ask)throw Error('Check notification permission for Chatter and Google Play services.');
+      if(ask)throw Error('Check Settings → Apps → Chatter → Notifications. If already allowed, check Google Play services and retry.');
       return;
     }
-    const response=await fetch('/api/push/fcm-token',{
+    const response=await pushFetch('/api/push/fcm-token',{
       method:remove?'DELETE':'POST',
       headers:{Authorization:'Bearer '+authToken,'Content-Type':'application/json'},
-      body:JSON.stringify({token,platform:'android'}),
+      body:JSON.stringify({token,platform:'android',callButtons:/^0\.(?:1[0-9]|[2-9]\d)\.|^[1-9]/.test((window as AndroidShell).chatterInstallerVersion??'')}),
     });
     if(!response.ok)throw Error('Unable to update Android push. Try again.');
     fcmTokenRef.current=remove?null:token;
@@ -72,9 +87,9 @@ export function usePushNotifications(authToken: string | null) {
   },[appPush,registerApp]);
 
   async function key() {
-    const response=await fetch('/api/push/vapid-public-key',{cache:'no-store'});
+    const response=await pushFetch('/api/push/vapid-public-key',{cache:'no-store'});
     if(!response.ok) throw Error('Could not load push settings.');
-    return urlBase64ToUint8Array((await response.json()).publicKey);
+    return urlBase64ToUint8Array((await within(response.json(),'Could not read push settings.')).publicKey);
   }
   const validKey=(sub:PushSubscription,expected:Uint8Array)=>{
     const actual=sub.options?.applicationServerKey;
@@ -90,7 +105,7 @@ export function usePushNotifications(authToken: string | null) {
       let active=true;
       if(!authToken){setIsSubscribed(false);return;}
       const check=async()=>{
-        const token=await (window as AndroidShell).chatterPush!(false);
+        const token=await within((window as AndroidShell).chatterPush!(false),phoneTimeout);
         if(!active||prompting.current)return;
         if(!token){
           setPermission('default');
@@ -102,7 +117,7 @@ export function usePushNotifications(authToken: string | null) {
         try{if(localStorage.getItem('chatter-push-opt-in')==='no')return;}catch{}
         await registerApp(false,false,token);
       };
-      void check().catch(()=>{if(active)setError('Tap Enable push to reconnect notifications.');});
+      void check().catch(()=>{if(active&&!prompting.current){setIsSubscribed(false);setRemind(true);setError('Could not connect to notifications. Try again.');}});
       return ()=>{active=false;};
     }
     if (Capacitor.isNativePlatform()) {
@@ -135,7 +150,7 @@ export function usePushNotifications(authToken: string | null) {
           if (!active || !authToken) return;
           fcmTokenRef.current = token.value;
           try {
-            const response = await fetch('/api/push/fcm-token', {
+            const response = await pushFetch('/api/push/fcm-token', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
               body: JSON.stringify({ token: token.value, platform: 'android' }),
@@ -214,7 +229,7 @@ export function usePushNotifications(authToken: string | null) {
           setError('Notifications changed. Tap Enable push to reconnect this device.');
           return;
         }
-        const response=await fetch('/api/push/subscribe',{
+        const response=await pushFetch('/api/push/subscribe',{
           method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+authToken},
           body:JSON.stringify(sub.toJSON())
         });
@@ -242,7 +257,7 @@ export function usePushNotifications(authToken: string | null) {
       setIsBusy(true);
       try {
         if (isSubscribed && fcmTokenRef.current) {
-          await fetch('/api/push/fcm-token', {
+          await pushFetch('/api/push/fcm-token', {
             method: 'DELETE',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
             body: JSON.stringify({ token: fcmTokenRef.current }),
@@ -271,20 +286,20 @@ export function usePushNotifications(authToken: string | null) {
     try {
       // iOS requires the permission dialog to start from the tap.
       if (!isSubscribed && Notification.permission !== 'granted') {
-        const result=await Notification.requestPermission();
+        const result=await within(Notification.requestPermission(),'No response from your phone. Tap Retry.');
         setPermission(result);
         if(result!=='granted')throw Error('Allow notifications for Chatter in your device settings.');
       }
-      const reg = await navigator.serviceWorker.ready;
-      let existing = await reg.pushManager.getSubscription();
+      const reg = await within(navigator.serviceWorker.ready,'Notification service unavailable. Reopen Chatter and retry.');
+      let existing = await within(reg.pushManager.getSubscription(),'Could not check notifications. Tap Retry.');
       if (isSubscribed) {
         if(existing) {
-          const response=await fetch('/api/push/subscribe',{
+          const response=await pushFetch('/api/push/subscribe',{
             method:'DELETE',headers:{'Content-Type':'application/json',Authorization:'Bearer '+authToken},
             body:JSON.stringify({endpoint:existing.endpoint})
           });
           if(!response.ok)throw Error('Could not turn off push. Please retry.');
-          await existing.unsubscribe();
+          await within(existing.unsubscribe(),'Could not reset notifications. Tap Retry.');
         }
         try{localStorage.setItem('chatter-web-push-off','yes');}catch{}
         setIsSubscribed(false);
@@ -292,11 +307,11 @@ export function usePushNotifications(authToken: string | null) {
       }
       const applicationServerKey=await key();
       if(existing&&!validKey(existing,applicationServerKey)){
-        await existing.unsubscribe();
+        await within(existing.unsubscribe(),'Could not reset notifications. Tap Retry.');
         existing=null;
       }
-      const subscription=existing??await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey});
-      const subRes = await fetch('/api/push/subscribe', {
+      const subscription=existing??await within(reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey}),'Registration timed out. Tap Retry.');
+      const subRes = await pushFetch('/api/push/subscribe', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -305,7 +320,7 @@ export function usePushNotifications(authToken: string | null) {
         body: JSON.stringify(subscription.toJSON()),
       });
       if (!subRes.ok) {
-        const body = (await subRes.json()) as { error?: string };
+        const body = (await within(subRes.json(),'Registration failed. Tap Retry.')) as { error?: string };
         throw new Error(body.error ?? 'Could not save push subscription.');
       }
 

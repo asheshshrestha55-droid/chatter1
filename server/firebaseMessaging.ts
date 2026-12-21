@@ -85,7 +85,13 @@ export async function sendFcmToUser(
   if (!account || tokens.length === 0) return;
   try {
     const accessToken = await getAccessToken(account);
-    await Promise.allSettled(tokens.map(async ({ token }) => {
+    await Promise.allSettled(tokens.map(async ({ token,platform }) => {
+      const type=payload.data?.type;
+      const isCall=type==='incoming_call'||type==='missed_call'||type==='call_closed';
+      if(type==='call_closed'&&platform!=='android-calls')return;
+      const dataOnly=isCall?platform==='android-calls':payload.dataOnly;
+      const fields={...payload.data};
+      if(platform!=='android-calls'){delete fields.key;delete fields.avatar;delete fields.callerName;}
       const response = await fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.project_id)}/messages:send`, {
         method: 'POST',
         headers: {
@@ -96,14 +102,14 @@ export async function sendFcmToUser(
           message: {
             token,
             data: {
-              ...(payload.data ?? {}),
-              ...(payload.dataOnly ? { notificationTitle: payload.title.slice(0, 80), notificationBody: payload.body.slice(0, 180) } : {}),
+              ...fields,
+              ...(dataOnly ? { notificationTitle: payload.title.slice(0, 80), notificationBody: payload.body.slice(0, 180) } : {}),
             },
-            ...(payload.dataOnly ? {} : { notification: { title: payload.title.slice(0, 80), body: payload.body.slice(0, 180) } }),
+            ...(dataOnly ? {} : { notification: { title: payload.title.slice(0, 80), body: payload.body.slice(0, 180) } }),
             android: {
               priority: payload.priority ?? 'high',
-              ttl: payload.data?.type === 'incoming_call' ? '60s' : '3600s',
-              ...(payload.dataOnly ? {} : { notification: { channel_id: payload.channelId || 'chatter_messages_custom', sound: payload.channelId === 'chatter_calls' ? 'default' : 'chatter_notification' } }),
+              ttl: type==='incoming_call'||type==='call_closed' ? '30s' : '3600s',
+              ...(dataOnly ? {} : { notification: { channel_id: payload.channelId || 'chatter_messages_custom', sound: payload.channelId === 'chatter_calls' ? 'default' : 'chatter_notification' } }),
             },
           },
         }),
