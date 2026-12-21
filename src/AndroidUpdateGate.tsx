@@ -1,6 +1,6 @@
 import { createContext, useEffect, useState, type ReactNode } from 'react';
 
-const fallback = {latest:'0.9.0', minimum:'0.5.0'};
+const fallback = {latest:'0.10.0', minimum:'0.5.0'};
 const valid = (v: unknown): v is string => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v);
 function older(a: string, b: string) {
   const left = a.split('.').map(Number), right = b.split('.').map(Number);
@@ -153,7 +153,7 @@ export function AndroidUpdateGate({children}: {children: ReactNode}) {
         <section role="dialog" aria-labelledby="android-update-title" className="w-full max-w-sm rounded-3xl bg-white p-6 text-center text-slate-950 shadow-xl">
           <img src="/chatter-logo.svg" alt="" className="mx-auto mb-4 size-16"/>
           <h2 id="android-update-title" className="text-xl font-bold">Chatter {version} is available</h2>
-          <p className="mt-2 text-sm text-slate-600">{version==='0.9.0' ? 'Enable Android notifications for messages, calls and friend requests.' : 'A new Android update is ready to install.'}</p>
+          <p className="mt-2 text-sm text-slate-600">{version==='0.10.0' ? 'Answer, decline or end calls from Android notifications.' : 'A new Android update is ready to install.'}</p>
           <UpdateActions key={version} version={version}/>
           <button type="button" className="mt-2 w-full p-3 font-semibold text-teal-800" onClick={()=>{
             const until = Date.now()+86400000;
