@@ -501,7 +501,9 @@ async function startServer() {
   // The account Secret Key never leaves this process.
   const meteredDomain = (process.env.METERED_DOMAIN ?? '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   const meteredSecretKey = process.env.METERED_SECRET_KEY?.trim() ?? '';
-  const meteredConfigured = /^[a-z0-9.-]+\.metered\.live$/i.test(meteredDomain) && Boolean(meteredSecretKey);
+  // Optional pre-created TURN credential. This is distinct from the account secret.
+  const provisionedTurnKey = process.env.METERED_TURN_API_KEY?.trim() ?? '';
+  const meteredConfigured = /^[a-z0-9.-]+\.metered\.live$/i.test(meteredDomain) && Boolean(meteredSecretKey || provisionedTurnKey);
   const turnCredentialLifetimeMs = 48 * 60 * 60_000;
   let turnIceServers: unknown[] | null = null;
   let turnIceServersExpiresAt = 0;
@@ -514,6 +516,11 @@ async function startServer() {
     if (!meteredConfigured) return;
     if (turnRefreshPromise) return turnRefreshPromise;
     turnRefreshPromise = (async () => {
+      if (provisionedTurnKey) {
+        pendingTurnApiKey = provisionedTurnKey;
+        pendingTurnCreatedAt = 0;
+        pendingTurnExpiresAt = Date.now() + 30*60_000;
+      }
       if (pendingTurnApiKey && Date.now() >= pendingTurnExpiresAt - 5 * 60_000) {
         pendingTurnApiKey = null;
       }
@@ -522,6 +529,7 @@ async function startServer() {
         createUrl.searchParams.set('secretKey', meteredSecretKey);
         const createResponse = await fetch(createUrl, {
           method: 'POST',
+          signal: AbortSignal.timeout(10000),
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ expiryInSeconds: 172800, label: 'chatter-server-managed' }),
         });
@@ -545,7 +553,7 @@ async function startServer() {
 
       const credentialsUrl = new URL(`https://${meteredDomain}/api/v1/turn/credentials`);
       credentialsUrl.searchParams.set('apiKey', pendingTurnApiKey);
-      const credentialsResponse = await fetch(credentialsUrl);
+      const credentialsResponse = await fetch(credentialsUrl,{signal:AbortSignal.timeout(10000)});
       if (!credentialsResponse.ok) {
         throw new Error(`Metered ICE server lookup failed (HTTP ${credentialsResponse.status}).`);
       }
@@ -554,6 +562,11 @@ async function startServer() {
           !iceServers.every((item) => item && typeof item === 'object' && 'urls' in item)) {
         throw new Error('Metered returned an invalid ICE server list.');
       }
+      if (!iceServers.some(item => item.username && item.credential &&
+        [item.urls].flat().some(url => typeof url === 'string' && /^turns?:/i.test(url)))) {
+        throw new Error('Metered returned no usable relay.');
+      }
+      console.info('Chatter TURN relay configuration loaded.');
       turnIceServers = iceServers;
       turnIceServersExpiresAt = pendingTurnExpiresAt;
       pendingTurnApiKey = null;
@@ -613,9 +626,9 @@ async function startServer() {
       res.status(503).json({ error: 'TURN service is not configured.' });
       return;
     }
-    if (!turnIceServers || turnIceServersExpiresAt - Date.now() < 60 * 60_000) {
+    if (!turnIceServers || turnIceServersExpiresAt - Date.now() < (provisionedTurnKey ? 60_000 : 60 * 60_000)) {
       res.setHeader('Retry-After', '60');
-      res.status(503).json({ error: 'TURN servers are warming up. The call can try the standard STUN server.' });
+      res.status(503).json({ error: 'Call relay unavailable. Direct calls may still work.' });
       return;
     }
     res.setHeader('Cache-Control', 'no-store');

@@ -73,6 +73,7 @@ export function CallOverlay({
   const [mediaError, setMediaError] = useState('');
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
+  const [networkError, setNetworkError] = useState('');
   const [connectionState, setConnectionState] = useState('Connecting…');
   const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(false);
@@ -143,6 +144,7 @@ export function CallOverlay({
     let timer: number | undefined;
     let captureTimer: number | undefined;
     let expired = false;
+    setNetworkError('');
     setCaptureFailed(false);
     setBlockedPlayback(false);
     setMediaError('');
@@ -179,22 +181,23 @@ export function CallOverlay({
           void preview.play().catch(() => { if (!cancelled) setBlockedPlayback(true); });
         }
 
-        let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
-        try {
-          const turnResponse = await fetch('/api/turn/ice-servers', {
-            headers: { Authorization: `Bearer ${authToken}` },
-            credentials: 'same-origin',
-            signal: AbortSignal.timeout(6000),
-          });
-          if (turnResponse.ok) {
-            const turnConfig = await turnResponse.json() as { iceServers?: RTCIceServer[] };
-            if (Array.isArray(turnConfig.iceServers) && turnConfig.iceServers.length > 0) {
-              iceServers = turnConfig.iceServers;
-            }
-          }
-        } catch {
-          // Keep STUN as a fallback if TURN is temporarily unavailable.
-        }
+        const loadRelays = async ():Promise<RTCIceServer[]> => {
+          const controller = new AbortController();
+          const timeout = window.setTimeout(() => controller.abort(), 5500);
+          try {
+            const response = await fetch('/api/turn/ice-servers', {
+              headers: {Authorization: 'Bearer '+authToken},
+              credentials:'same-origin', cache:'no-store', signal:controller.signal,
+            });
+            if (!response.ok) return [];
+            const data = await response.json();
+            return Array.isArray(data.iceServers) ? data.iceServers : [];
+          } catch { return []; }
+          finally { window.clearTimeout(timeout); }
+        };
+        const iceServers = await loadRelays();
+        let hasRelay = iceServers.some(s => [s.urls].flat().some(u => /^turns?:/i.test(u)));
+        if (!iceServers.length) iceServers.push({urls:'stun:stun.l.google.com:19302'});
         if (cancelled) {
           stream.getTracks().forEach((track) => track.stop());
           return;
@@ -242,6 +245,15 @@ export function CallOverlay({
           }
         };
         let retried = false;
+        const failed = () => {
+          if (cancelled || connected()) return;
+          setConnectionState('Connection failed');
+          setNetworkError(!peer.remoteDescription
+            ? 'No call response. Keep Chatter open on both phones and call again.'
+            : !hasRelay
+              ? 'The call relay is unavailable and the direct connection failed. Try the same Wi-Fi or call again later.'
+              : 'Could not connect these networks. Try switching one phone to mobile data and call again.');
+        };
         const offerCall = async (restart = false) => {
           const offer = await peer.createOffer({ iceRestart: restart });
           if (cancelled) return;
@@ -262,24 +274,32 @@ export function CallOverlay({
             window.clearTimeout(timer);
             timer = undefined;
             retried = false;
+            setNetworkError('');
             setConnectionState('Connected');
             return;
           }
           if (timer !== undefined) return;
           const interrupted = ['failed','disconnected'].includes(peer.iceConnectionState) ||
             ['failed','disconnected'].includes(peer.connectionState);
-          setConnectionState(interrupted ? 'Reconnecting…' : 'Connecting…');
+          setConnectionState(interrupted ? 'Reconnecting…' : hasRelay ? 'Connecting…' : 'Trying direct call…');
           timer = window.setTimeout(async () => {
             if (cancelled || connected()) return;
             if (isCaller && !retried && peer.signalingState === 'stable') {
               retried = true;
               setConnectionState('Reconnecting…');
-              try { await offerCall(true); } catch { /* Report timeout below. */ }
-              if (cancelled || connected()) return;
-              timer = window.setTimeout(() => {
-                if (!cancelled && !connected()) setConnectionState('Connection failed — try again');
-              }, 15000);
-            } else setConnectionState('Connection failed — try again');
+              timer = window.setTimeout(failed, 16000);
+              try {
+                if (!hasRelay) {
+                  const fresh = await loadRelays();
+                  if (cancelled || connected()) return;
+                  if (fresh.some(s => [s.urls].flat().some(u => /^turns?:/i.test(u)))) {
+                    peer.setConfiguration({...peer.getConfiguration(),iceServers:fresh});
+                    hasRelay = true;
+                  }
+                }
+                await offerCall(true);
+              } catch { failed(); }
+            } else failed();
           }, isCaller ? (interrupted ? 3500 : 15000) : 32000);
         };
         peer.onconnectionstatechange = check;
@@ -512,6 +532,7 @@ export function CallOverlay({
               }
             }}>Resume media</button>
         )}
+        {!isMinimized && networkError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-amber-500/15 p-3 text-sm text-amber-100">{networkError}</p>}
         {!isMinimized && mediaError && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-500/15 p-3 text-sm text-red-200 sm:mx-6">{mediaError}</p>}
 
         <footer className={`flex flex-wrap items-center justify-center gap-3 px-4 ${isMinimized ? 'py-2' : 'py-5'} ${isFullScreen ? 'pb-safe' : ''}`}>
