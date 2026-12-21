@@ -173,6 +173,13 @@ export class MessengerStore {
       `);
       await pool.query('CREATE INDEX IF NOT EXISTS idx_chatter_ludo_rooms_updated ON chatter_ludo_rooms (updated_at)');
 
+      await pool.query(`CREATE TABLE IF NOT EXISTS chatter_game_results (
+        event_id TEXT PRIMARY KEY, player TEXT NOT NULL,
+        game TEXT NOT NULL CHECK (game IN ('ludo','rush','lake')),
+        score INTEGER NOT NULL CHECK (score > 0),
+        played_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+      )`);
+      await pool.query('CREATE INDEX IF NOT EXISTS chatter_game_time ON chatter_game_results (played_at,game,player)');
       const result = await pool.query<{ data: MessengerStoreData }>(
         'SELECT data FROM chatter_state WHERE id = 1'
       );
@@ -230,6 +237,32 @@ export class MessengerStore {
       await pool.end().catch(() => undefined);
       throw error;
     }
+  }
+
+  public async recordGame(game:string,player:string,score:number,event:string) {
+    await this.pool.query(
+      'INSERT INTO chatter_game_results(event_id,game,player,score) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
+      [event,game,player,score]);
+  }
+
+  public async gameStandings() {
+    // Rank each finished week independently. Re-reading a board never pays twice.
+    const result=await this.pool.query<{game:string;player:string;week:string;score:number}>(`
+      WITH results AS (
+        SELECT game,player,score,played_at,
+          date_trunc('week',played_at AT TIME ZONE 'UTC') AS season
+        FROM chatter_game_results
+      ), best AS (
+        SELECT game,player,season,
+          CASE WHEN game='ludo' THEN count(*)::integer ELSE max(score) END AS value,
+          CASE WHEN game='ludo' THEN max(played_at)
+               ELSE (array_agg(played_at ORDER BY score DESC,played_at))[1] END AS reached
+        FROM results GROUP BY game,player,season
+      )
+      SELECT game,player,to_char(season,'YYYY-MM-DD') AS week,value AS score
+      FROM best ORDER BY season DESC,game,value DESC,reached,player
+    `);
+    return result.rows;
   }
 
   public async loadLudoRooms(): Promise<LudoRoom[]> {

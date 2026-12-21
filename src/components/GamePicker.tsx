@@ -1,5 +1,7 @@
-import { ArrowLeft, ChevronRight, Dices, Zap, Fish, Orbit } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ArrowLeft, ChevronRight, Dices, Zap, Fish, Orbit, Trophy } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Leaderboards } from './Leaderboards';
+import { beginRun } from './gameResults';
 
 const games = [
   { id: 'lake', name: 'Drift Lake', description: 'Solo · Cast, hook and reel in five fish species', Icon: Fish, color: 'bg-teal-300 text-teal-950' },
@@ -9,11 +11,48 @@ const games = [
 ] as const;
 type Game = typeof games[number]['id'] | null;
 
-export function GamePicker({ game, select, children }: {
+export function GamePicker({ game, select, children, token }: {
+  token:string;
   game: Game;
   select: (game: Game) => void;
   children: ReactNode;
 }) {
+  const [boards,showBoards]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const frame=useRef<HTMLIFrameElement>(null);
+  const observer=useRef<MutationObserver|null>(null);
+  useEffect(()=>{
+    const failure=()=>setFailed(true);
+    window.addEventListener('chatter-score-failed',failure);
+    return ()=>window.removeEventListener('chatter-score-failed',failure);
+  },[]);
+  useEffect(()=>{
+    let finish:ReturnType<typeof beginRun>|undefined;
+    function onCatch(e:MessageEvent){
+      if(game!=='lake'||e.origin!==location.origin||e.source!==frame.current?.contentWindow)return;
+      if(e.data?.type==='cast')finish=beginRun('lake',token);
+      if(e.data?.type==='land')void finish?.(e.data.weight);
+    }
+    window.addEventListener('message',onCatch);
+    return ()=>{observer.current?.disconnect();window.removeEventListener('message',onCatch)};
+  },[game,token]);
+  function watchRush(doc:Document){
+    observer.current?.disconnect();
+    let finish:ReturnType<typeof beginRun>|undefined;
+    const observe=()=>{
+      const state=doc.body.dataset.view;
+      if(state==='run'&&!finish)finish=beginRun('rush',token);
+      if(state==='over'&&finish){
+        const metres=parseInt(doc.getElementById('hint')?.textContent??'',10);
+        if(metres>0)void finish(metres);
+        finish=undefined;
+      }
+    };
+    observer.current=new MutationObserver(observe);
+    observer.current.observe(doc.body,{attributes:true,attributeFilter:['data-view']});
+    observe();
+  }
+  if (!game && boards) return <Leaderboards token={token} back={()=>showBoards(false)}/>;
   if (game) return (
     <div className="flex min-h-0 flex-1 flex-col bg-white dark:bg-[#18191A]">
       <div className="flex shrink-0 items-center gap-4 border-b border-slate-200 px-3 py-1 dark:border-white/10">
@@ -23,8 +62,11 @@ export function GamePicker({ game, select, children }: {
         <strong className="text-slate-900 dark:text-white">{games.find(g => g.id === game)?.name}</strong>
       </div>
       {game === 'ludo' ? children : (
-        <iframe title={games.find(g => g.id === game)?.name} src={game === 'orbit' ? '/games/orbit-slots.html' : game === 'lake' ? '/games/drift-lake.html' : '/games/chatter-rush.html'} className="min-h-0 w-full flex-1 border-0 bg-slate-950"
-          onLoad={event => event.currentTarget.contentWindow?.focus()} />
+        <iframe ref={frame} title={games.find(g => g.id === game)?.name} src={game === 'orbit' ? '/games/orbit-slots.html' : game === 'lake' ? '/games/drift-lake.html' : '/games/chatter-rush.html'} className="min-h-0 w-full flex-1 border-0 bg-slate-950"
+          onLoad={event => {
+            event.currentTarget.contentWindow?.focus();
+            if(game==='rush'&&event.currentTarget.contentDocument)watchRush(event.currentTarget.contentDocument);
+          }} />
       )}
     </div>
   );
@@ -32,6 +74,12 @@ export function GamePicker({ game, select, children }: {
     <section aria-label="Games" className="min-h-0 flex-1 overflow-y-auto bg-slate-50 px-4 py-8 text-slate-900 dark:bg-[#18191A] dark:text-white">
       <div className="mx-auto max-w-xl">
         <h1 className="mb-5 text-3xl font-bold">Games</h1>
+        <button type="button" onClick={()=>showBoards(true)} className="mb-4 flex w-full items-center gap-4 rounded-2xl bg-indigo-950 p-4 text-left text-white">
+          <Trophy size={32} className="ml-3 mr-3 shrink-0 text-amber-300"/>
+          <span className="min-w-0 flex-1"><strong className="block text-lg">Leaderboards</strong>
+          <span className="text-sm text-indigo-100">Weekly prizes · 100 / 50 / 25 pts</span></span><ChevronRight/>
+        </button>
+        {failed&&<p role="status" className="mb-3 text-sm">A score couldn’t be saved. Check your connection before your next game.</p>}
         {games.map(({ id, name, description, Icon, color }) => (
           <button key={id} type="button" onClick={() => select(id)}
             className="mb-3 flex w-full items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm hover:border-blue-400 dark:border-white/10 dark:bg-[#242526]">

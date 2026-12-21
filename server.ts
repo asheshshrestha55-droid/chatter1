@@ -1,3 +1,4 @@
+import { standings, startOfWeek } from './server/standings.ts';
 import { registerInstaller } from './server/androidInstaller.ts';
 import {readRules, rollDice, movePiece} from './src/shared/ludoRules.ts';
 import crypto from 'node:crypto';
@@ -563,6 +564,44 @@ async function startServer() {
     });
     return turnRefreshPromise;
   };
+
+  // One active solo run per account and game. Never accept client-supplied points.
+  const runs = new Map<string,{id:string; started:number}>();
+  app.post('/api/games/run', async (req,res) => {
+    const claims = authenticateRequest(req);
+    if (!claims) return res.sendStatus(401);
+    const {game,action,id,score} = req.body ?? {};
+    if (game !== 'ludo' && game !== 'lake' && game !== 'rush') return res.sendStatus(400);
+    const key = claims.userId+':'+game;
+    const now = Date.now();
+    if (action === 'start') {
+      const run = {id:crypto.randomUUID(),started:now};
+      runs.set(key,run);
+      return res.json({id:run.id});
+    }
+    const run = runs.get(key);
+    if (action !== 'finish' || !run || run.id !== id) return res.sendStatus(409);
+    runs.delete(key);
+    const elapsed = (now-run.started)/1000;
+    if (!Number.isSafeInteger(score) || score < 1 || elapsed > 21600 ||
+        (game === 'lake' && (score < 6 || score > 56 || elapsed < 3)) ||
+        (game === 'rush' && score > 33*(elapsed+2)) ||
+        (game === 'ludo' && (score !== 1 || elapsed < 5))) return res.sendStatus(400);
+    try {
+      await store.recordGame(game,claims.userId,score,run.id);
+      return res.sendStatus(204);
+    } catch {return res.sendStatus(503);}
+  });
+  app.get('/api/games/standings',async(req,res)=>{
+    const claims=authenticateRequest(req);
+    if(!claims) return res.sendStatus(401);
+    try {
+      const rows=await store.gameStandings();
+      const players=new Map(store.getSnapshot().users.filter(u=>!u.isSuspended).map(u=>[u.id,u.name] as const));
+      res.setHeader('Cache-Control','no-store');
+      return res.json(standings(rows,startOfWeek(new Date()),claims.userId,players));
+    } catch { return res.sendStatus(503); }
+  });
 
   app.get('/api/turn/ice-servers', (req, res) => {
     const claims = authenticateRequest(req);
@@ -2780,6 +2819,10 @@ async function startServer() {
           return;
         }
         Object.assign(room,movePiece(room,tokenIndex));
+        if (room.winnerId) {
+          void store.recordGame('ludo',room.winnerId,1,'room:'+room.id+':'+room.rollId+':'+room.updatedAt)
+            .catch(()=>console.warn('Could not save the Ludo win.'));
+        }
         sendLudoRoom(room);
         return;
       }

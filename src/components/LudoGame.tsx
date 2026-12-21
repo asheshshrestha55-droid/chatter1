@@ -1,3 +1,4 @@
+import { beginRun } from './gameResults';
 import { defaults, destination, safe, rollDice, movePiece } from '../shared/ludoRules';
 import { RulePanel } from './LudoRules';
 import { diceSound, stepSound, finishSound, soundEnabled, toggleSound, unlockSound } from './ludoSound';
@@ -63,6 +64,7 @@ function chooseSoloToken(room: LudoRoom, difficulty: SoloDifficulty): number {
 
 export function LudoGame({currentUser,friends,onlineUserIds,sendEvent,events,token,online}:Props) {
  const [room,setRoom]=useState<LudoRoom|null>(null);
+ const soloFinish=useRef<ReturnType<typeof beginRun>|null>(null);
  const [soloMode,setSoloMode]=useState(false);
  const [soloOpponents,setSoloOpponents]=useState(1);
  const [soloDifficulty,setSoloDifficulty]=useState<SoloDifficulty>('medium');
@@ -136,7 +138,14 @@ export function LudoGame({currentUser,friends,onlineUserIds,sendEvent,events,tok
   if(!sendEvent(event)){setPendingInviteTarget(null);setError('Chatter is reconnecting. Try again in a moment.');}else setError('');
  };
  const leave=()=>{if(room&&!soloMode)emit({type:'ludo:leave',payload:{roomId:room.id}});setRoom(null);setSoloMode(false);};
+ useEffect(()=>{
+  if(soloMode && room?.winnerId===currentUser.id && soloFinish.current){
+    void soloFinish.current(1);
+    soloFinish.current=null;
+  }
+ },[soloMode,room?.winnerId,currentUser.id]);
  const startSolo=()=>{
+  soloFinish.current=beginRun('ludo',token);
   const colors=['red','green','yellow','blue'] as const;
   const players=[{userId:currentUser.id,name:currentUser.name,color:colors[0],tokens:[sprint?0:-1,-1,-1,-1]},...Array.from({length:soloOpponents},(_,index)=>({userId:'cpu-'+(index+1),name:['Nova Bot','Pixel Bot','Comet Bot'][index],color:colors[index+1],tokens:[sprint?0:-1,-1,-1,-1]}))];
   setRoom({sprint,rules,id:'solo-'+Date.now(),code:'SOLO',hostId:currentUser.id,status:'playing',players,turnIndex:0,dice:null,movableTokenIndexes:[],chat:[],statusMessage:'Solo match started. Your turn — roll the dice!',createdAt:Date.now(),updatedAt:Date.now()});

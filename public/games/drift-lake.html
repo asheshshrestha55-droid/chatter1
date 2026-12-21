@@ -57,7 +57,7 @@ function tap(){
  if(help.open)return
  wake()
  if(state==='ready'||state==='end'){
- stage('cast','CASTING…','Watch for the splash');tone(680,.44,.25,'sine',0,130);target=floor(random()*5);kg=floor(rand(6,29)+target*7);bite=rand(1.6,3.7);tension=0
+ if(parent!==window)parent.postMessage({type:'cast'},location.origin);stage('cast','CASTING…','Watch for the splash');tone(680,.44,.25,'sine',0,130);target=floor(random()*5);kg=floor(rand(6,29)+target*7);bite=rand(1.6,3.7);tension=0
  }else if(state==='bite'){
  stage('fight','HOLD TO REEL','Release to cool the line');depth=1;tension=.18;chime([392,588]);hold=true
  }else if(state==='fight')hold=true
@@ -79,7 +79,7 @@ function fight(dt){
  if(tension>.8){note.textContent='Too tight! Release now';play.textContent='RELEASE!'}
  else{note.textContent='Reel in  •  '+floor((1-depth)*100)+'%';play.textContent=hold?'REELING…':'HOLD TO REEL'}
  if(tension>=1||age>18){stage('end','CAST AGAIN',tension>=1?'Line snapped! Release sooner':'The fish escaped');tone(360,.34,.3,'triangle',0,80);release()}
- else if(depth<=0){landed++;best=max(best,kg);save('lakeCatch',landed);save('lakeBest',best);hud();release();stage('land','LANDED!',kinds[target]+'  •  '+(kg/10).toFixed(1)+' kg');splash();chime([392,494,587,784,988])}
+ else if(depth<=0){if(parent!==window)parent.postMessage({type:'land',weight:kg},location.origin);landed++;best=max(best,kg);save('lakeCatch',landed);save('lakeBest',best);hud();release();stage('land','LANDED!',kinds[target]+'  •  '+(kg/10).toFixed(1)+' kg');splash();chime([392,494,587,784,988])}
 }
 function fish(x,y,k,s,d,phase){
  at(x,y,.08*sin(phase),()=>{
