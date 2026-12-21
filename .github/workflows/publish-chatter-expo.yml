@@ -1,0 +1,18 @@
+name: Publish Chatter Android 0.11.0
+on:
+  push:
+    branches: [publish-chatter-expo-0110]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify and publish the signed build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl --fail --location --retry 3 'https://expo.dev/artifacts/eas/tLMkQszGjCZ_pcqsDBE3VpJF97nLUeryYtEghZya91I.apk' -o Chatter-0.11.0.apk
+          echo '1a8a9918c4654ac436190239a00562233d2c48581c319922ca964caa277e293f  Chatter-0.11.0.apk' | sha256sum --check
+          gh release create expo-v0.11.0 Chatter-0.11.0.apk --repo "$GITHUB_REPOSITORY" --target 'e684c355d6cfc9f79823fa6c5bae618eca60e6aa' --title 'Chatter Android 0.11.0' --notes 'Fix notification permission requests and Android call controls. Install over the previous Chatter Expo APK.' --latest=false
