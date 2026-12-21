@@ -1,0 +1,18 @@
+name: Publish Chatter Android 0.9.0
+on:
+  push:
+    branches: [publish-chatter-expo-090]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify and publish the signed build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl --fail --location --retry 3 'https://expo.dev/artifacts/eas/0z0lV-u28-DzN0ps5ctMQhWCDEcTsA1-a9ZR7omcay8.apk' -o Chatter-0.9.0.apk
+          echo 'bf7923b496a77f99f2a229ea1a5b3ad4e10f089437f8f5396adeb094bbd85ec6  Chatter-0.9.0.apk' | sha256sum --check
+          gh release create expo-v0.9.0 Chatter-0.9.0.apk --repo "$GITHUB_REPOSITORY" --target 'c9ecad508a53fdf003260644ad8f448644f80958' --title 'Chatter Android 0.9.0' --notes 'Turn on push in Notifications for message, call and friend request alerts. Install over the previous Chatter Expo APK.' --latest=false
