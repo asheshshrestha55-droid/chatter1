@@ -28,13 +28,18 @@ function UpdateActions({version}:{version:string}) {
     ReactNativeWebView?:{postMessage:(value:string)=>void};
   };
   const native = valid(shell.chatterInstallerVersion) && typeof shell.ReactNativeWebView?.postMessage === 'function';
+  const [requested, setRequested] = useState(false);
+  const requestDownload = () => {
+    setRequested(true);
+    setNotice('Open '+file+' from Android Downloads, then tap Update. If no download appears, copy the link and open it in Chrome.');
+  };
   const update = () => {
     try {
       if (!shell.ReactNativeWebView) throw Error();
       shell.ReactNativeWebView.postMessage(JSON.stringify({type:'installChatter',version}));
-      setNotice('Tap Download in the Android prompt. If nothing opens, use Download APK below.');
+      setNotice('If Android shows a prompt, tap Download. Otherwise, use the green download button.');
     } catch {
-      setNotice('The installer could not open. Use Download APK below.');
+      setNotice('The installer could not open. Use Update now above.');
     }
   };
   const copy = async () => {
@@ -47,13 +52,16 @@ function UpdateActions({version}:{version:string}) {
     }
   };
   return <div className="mt-5">
-    {native && <button type="button" onClick={update} className="w-full rounded-xl bg-teal-700 p-3 font-semibold text-white">Update now</button>}
+    <a href={'/api/android/manual/'+file} onClick={requestDownload}
+      className="block w-full rounded-xl bg-teal-700 p-3 font-semibold text-white">
+      {requested ? 'Download again' : 'Update now'}
+    </a>
+    {!requested && <p className="mt-2 text-xs text-slate-600">Downloads the APK. Open it from Downloads to finish updating.</p>}
     {notice && <p role="status" className="mt-3 text-sm text-slate-700">{notice}</p>}
     {showLink && <input readOnly aria-label="APK link" className="mt-2 w-full select-text rounded border bg-white p-2 text-slate-950" value={url} onFocus={e=>e.target.select()} />}
     <div className="mt-2 flex flex-wrap justify-center gap-1 text-sm font-semibold">
-      <a href={'/api/android/manual/'+file} download={file}
-        onClick={()=>setNotice('Check Downloads for '+file+'. Open it and tap Update. If the download does not start, copy the link into Chrome.')}
-        className="rounded-xl bg-teal-50 px-3 py-3 text-teal-800">Download APK</a>
+      {native && <button type="button" onClick={update}
+        className="rounded-xl bg-teal-50 px-3 py-3 text-teal-800">Try in-app installer</button>}
       <button type="button" onClick={copy} className="rounded-xl px-3 py-3 text-teal-800">Copy link</button>
     </div>
   </div>;
