@@ -38,9 +38,14 @@ body:is([data-view=paused],[data-view=over]) #hint{bottom:39%;font-size:16px}
 footer{gap:clamp(9px,3vw,23px);bottom:3%}footer button{background:#10152fc9;border:1px solid #ffffff55;border-radius:19px;box-shadow:inset 0 -4px #0003;font-size:28px;line-height:1;padding:13px 0}
 footer button:nth-child(2){background:var(--lime);color:#171831}
 @media(max-height:550px){#closet{bottom:20%}#closet button{height:30px;width:30px;font-size:19px}#go{height:9vh}#place{top:2%}footer button{padding:5px 0}#hint{bottom:0}}
+#look{width:min(48vw,194px);font-size:clamp(14px,3.9vw,18px);letter-spacing:.025em;color:#fff}
+#look:before{content:attr(data-detail);letter-spacing:.13em;font-size:10px}
+#look:after{content:attr(data-number);display:block;font-size:10px;letter-spacing:.18em;color:#fff9dc;margin-top:2px}
+#closet{background:#111530d9;padding:5px 8px;border-radius:28px;gap:3px}
+@media(max-height:540px){#look:after{display:none}#closet{bottom:19%}}
 </style><body data-view=ready>
 <header><b id=record>★ BEST 0 m</b><b id=meters>0 m</b><b id=coins>● 0</b><b id=pace hidden>10 m/s</b><button id=pause hidden>Ⅱ</button><button id=sound aria-label="Mute sound">🔊</button></header><div id=powers></div><small id=alertBar hidden>Slowed down! Cops closing in</small>
-<section id=menu><small id=place>KATHMANDU</small><h1 id=title>CHATTER<br><em>RUSH</em></h1><div id=closet><button id=prev aria-label="Previous outfit">‹</button><div id=look></div><button id=nextStyle aria-label="Next outfit">›</button></div><button id=go>START RUN  ▸</button><small id=hint>Swipe or use arrows · ↑ Jump · ↓ Roll</small></section>
+<section id=menu><small id=place>KATHMANDU</small><h1 id=title>CHATTER<br><em>RUSH</em></h1><div id=closet><button id=prev aria-label="Previous outfit">‹</button><div id=look aria-live="polite"></div><button id=nextStyle aria-label="Next outfit">›</button></div><button id=go>START RUN  ▸</button><small id=hint>Swipe or use arrows · ↑ Jump · ↓ Roll</small></section>
 <footer><button aria-label=Left>←</button><button aria-label=Jump>↑</button><button aria-label=Roll>↓</button><button aria-label=Right>→</button></footer>
 <script>/*The MIT License
 
@@ -262,7 +267,7 @@ function market(){
 }
 function person(side){
  const cop=!!side,root=group(),pivot=group(root,0,1),b=group(pivot,0,-1),limbs=[]
- const jacket=cop?0x2656a2:0xff304a,pants=cop?0x102147:0x432473,skin=side===1?0x985532:0xd88552
+ const jacket=cop?0x81b9e7:0xff304a,pants=cop?0x132441:0x432473,skin=side===1?0x985532:0xd88552
  function oval(p,c,...args){return box(p,c,...args,ball)}
  let shade=oval(S,0x201e37,0,.026,0,1.44,.024,.88)
  oval(b,pants,0,.89,0,.67,.43,.46)
@@ -284,18 +289,23 @@ function person(side){
  let hip=group(b,a*.183,.91),knee=group(hip,0,-.415),arm=group(b,a*.394,1.54),elbow=group(arm,0,-.37)
  limbs.push({a,hip,knee,arm,elbow})
  oval(hip,pants,0,-.19,0,.35,.59,.37)
- box(hip,cop?0x3874c4:0xaf79ff,a*.157,-.2,0,.035,.31,.11)
+ box(hip,cop?0x1a3053:0xaf79ff,a*.157,-.2,0,.035,.31,.11)
  oval(knee,pants,0,-.17,0,.27,.5,.29)
  box(knee,cop?ink:white,0,-.31,0,.24,.13,.24,drum)
  oval(knee,cop?ink:mint,0,-.39,-.065,.31,.24,.52)
  box(knee,cop?0x080e25:white,0,-.466,-.06,.3,.075,.48)
  box(knee,cop?0x536185:red,0,-.385,.173,.19,.072,.038)
  oval(arm,jacket,0,-.15,0,.305,.55,.34)
- box(arm,cop?gold:white,0,-.24,0,.319,.085,.354,drum)
+ box(arm,cop?0x729fcd:white,0,-.24,0,.319,.085,.354,drum)
  oval(elbow,jacket,0,-.15,0,.256,.44,.28)
  box(elbow,ink,0,-.285,0,.247,.105,.266,drum)
  oval(elbow,skin,0,-.39,0,.215,.25,.22)
- if(cop){box(b,ink,a*.34,1,.04,.16,.22,.26);box(b,gold,a*.34,1.635,0,.2,.045,.19)}
+ if(cop){box(b,ink,a*.34,1,.04,.16,.22,.26);box(b,0x16273f,a*.32,1.64,0,.26,.058,.2)
+ box(b,gold,a*.32,1.676,0,.045,.025,.055)
+ box(b,0x5991c4,a*.177,1.35,-.247,.215,.18,.055)
+ box(b,0xb6dcfb,a*.177,1.43,-.28,.22,.043,.04)
+ box(arm,0x1b365b,a*.144,-.12,0,.03,.16,.18)
+ box(arm,0xc72442,a*.162,-.106,0,.018,.076,.105)}
  else{
  for(let j=0;j<4;j++)oval(head,0x361832,a*(.06+j*.077),-.065,.29-j*.036,.135,.37-j*.038,.14)
  oval(head,ink,a*.36,0,0,.19,.37,.33)
@@ -307,13 +317,16 @@ function person(side){
  box(b,ink,a*.26,1.45,.18,.1,.55,.13)
  }}
  if(cop){
- box(head,ink,0,.204,0,.75,.16,.71,drum)
- box(head,0x244687,0,.317,0,.84,.15,.8,drum)
- oval(head,ink,0,.15,-.32,.7,.072,.47)
- box(b,0x101e3a,0,1.34,.215,.7,.53,.16)
+ box(head,0x161c34,0,.177,0,.73,.078,.705,drum)
+ oval(head,0x791335,-.046,.273,.012,.88,.304,.803).rotation.z=.19
+ oval(head,0xf6ca72,.15,.273,-.345,.112,.136,.036)
+ box(b,0x152744,0,1.325,.254,.68,.28,.095)
+ box(b,0x11192d,0,1.01,0,.739,.115,.54)
+ box(b,0xb6bac3,0,1.01,-.28,.13,.084,.03)
+ box(b,0x142238,-.306,1.43,.216,.15,.24,.132)
  let canvas=document.createElement('canvas');canvas.width=256;canvas.height=80
- let ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.font='900 63px Arial';ctx.textAlign='center';ctx.fillText('POLICE',128,64)
- let label=new T.Mesh(new T.PlaneGeometry(.65,.21),new T.MeshBasicMaterial({map:new T.CanvasTexture(canvas),transparent:true}));label.position.set(0,1.38,.302);b.add(label)
+ let ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.font='bold 36px Arial';ctx.textAlign='center';ctx.fillText('NEPAL',128,33);ctx.font='900 48px Arial';ctx.fillText('POLICE',128,77)
+ let label=new T.Mesh(new T.PlaneGeometry(.646,.246),new T.MeshBasicMaterial({map:new T.CanvasTexture(canvas),transparent:true}));label.position.set(0,1.325,.305);b.add(label)
  box(b,ink,-.27,1.67,.22,.055,.39,.06)
  }else{
  oval(head,0x652839,0,-.13,-.299,.156,.065,.035)
@@ -356,13 +369,166 @@ let outfit=0,idleTime=0
 const styles=[['Valley Flash',0xff304a,0x26eac2,0x432473,0x753aea,0xbd143e,0x008f86],['Solar Rush',0xff9910,0xffed65,0x182243,0xdd391b,0xd25510,0xf09322],['Night Wave',0x7445ff,0x6beaff,0x191934,0x135dfc,0x4721ad,0x0496ce]]
 let parts=[]
 hero.traverse(m=>{if(!m.isMesh)return;let i=styles[0].indexOf(m.material.color.getHex());if(i>0){m.material=m.material.clone();parts.push([m,i])}})
+// The sports kit shares the same skeleton with the woven outfits.
+const heritage=[
+ ['Daura Suruwal','Dhaka topi',0xfff4d7,0xece3d2,0x7b2534,0x35283e,'dhaka'],
+ ['Newar','Haku Patasi',0xc41f30,0x171423,0xfff4d6,0xca1827,'redEdge'],
+ ['Tamang','Striped sari',0x242036,0x134179,0xffce20,0xef3441,'stripe'],
+ ['Magar','Cholo & Ghalek',0xad1845,0x1d2d41,0x17adca,0xf7bc25,'checks'],
+ ['Tharu','Cholia & Nahagi',0x181525,0xfff8e4,0xb11732,0xd5203d,'flowers'],
+ ['Sherpa','Chhuba',0xf3ecd8,0x673640,0x0a9e9f,0xe9a045,'apron'],
+ ['Limbu','Mekhli',0x963647,0xbd2e45,0x176c59,0xffdb77,'dhaka']
+]
+const kits=[],sports=[],dyed=[]
+const {body:base,spine:trunk,head:face}=player
+for(const m of [...base.children,...trunk.children]){
+ if(m.isMesh)sports.push(m)
+}
+for(const m of face.children){
+ if(m.position.y>.15||m.position.y===0&&Math.abs(m.position.x)>.34)sports.push(m)
+}
+for(const l of player.limbs){
+ for(const [joint,kind] of [[l.hip,1],[l.knee,1],[l.arm,0],[l.elbow,0]]){
+  const pieces=joint.children.filter(o=>o.isMesh)
+  pieces.forEach((m,i)=>{
+   if(i===0){
+    m.material=m.material.clone()
+    dyed.push([m,kind,m.material.color.getHex()])
+   }else if(joint===l.knee&&i<=3||joint===l.elbow&&i===2){
+    if(joint===l.knee){m.material=m.material.clone();dyed.push([m,2,m.material.color.getHex()])}
+   }else sports.push(m)
+  })
+ }
+}
+const clothCache=new Map()
+function cloth(kind,base,edge){
+ const key=kind+'-'+base+'-'+edge
+ if(clothCache.has(key))return clothCache.get(key)
+ const canvas=document.createElement('canvas')
+ canvas.width=512;canvas.height=192
+ const ctx=canvas.getContext('2d')
+ const paint=(color,x,y,w,h)=>{ctx.fillStyle=typeof color==='string'?color:'#'+color.toString(16).padStart(6,'0');ctx.fillRect(x,y,w,h)}
+ paint(base,0,0,512,192)
+ if(kind==='dhaka'||kind==='flowers'){
+  for(let y=0;y<210;y+=48)for(let x=-32;x<545;x+=64){
+   let u=x+(y%96?32:0)
+   for(let j=-5;j<=5;j++){
+    let n=5-Math.abs(j)
+    paint(kind==='flowers'?edge:0x301f36,u-5*n,y+j*4,10*n+5,4)
+    if(n>1)paint(kind==='flowers'?0xffc536:0xf43b37,u-5*n+6,y+j*4,10*n-7,4)
+    if(n>3)paint(0xffedb9,u-4,y+j*4,12,4)
+   }
+  }
+ }
+ if(kind==='checks'){
+  for(let i=0;i<512;i+=32){paint('#cd1c47',i,0,9,192);paint('#ffc450',i+11,0,2,192)}
+  for(let i=0;i<192;i+=32){paint('#d2513899',0,i,512,9);paint('#fff6c988',0,i+12,512,2)}
+ }
+ if(kind==='stripe'||kind==='apron'){
+  const bands=kind==='stripe'?[0xbb1537,0x24518f,0xe8343c,0x122a52]:[0x00776f,0xffb441,0xba2b44,0x433e73,0x17c9bb,0x961a53]
+  for(let i=0;i<12;i++){paint(bands[i%bands.length],0,i*16,512,16);paint('#fff4b7',0,i*16,512,2)}
+ }
+ paint(edge,0,162,512,27);paint(edge,0,152,512,5);paint(0xffce68,0,158,512,3)
+ for(let y=0;y<192;y+=4)paint('#ffffff17',0,y,512,1)
+ const tex=new T.CanvasTexture(canvas)
+ if(T.SRGBColorSpace)tex.colorSpace=T.SRGBColorSpace
+ const material=new T.MeshStandardMaterial({map:tex,roughness:.94})
+ clothCache.set(key,material)
+ return material
+}
+function makeKit(i){
+ const [name,detail,shirt,lower,belt,edge,weave]=heritage[i]
+ const groups=[]
+ function attach(parent){const o=group(parent);groups.push(o);return o}
+ const hat=attach(face),top=attach(trunk),bottom=attach(base)
+ function piece(p,c,x,y,z,w,h,d,geo=ball){return box(p,c,x,y,z,w,h,d,geo)}
+ function panel(p,material,y,w,h,d,ratio=1){
+  const mesh=new T.Mesh(new T.CylinderGeometry(.5*ratio,.5,1,24),material)
+  mesh.position.y=y;mesh.scale.set(w,h,d);p.add(mesh);return mesh
+ }
+ const chest=i===5?lower:shirt
+ piece(top,chest,0,.28,0,.816,.91,.557)
+ panel(top,cloth('plain',chest,chest),.22,.72,.45,.53,1.07)
+ const skirt=panel(bottom,cloth(i===0?'plain':i===3?'plain':i===5?'plain':weave,lower,i===0?lower:edge),i===0?.844:.723,i===0?.83:.96,i===0?.348:.592,.699,.84)
+ panel(bottom,cloth('plain',belt,belt),1.006,.85,.153,.708,.95)
+ function band(p,c,x,y,z,w,h,d,angle){
+   const o=box(p,c,x,y,z,w,h,d);o.rotation.z=angle;return o
+ }
+ if(i===0){
+   const cap=panel(hat,cloth('dhaka',0xffcbb0,0x511935),.313,.791,.394,.759,.87)
+   cap.rotation.z=.097
+   const rim=cap.geometry.attributes.position
+   for(let j=0;j<rim.count;j++){
+    if(rim.getY(j)>0)rim.setY(j,.53-.28*(1-Math.min(1,Math.abs(rim.getX(j))*2.25)))
+   }
+   cap.geometry.computeVertexNormals()
+   for(const sign of [-1,1]){
+    band(top,0x423042,sign*.238,.35,-.216,.212,.54,.137,sign*.095)
+    band(top,0xd69b55,sign*.13,.335,-.294,.023,.44,.029,sign*.13)
+   }
+   piece(top,0x413245,0,.33,.166,.79,.69,.302)
+   band(top,0x8c313a,-.035,.414,-.299,.025,.393,.023,-.65)
+   for(let j=0;j<3;j++)piece(top,gold,-.126,.212+j*.079,-.315,.042,.042,.026)
+ }else{
+   piece(hat,0x321f28,0,.201,.068,.72,.405,.626)
+   piece(hat,0x291928,0,.164,.348,.362,.362,.291)
+   if(i===2){
+     panel(hat,cloth('stripe',lower,edge),.235,.763,.234,.76,.91)
+     piece(hat,0x1c305a,0,.326,0,.676,.308,.674)
+     piece(hat,0xffd76f,0,.47,0,.117,.1,.117)
+   }else if(i===3){
+     panel(hat,cloth('checks',0x9e1938,gold),.254,.786,.256,.765,.92).rotation.z=-.108
+     piece(hat,0xad1c35,0,.339,0,.672,.24,.63)
+     band(hat,0xa91c39,.235,-.103,.342,.274,.636,.089,.18)
+     band(hat,0xb5223d,.293,.054,.082,.155,.454,.399,.08)
+   }else if(i===5){
+     panel(hat,cloth('plain',0x4d2733,gold),.307,.712,.286,.7,.79)
+     piece(hat,0x361f2a,0,.2,0,.957,.065,.911,drum)
+     const apron=panel(bottom,cloth('apron',lower,gold),.703,.624,.477,.099,.9)
+     apron.position.z=-.313
+     const back=apron.clone();back.position.z=.313;bottom.add(back)
+   }else{
+     for(let j=0;j<7;j++)piece(hat,j%2?edge:gold,(j-3)*.046,.277+.035*Math.cos(j),.381,.08,.075,.077)
+     if(i===6)piece(hat,gold,0,.176,-.323,.147,.109,.044)
+   }
+   if(i!==5){
+    for(const sign of [-1,1]){
+     const sash=band(top,i===1?0x171423:i===3?0x253439:edge,0,.338,sign*.277,.206,.84,.06,i===4?-.88:.88)
+     if(i===6)sash.material=cloth('dhaka',0xeeb744,0xd9333d)
+     if(i===3)sash.material=cloth('checks',0x192f38,gold)
+     for(let side of [-1,1])box(sash,i===1?0xff2639:0xffca66,side*.39,0,0,.095,1,1.12)
+    }
+   }
+   const metal=i===4?0xd9e3ef:0xffc440
+   for(let j=-5;j<=5;j++){
+     const x=j*.046
+     piece(top,j%2?metal:i===5?0x10bfb5:0xed5229,x,.333+x*x*3,-.324,.061,.061,.054)
+   }
+   piece(top,metal,0,.289,-.35,.122,.138,.045)
+   for(let sign of [-1,1])piece(hat,metal,sign*.337,-.092,-.029,.077,.143,.087)
+ }
+ for(const l of player.limbs){
+  const sleeve=attach(l.arm),cuff=attach(l.elbow)
+  piece(sleeve,edge,0,-.246,0,.31,.061,.347,drum)
+  piece(cuff,i===4?0xc3d6df:gold,0,-.289,0,.243,.061,.265,drum)
+ }
+ return {groups,skirt}
+}
+const outfitCount=styles.length+heritage.length
 function dress(n){
- outfit=(n+styles.length)%styles.length
- look.textContent=styles[outfit][0]
- for(let [m,i] of parts)m.material.color.setHex(styles[outfit][i])
+ outfit=Number.isInteger(n)?((n%outfitCount)+outfitCount)%outfitCount:3
+ const i=outfit-styles.length,kit=heritage[i]
+ for(const m of sports)m.visible=!kit
+ if(kit&&!kits[i])kits[i]=makeKit(i)
+ kits.forEach((k,j)=>k.groups.forEach(g=>g.visible=i===j))
+ for(const [m,kind,original] of dyed)m.material.color.setHex(kit?(kind===2?0x382332:kit[2+kind]):original)
+ if(!kit)for(const [m,j] of parts)m.material.color.setHex(styles[outfit][j])
+ look.textContent=kit?kit[0]:styles[outfit][0]
+ look.dataset.detail=kit?kit[1]:'Sportswear'
+ look.dataset.number=(outfit+1)+' / '+outfitCount
  try{localStorage.chatterOutfit=outfit}catch{}
 }
-try{outfit=Number(localStorage.chatterOutfit)||0}catch{}
+try{outfit=Number(localStorage.chatterOutfit??3)}catch{outfit=3}
 dress(outfit)
 prev.onclick=()=>dress(outfit-1);nextStyle.onclick=()=>dress(outfit+1)
 let speed=10,gap=2.22,stumble=0
@@ -797,6 +963,12 @@ for(let {root,pivot,limbs,shade,side} of [player,...cops]){
  pivot.position.y+=correction*(correction>0?1:(skid||absorb))
  }
  shade.position.set(root.position.x,cop?root.position.y+.026:ground+.026,root.position.z)
+}
+const worn=kits[outfit-styles.length]
+if(worn){
+ const stride=Math.abs(Math.sin(phase*.88))
+ worn.skirt.scale.z=.699
+ worn.skirt.rotation.x=state==='ready'?0:-.05*stride
 }
 let ready=state==='ready';portraitLight.visible=ready
 hero.rotation.y=ready?Math.PI-.34+.12*Math.sin(idleTime*1.5):0
