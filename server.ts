@@ -617,9 +617,14 @@ async function startServer() {
     if (action !== 'finish' || !run || run.id !== id) return res.sendStatus(409);
     runs.delete(key);
     const elapsed = (now-run.started)/1000;
+    // Allow the previous client envelope plus the faster long-run distance.
+    // Integrate both phases, with two seconds of clock tolerance and maximum boost.
+    const seconds=elapsed+2;
+    const early=Math.min(seconds,15/.52), late=seconds-early;
+    const rushMax=Math.max(33*seconds,1.32*(10*early+.26*early**2+25*late+.13*late**2));
     if (!Number.isSafeInteger(score) || score < 1 || elapsed > 21600 ||
         (game === 'lake' && (score < 6 || score > 56 || elapsed < 3)) ||
-        (game === 'rush' && score > 33*(elapsed+2)) ||
+        (game === 'rush' && score > rushMax) ||
         (game === 'ludo' && (score !== 1 || elapsed < 5))) return res.sendStatus(400);
     try {
       await store.recordGame(game,claims.userId,score,run.id);

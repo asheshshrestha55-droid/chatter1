@@ -531,6 +531,57 @@ function dress(n){
 try{outfit=Number(localStorage.chatterOutfit??3)}catch{outfit=3}
 dress(outfit)
 prev.onclick=()=>dress(outfit-1);nextStyle.onclick=()=>dress(outfit+1)
+// Keep each shoe independent from the shin, including the selected kit's trim.
+for(const actor of [player,...cops]){
+ for(const limb of actor.limbs){
+  const {knee}=limb,ankle=group(knee,0,-.39,0)
+  for(const mesh of [...knee.children]){
+   if(mesh.isMesh&&mesh.position.y<-.26){ankle.add(mesh);mesh.position.y+=.39}
+  }
+  limb.ankle=ankle
+ }
+}
+let gait=0
+const cadence=s=>2.86+1.82*(1-Math.exp(-s/17))
+function accelerate(s,dt){
+ if(s<10)return Math.min(10,s+1.6*dt)
+ if(s>=25)return s+.26*dt
+ const until25=(25-s)/.52
+ return dt<=until25?s+.52*dt:25+.26*(dt-until25)
+}
+// Recovery poses describe the ankle relative to the pelvis, in local metres.
+// Each sample is forward displacement, sole lift and toe angle.
+const recovery=[
+ [-.33,0,0],[-.56,.185,-.73],[-.53,.42,-1.14],[-.32,.54,-1.24],
+ [-.075,.50,-.99],[.156,.41,-.65],[.346,.332,-.32],[.484,.236,-.06],
+ [.492,.123,.12],[.386,.049,.105],[.245,0,0]
+]
+function track(i,k,u){
+ const a=recovery[Math.max(0,i-1)][k],b=recovery[i][k]
+ const c=recovery[i+1][k],d=recovery[Math.min(i+2,recovery.length-1)][k]
+ return b+.5*u*(c-a+u*(2*a-5*b+4*c-d+u*(3*(b-c)+d-a)))
+}
+function placeLeg(limb,cycle,stance,height,effort){
+ let f,y,angle
+ if(cycle<stance){
+  f=.245-.575*cycle/stance
+  y=0;angle=0
+ }else{
+  const u=(cycle-stance)/(1-stance)*10,i=Math.min(9,Math.floor(u))
+  f=track(i,0,u-i);y=Math.max(0,track(i,1,u-i))*(.89+.13*effort)
+  angle=track(i,2,u-i)
+ }
+ // Resolve thigh and shin lengths while keeping the supporting shoe flat.
+ // The toe and heel extend beyond the ankle during recovery.
+ const clearance=Math.max(.125,.104*Math.cos(angle)+Math.max(-.305*Math.sin(angle),.18*Math.sin(angle)))
+ const down=height-Math.max(clearance,.125+y)
+ const len=T.MathUtils.clamp(Math.hypot(f,down),.085,.8049)
+ const thigh=.415,shin=.39
+ const flex=Math.acos((len*len-thigh*thigh-shin*shin)/(2*thigh*shin))
+ limb.hip.rotation.x=Math.atan2(f,down)+Math.atan2(shin*Math.sin(flex),thigh+shin*Math.cos(flex))
+ limb.knee.rotation.x=-flex
+ limb.ankle.rotation.x=angle-limb.hip.rotation.x+flex
+}
 let speed=10,gap=2.22,stumble=0
 let items=[],state='ready',dist=0,lane=0,v=0,slide=0,count=0,next=0,phase=0,best=0
 try{best=+localStorage.chatterBest||0}catch{}
@@ -727,7 +778,7 @@ function festivalTick(){
  const msg=festivalClear?'★ '+name+' complete  ·  '+names[reward]:name+'  ·  '+earned+'/'+goal+' '+unit+'  ·  '+Math.ceil(160-dist%160)+'m'
  if(banner.textContent!==msg)banner.textContent=msg
 }
-function reset(){festival=-1;leaps=completed=0;impact=0;dive=false;nextPower=2;powerIndex=0;perks.forEach(o=>S.remove(o.g));perks=[];paths=[];timers.fill(0);landing=false;styleStep=0;items.forEach(o=>S.remove(o.g));items=[];speed=10;gap=2.22;stumble=0;row=route=ground=buffer=camX=camY=0;jumping=false;next=19;dash=phase=dist=lane=v=slide=count=0;hero.position.set(0,0,0);fill()}
+function reset(){festival=-1;leaps=completed=0;impact=0;dive=false;nextPower=2;powerIndex=0;perks.forEach(o=>S.remove(o.g));perks=[];paths=[];timers.fill(0);landing=false;styleStep=0;items.forEach(o=>S.remove(o.g));items=[];speed=10;gap=2.22;stumble=0;row=route=ground=buffer=camX=camY=0;jumping=false;next=19;gait=dash=phase=dist=lane=v=slide=count=0;hero.position.set(0,0,0);fill()}
 reset()
 
 let audio,master,wind,engine,siren,osc,noise,muted=false,beat=-1
@@ -769,7 +820,7 @@ function mix(){
  engine.gain.setTargetAtTime(near*.112,t,.09);engine.src.frequency.setTargetAtTime(58+near*25,t,.14)
  siren.gain.setTargetAtTime(state==='run'?.029*Math.max(0,1-gap/6):0,t,.23)
  siren.src.frequency.setTargetAtTime(700+170*Math.sin(t*4.7),t,.04)
- let step=Math.floor(phase*.88/Math.PI)
+ let step=Math.floor(gait/Math.PI)
  if(step!==beat&&state==='run'&&!jumping&&!slide&&hero.position.y<=ground+.05){
  fx(ground?219:142,54,.105,.22,'triangle');fx(1550,260,.105,.14,'noise')}
  beat=step
@@ -784,7 +835,7 @@ document.onvisibilitychange=()=>{if(document.hidden&&state==='run')mode('paused'
 function act(i){if(state!=='run'||launchTime>0)return
 if(i===0||i===3){let n=T.MathUtils.clamp(lane+(i?1:-1),-1,1);if(n!==lane){dir=n-lane;styleStep++;dash=.34;fx(1100,280,.17,.12,"noise");lane=n}}
 if(timers[2]||landing)return
-if(i===1){if(slide>.13)return;buffer=.14;if(!slide&&hero.position.y<=ground+.04){impact=0;dive=false;lead=Math.sin(phase*.88)>0?1:-1;launch=timers[1]?16:11;v=launch;slide=buffer=0;jumping=true;leaps++;fx(440,3000,.33,.18,"noise")}}
+if(i===1){if(slide>.13)return;buffer=.14;if(!slide&&hero.position.y<=ground+.04){impact=0;dive=false;lead=Math.cos(gait+.52)>0?1:-1;launch=timers[1]?16:11;v=launch;slide=buffer=0;jumping=true;leaps++;fx(440,3000,.33,.18,"noise")}}
 if(i===2&&!slide&&!dive){
  buffer=impact=0;jumping=false
  dive=hero.position.y>ground+.06
@@ -813,7 +864,7 @@ if(launchTime>0){
 }
 festivalTick()
 stumble=Math.max(0,stumble-dt)
-speed=Math.min(25,speed+dt*(speed<10?1.6:.52))
+speed=accelerate(speed,dt)
 gap=stumble>0?Math.max(1.65,gap-6*dt):Math.min(8,gap+Math.max(0,speed-10)*.43*dt)
 let wasFlying=timers[2]>0
 for(let i=0;i<3;i++)timers[i]=Math.max(0,timers[i]-dt)
@@ -830,7 +881,8 @@ perks=perks.filter(({k,g,d})=>{
  if(Math.abs(dist-d)<.38&&Math.abs(p.x-g.position.x)<.56&&Math.abs(p.y+(slide?.48:1.12)-g.position.y)<.85){grant(k);S.remove(g);return false}
  if(dist>d+2){S.remove(g);return false}return true
 })
-phase+=(9+speed*.29)*dt
+gait+=Math.PI*cadence(speed)*dt
+phase+=(9+Math.min(25,speed)*.29)*dt
 dash=Math.max(0,dash-dt);slide=Math.max(0,slide-dt);impact=Math.max(0,impact-dt);
 let dx=lane*2.3-p.x
 p.x+=T.MathUtils.clamp(dx*.24*dt*100,-17*dt,17*dt)
@@ -899,8 +951,12 @@ if(powers.lastBadges!==badges){powers.innerHTML=badges;powers.lastBadges=badges}
 city.position.z=dist%100
 far.position.z=city.position.z-100
 
-for(let {root,pivot,limbs,shade,side} of [player,...cops]){
- let cop=!!side,t=phase*.88+side*1.24,run=Math.sin(t)
+for(let {root,pivot,limbs,shade,side,spine,head} of [player,...cops]){
+ const cop=!!side,t=gait+side*1.47,run=Math.cos(t+.58)
+ const effort=smooth(speed,7,31)
+ const stance=.575*(cop?.8:.84)*cadence(speed)/(2*speed)
+ const support=Math.cos(2*(t-Math.PI*stance))
+ const waiting=!cop&&launchTime>0
  if(cop){
  let behind=gap+side*.15+.12*run,climb=items.find(o=>o.type===5&&Math.abs(o.g.position.x-p.x)<1.13&&dist-o.d>=-6&&dist-o.d<=9.3);let lift=climb?2.8*T.MathUtils.clamp((dist-climb.d-behind+6)/6,0,1):0;root.position.set(climb?p.x+side*.44:p.x*.48+side*1.36,lift,behind)
  root.rotation.y=-.14*(p.x-root.position.x)
@@ -910,29 +966,36 @@ for(let {root,pivot,limbs,shade,side} of [player,...cops]){
  let roll=cop?0:1-slide/.72
  let skid=cop?0:smooth(roll,0,.105)*(1-smooth(roll,.875,1))
  let absorb=cop?0:Math.sin(Math.PI*impact/.235)
- let turn=air?(launch>11?2*smooth(flip,.025,.795):smooth(flip,.075,.775)):smooth(roll,.065,.935)
+ let turn=smooth(roll,.065,.935)
  let bank=cop?0:Math.sin(Math.PI*dash/.34)*dir
- let hop=Math.abs(bank)*(air||fly||skid?0:1),stride=air||fly||skid?0:1-hop
- pivot.position.x=.069*run*stride+.13*bank
- pivot.position.y=1+.115*Math.abs(Math.cos(t))*stride-.635*skid+.39*hop
- pivot.rotation.set((fly?-.68:-.17)-2*Math.PI*(air||skid?turn:0),.18*run*stride+.56*bank,-.44*bank+.16*skid+.05*run*stride)
+ let stride=air||fly||skid||waiting?0:1
+ const height=.879-.042*support
+ pivot.position.x=.024*Math.cos(t)*stride+.055*bank
+ pivot.position.y=1+(height-.91)*stride-.635*skid
+ pivot.rotation.set((fly?-.68:air||skid?-.17:0)-2*Math.PI*(skid?turn:0),.075*run*stride+.105*bank,-.205*bank+.11*skid+.018*Math.cos(t)*stride)
+ const driving=state!=='ready'&&!waiting
+ const lean=driving?(.135+.072*effort+.018*support)*stride:0
+ spine.rotation.set(-lean,-.205*run*stride*(driving?1:0),-.026*Math.cos(t)*stride*(driving?1:0))
+ head.rotation.x=lean*.78
  if(!cop){
- player.spine.rotation.x=-1.26*skid-.42*absorb-(air?.68*tuck:0)-(dive?.47:0)
- player.head.rotation.x=-.69*skid+.24*absorb+(air?.14:0)
- player.body.position.set(0,-1-.08*skid,.38*skid)
- pivot.position.y-=.22*absorb
- if(air)pivot.rotation.y+=lead*.27*tuck
+  player.spine.rotation.x+=-1.26*skid-.32*absorb-(air?.16*tuck:0)-(dive?.47:0)
+  player.head.rotation.x+=-.69*skid+.24*absorb+(air?.14:0)
+  player.body.position.set(0,-1-.08*skid,.38*skid)
+  pivot.position.y-=.125*absorb
+  if(air)pivot.rotation.y+=lead*.08*tuck
  }
- if(!cop&&!air&&!slide&&stumble>1.1)pivot.rotation.x-=.65*Math.sin((1.6-stumble)*Math.PI*2)
- for(let {a,hip,knee,arm,elbow} of limbs){
- let r=a*run
- hip.rotation.z=a*hop*(a===dir?.88:.36)
-
- hip.rotation.x=fly?-.41+.13*r:1.03*r+.19
- knee.rotation.x=fly?-.32:-.27-1.22*Math.max(0,a*Math.cos(t))
- arm.rotation.x=fly?2.66:-.92*r-.21
- arm.rotation.z=a*(.14+Math.abs(bank)*(styleStep%2?1.36:.89)+.09*Math.abs(run))
- elbow.rotation.x=fly?.24:1.12-.3*r
+ if(!cop&&!air&&!slide&&stumble>1.1)spine.rotation.x-=.37*Math.sin((1.6-stumble)*Math.PI*2)
+ for(const limb of limbs){
+ const {a,hip,knee,ankle,arm,elbow}=limb
+ const r=a*run,cycle=((t/(2*Math.PI)+(a<0?.5:0))%1+1)%1
+ hip.rotation.z=a*.018+bank*.06
+ placeLeg(limb,cycle,stance,height,effort)
+ arm.rotation.x=-.39-(.74+.14*effort)*r
+ arm.rotation.z=a*(.11+.045*Math.abs(run))+.095*bank
+ arm.rotation.y=-a*.115
+ elbow.rotation.x=1.33-.26*r
+ if(fly){hip.rotation.x=-.41+.13*r;knee.rotation.x=-.32;arm.rotation.x=2.66;elbow.rotation.x=.24}
+ if(waiting){hip.rotation.x=.22+a*.23;knee.rotation.x=-.46;arm.rotation.x=-.35-a*.36;elbow.rotation.x=1.05}
  function pose(weight,thigh,shin,upper,lower,spread){
  hip.rotation.x=blend(hip.rotation.x,thigh,weight)
  knee.rotation.x=blend(knee.rotation.x,shin,weight)
@@ -943,18 +1006,17 @@ for(let {root,pivot,limbs,shade,side} of [player,...cops]){
  if(air){
  let front=a===lead,drive=smooth(flip,0,.21),extend=smooth(flip,.52,.97)
  let tuckIn=drive*(1-extend)
- pose(smooth(flip,0,.1),.33+(front?1.69:.68)*tuckIn+(front?.29:-.27)*(1-extend),-.38-(front?1.04:1.72)*tuckIn,(front?-.94:1.18)*tuck+.23*extend,1.23-.55*extend,.19+.74*extend)
- if(air)pose(smooth(flip,.025,.17)*(1-smooth(flip,.63,.8)),2.37,-2.2,1.04,1.16,.28)
+ pose(smooth(flip,0,.15)*(1-smooth(flip,.78,1)),
+   .26+(front?1.11:.16)*tuckIn+(front?.17:-.28)*(1-extend),
+   -.37-(front?.94:1.12)*tuckIn,(front?-1.02:.57)*tuck-.12,1.18,.22+.15*tuck)
+
  }
  if(!cop&&dive)pose(1,1.16,-1.52,1.24,.49,.34)
  if(absorb)pose(absorb,1.22,-1.55,-.69,.68,.54)
  if(skid)pose(skid,2.64,-2.41,.6+.56*Math.cos(roll*Math.PI*2),1.19,.33)
- if(hop){
- hip.rotation.x+=( (a===dir?1.46:-.43)-hip.rotation.x)*hop
- knee.rotation.x+=((a===dir?-1.47:-.81)-knee.rotation.x)*hop
- arm.rotation.x+=(-.28-a*dir-arm.rotation.x)*hop
- elbow.rotation.x+=(.46-elbow.rotation.x)*hop
- }
+ if(air)ankle.rotation.x=blend(ankle.rotation.x,-.23,smooth(flip,0,.17)*(1-smooth(flip,.7,1)))
+ if(skid||fly||waiting||state==='ready')ankle.rotation.x=0
+ if(absorb)ankle.rotation.x=blend(ankle.rotation.x,.32,absorb)
  }
  if(skid||absorb){
  root.updateMatrixWorld(true)
@@ -966,7 +1028,7 @@ for(let {root,pivot,limbs,shade,side} of [player,...cops]){
 }
 const worn=kits[outfit-styles.length]
 if(worn){
- const stride=Math.abs(Math.sin(phase*.88))
+ const stride=Math.abs(Math.sin(gait))
  worn.skirt.scale.z=.699
  worn.skirt.rotation.x=state==='ready'?0:-.05*stride
 }
@@ -985,13 +1047,18 @@ if(ready){
  if(C.fov!==40){C.fov=40;C.updateProjectionMatrix()}C.position.set(0,1.57,8.1);C.lookAt(0,1.25,0)
 }else{
 if(C.fov===40)resize()
-let bob=jumping||slide?0:Math.sin(phase*1.76)*.029
+let bob=jumping||slide?0:Math.sin(gait*2)*.012
 C.position.set(camX*.61,4.55+camY*.9+bob,7.95);C.lookAt(camX*.54,1.47+camY*.63,-3.3)
 C.rotation.z+=.032*(p.x-camX)}
 
 R.render(S,C)}
 let clock=new T.Clock,acc=0
-function tick(dt){if(state==="ready")idleTime+=dt;acc+=dt;while(acc>=1/120){step(1/120);acc-=1/120}draw()}
+function tick(dt){if(state==="ready")idleTime+=dt;acc+=dt;while(acc>=1/120){
+ // Keep each physics step shorter than a pickup even with a rocket boost.
+ const steps=Math.max(1,Math.ceil(speed*(timers[2]?1.32:1)/54))
+ for(let j=0;j<steps;j++)step(1/(120*steps))
+ acc-=1/120
+}draw()}
 R.setAnimationLoop(()=>tick(Math.min(clock.getDelta(),.05)))
 </script>
 
