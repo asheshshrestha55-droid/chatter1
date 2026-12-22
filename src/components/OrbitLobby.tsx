@@ -159,6 +159,9 @@ export function OrbitLobby(p:Props){
    finally{spin(false)}
  }
  const [solo,setSolo]=useState(false);
+ const [search,setSearch]=useState(''),[preview,setPreview]=useState('');
+ const detail=games.find(g=>g[0]===preview);
+ const visible=(filter==='Recent'?recent.map(id=>games.find(g=>g[0]===id)!).filter(Boolean):order.map(i=>games[i]).filter(g=>filter==='Favorites'?favorites.includes(g[0]):filter==='All'||g[2]===filter)).filter(g=>(g[1]+' '+g[2]).toLowerCase().includes(search.trim().toLowerCase()));
  const [panel,openPanel]=useState('');
  if(panel)return <div className={'orb-shell overflow-y-auto px-4 '+p.size}><style>{css}</style>{panel==='club'?<Club query={p.query} back={()=>openPanel('')}/>:<FreeArcade back={()=>openPanel('')}/>}</div>;
  const active=games.find(x=>x[0]===game);
@@ -198,14 +201,20 @@ export function OrbitLobby(p:Props){
  <p role="status" className="mb-4 max-w-64 text-sm">{notice||(claimed?'Claimed · Resets at 00:00 UTC':!p.available?'Waiting for store funding':'One free spin per UTC day')}</p>
  <button disabled={spinning||claimed||!p.available} className="orb-chip" aria-pressed="true" onClick={collect}>{spinning?'Spinning…':'Free spin'}</button> <button className="orb-chip" disabled={spinning} onClick={()=>openDaily(false)}>Close</button>
  </div></div>}
- <h1 className="mt-6 text-3xl font-bold tracking-tight">Game lobby <small className="text-sm font-medium text-amber-200">18 games</small></h1>
+ <h1 className="mt-6 text-3xl font-bold tracking-tight">Game lobby <small className="text-sm font-medium text-amber-200">Orbit 2.0 preview</small></h1>
+ <div className="mt-4 flex items-center gap-3"><input type="search" aria-label="Search games" placeholder="Search by game or category" className="min-w-0 flex-1 rounded-xl border border-white/20 bg-black/25 px-4 py-3" value={search} onChange={e=>setSearch(e.target.value)}/><span aria-live="polite">{visible.length} games</span></div>
+ {detail&&<div className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-5" onClick={()=>setPreview('')}><section role="dialog" aria-modal="true" aria-label={detail[1]} onClick={e=>e.stopPropagation()} className="w-full max-w-sm rounded-3xl border border-white/20 bg-indigo-950 p-6 shadow-xl">
+ <div className="text-xs uppercase tracking-widest text-amber-200">{detail[2]}</div><h2 className="my-3 text-2xl font-bold">{detail[1]}</h2>
+ <p className="mb-6 leading-relaxed">{detail[2]==='Fishing'?'Join a six-player cannon table or watch for free. Each shot costs the selected stake. Check the cannon amount before firing.':detail[5]}</p>
+ <button className="orb-chip" onClick={()=>setPreview('')}>Close</button> <button className="orb-chip" aria-pressed="true" onClick={()=>{setPreview('');openGame(detail[0])}}>Open game</button></section></div>}
  <div className="my-3 flex flex-wrap gap-2"><button className="orb-chip" onClick={()=>openPanel('club')}>Clubs &amp; Reef Sprint</button><button className="orb-chip" onClick={()=>openPanel('free')}>Free arcade</button></div>
  <div className="flex gap-2 overflow-x-auto py-4">{['All','Favorites','Recent',...new Set(games.map(g=>g[2]))].map(c=><button className="orb-chip" aria-pressed={c===filter} key={c} onClick={()=>choose(c)}>{c}</button>)}</div>
- <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{(filter==='Recent'?recent.map(id=>games.find(g=>g[0]===id)!).filter(Boolean):order.map(i=>games[i]).filter(g=>filter==='Favorites'?favorites.includes(g[0]):filter==='All'||g[2]===filter)).map(([id,title,category],i)=>
+ <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{visible.map(([id,title,category],i)=>
  <div key={id} className="relative"><button className="orb-tile w-full" onClick={()=>openGame(id)} style={{animationDelay:-i*.6+'s'}}>
  <span className="orb-illustration" aria-hidden style={{...picture(games.findIndex(g=>g[0]===id)),animationDelay:-i*.7+'s'}}/>
  {games.findIndex(g=>g[0]===id)>8&&<span className="orb-new">NEW</span>}
- <span className="orb-caption"><span><small>{category==='Fishing'?'Fishing · 6P':category}</small><strong>{title}</strong></span><Play size={14} fill="currentColor"/></span></button><button aria-label={'Favorite '+title} aria-pressed={favorites.includes(id)} onClick={()=>favorite(id)} className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-1 text-xl text-yellow-200">{favorites.includes(id)?'★':'☆'}</button></div>)}</div>
+ <span className="orb-caption"><span><small>{category==='Fishing'?'Fishing · 6P':category}</small><strong>{title}</strong></span><Play size={14} fill="currentColor"/></span></button><button aria-label={'Preview '+title} onClick={()=>setPreview(id)} className="absolute left-2 bottom-14 rounded-full bg-black/80 px-3 py-2 text-xs">Info</button><button aria-label={'Favorite '+title} aria-pressed={favorites.includes(id)} onClick={()=>favorite(id)} className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-1 text-xl text-yellow-200">{favorites.includes(id)?'★':'☆'}</button></div>)}</div>
+ {!visible.length&&search.trim()&&<button className="orb-chip" onClick={()=>{setSearch('');choose('All')}}>No matches · Show all games</button>}
  {filter==='Favorites'&&!favorites.length&&<p>Tap a star on any game to save it here.</p>}
  {filter==='Recent'&&!recent.length&&<p>Your last eight games will appear here.</p>}
  <p className="mt-5 text-xs text-slate-400">Game coins only · No cash value</p></>}

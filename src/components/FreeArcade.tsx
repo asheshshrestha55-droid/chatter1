@@ -1,11 +1,12 @@
+import {BubbleOcean} from './BubbleOcean';
 import {useState,useEffect,useRef} from 'react';
-const games=['Reef treasure','Himalayan pairs','Valley race','Rescue convoy','Carrom','Pool'];
+const games=['Reef treasure','Himalayan pairs','Valley race','Rescue convoy','Carrom','Pool','Bubble Ocean'];
 export function FreeArcade({back}:{back:()=>void}){
  const [mode,set]=useState(0),[id,reset]=useState(0);
  return <section className="mx-auto max-w-lg space-y-4 py-5"><button className="orb-chip" onClick={back}>← Lobby</button>
  <h2 className="text-2xl font-bold">Free arcade</h2><p>No coins used. Two-player games share this screen.</p>
  <div className="flex flex-wrap gap-2">{games.map((g,i)=><button className="orb-chip" key={g} aria-pressed={i===mode} onClick={()=>set(i)}>{g}</button>)}</div>
- <div key={mode+'-'+id}>{mode<2?<Memory pairs={!!mode}/>:<Board mode={mode}/>}</div>
+ <div key={mode+'-'+id}>{mode===6?<BubbleOcean/>:mode<2?<Memory pairs={!!mode}/>:<Board mode={mode}/>}</div>
  <button className="orb-chip" onClick={()=>reset(id+1)}>Play again</button></section>
 }
 function Memory({pairs}:{pairs:boolean}){
