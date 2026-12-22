@@ -16,6 +16,8 @@ export async function initArcade(pool:Pool){
       kind text NOT NULL, amount int NOT NULL, balance int NOT NULL, actor_balance int NOT NULL,
       created timestamptz DEFAULT now(), spin jsonb);
     CREATE INDEX IF NOT EXISTS arcade_target ON arcade_events(target,id DESC);
+    ALTER TABLE arcade_accounts ADD COLUMN IF NOT EXISTS prize_pool int NOT NULL DEFAULT 0 CHECK(prize_pool>=0);
+    ALTER TABLE arcade_accounts ADD COLUMN IF NOT EXISTS last_wheel date;
     CREATE TABLE IF NOT EXISTS arcade_tables(room text PRIMARY KEY,state jsonb NOT NULL);
     CREATE INDEX IF NOT EXISTS arcade_actor ON arcade_events(actor,id DESC)`);
 }
@@ -25,7 +27,7 @@ class Invalid extends Error {}
 export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify:(s:string,h:string)=>boolean,limit:(req:Request,res:Response,key:string,n:number)=>boolean){
   const tables=['reef','shark','marlin','koi'];
   type Seat={id:number;name:string;slot:number;seen:number;last:number};
-  type Sea={seats:Seat[];version:number;fish:{life:number;hp:number;spawn:number}[];shots:{id:string;name:string;slot:number;when:number;index:number;win:number}[]};
+  type Sea={seats:Seat[];version:number;fish:{life:number;hp:number;spawn:number;pot?:number}[];shots:{id:string;name:string;slot:number;when:number;index:number;win:number}[]};
   const life=()=>({life:0,hp:1,spawn:0});
   const fresh=():Sea=>({version:0,seats:[],fish:Array.from({length:9},(_,i)=>({...life(),hp:i===8?16:1})),shots:[]});
   const viewers=new Map<string,Set<(sea:Sea)=>void>>();
@@ -108,8 +110,9 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
       await db.query('BEGIN');
       const candidate=role==='super'?{id:0}:await one('SELECT id,parent FROM arcade_accounts WHERE role=$1 AND session_digest=$2 AND expires>now()',[role,session]);
       if(!candidate)throw new Invalid('Sign in again');
-      if(role==='player'&&!await one('SELECT id FROM arcade_accounts WHERE id=$1 AND enabled FOR SHARE',[candidate.parent]))throw new Invalid('Sign in again');
-      const me=await one('SELECT * FROM arcade_accounts WHERE id=$1 AND enabled AND (id=0 OR (session_digest=$2 AND expires>now())) FOR UPDATE',[candidate.id,session]);
+      const storeRow=role==='player'?await one('SELECT id,prize_pool FROM arcade_accounts WHERE id=$1 AND enabled FOR '+(action==='daily'?'UPDATE':'SHARE'),[candidate.parent]):null;
+      if(role==='player'&&!storeRow)throw new Invalid('Sign in again');
+      const me=await one('SELECT *,COALESCE(last_wheel=(now() AT TIME ZONE \'UTC\')::date,false) AS claimed FROM arcade_accounts WHERE id=$1 AND enabled AND (id=0 OR (session_digest=$2 AND expires>now())) FOR UPDATE',[candidate.id,session]);
       if(!me)throw new Invalid('Sign in again');
       const done=async(data:unknown)=>{await db.query('COMMIT');return res.json(data);};
       if(action==='read'){
@@ -119,21 +122,40 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
           JOIN arcade_accounts a ON a.id=e.target JOIN arcade_accounts m ON m.id=e.actor
           WHERE ($1=0 OR e.actor=$1 OR e.target=$1 OR a.parent=$1) AND e.id<$2
           ORDER BY e.id DESC LIMIT 51`,[me.id,before])).rows;
-        return await done({id:me.id,username:me.username,balance:me.balance,revision:me.revision,accounts,events:events.slice(0,50),more:events.length>50});
+        return await done({pool:me.prize_pool,claimed:me.claimed,available:storeRow?.prize_pool>=10,id:me.id,username:me.username,balance:me.balance,revision:me.revision,accounts,events:events.slice(0,50),more:events.length>50});
+      }
+      if(action==='fund'||action==='returnPool'){
+        const amount=b.amount;
+        if(role!=='store'||op!=='console'||!Number.isSafeInteger(amount)||amount<=0||amount>2147483647||b.revision!==me.revision)throw new Invalid('Check amount and refresh.');
+        const change=action==='fund'?-amount:amount;
+        if(me.balance+change<0||me.prize_pool-change<0)throw new Invalid('Insufficient coins.');
+        await db.query('UPDATE arcade_accounts SET balance=balance+$1,prize_pool=prize_pool-$1,revision=revision+1 WHERE id=$2',[change,me.id]);
+        await db.query('INSERT INTO arcade_events(actor,target,kind,amount,balance,actor_balance) VALUES($1,$1,$2,$3,$4,$4)',[me.id,action,change,me.balance+change]);
+        return await done({ok:true});
+      }
+      if(action==='daily'){
+        if(role!=='player'||op!=='console')throw new Invalid('Player access required');
+        if(me.claimed)throw new Invalid('Already claimed today. Resets at 00:00 UTC.');
+        if(storeRow.prize_pool<10)throw new Invalid('Daily wheel paused until your store funds it.');
+        const index=crypto.randomInt(8),prize=[1,5,2,10,1,3,2,4][index];
+        await db.query('UPDATE arcade_accounts SET prize_pool=prize_pool-$1 WHERE id=$2',[prize,me.parent]);
+        await db.query("UPDATE arcade_accounts SET balance=balance+$1,revision=revision+1,last_wheel=(now() AT TIME ZONE 'UTC')::date WHERE id=$2",[prize,me.id]);
+        await db.query("INSERT INTO arcade_events(actor,target,kind,amount,balance,actor_balance) VALUES($1,$2,'daily',$3,$4,$5)",[me.parent,me.id,prize,me.balance+prize,storeRow.prize_pool-prize]);
+        return await done({index,prize,balance:me.balance+prize,revision:me.revision+1});
       }
       let target=me,amount=0,spin=null;
       if(action==='table'){
         if(role!=='player'||op!=='table'||!tables.includes(b.game))throw new Invalid('Access denied');
         const {game,number,cmd}=b;
         if(cmd==='list'){
-          const rows=(await db.query('SELECT room,state FROM arcade_tables WHERE room LIKE $1',[game+'-%'])).rows;
+          const rows=(await db.query('SELECT room,state FROM arcade_tables WHERE room IN ($1,$2,$3)',[game+'-1',game+'-2',game+'-3'])).rows;
           return await done({counts:[1,2,3].map(n=>{
             const row=rows.find(r=>r.room===game+'-'+n);
             return row?snapshot(row.state,me.id).seats.length:0;
           })});
         }
-        if(![1,2,3].includes(number)||!['join','leave','pulse','fire'].includes(cmd))throw new Invalid('Invalid table');
-        const room=game+'-'+number;
+        if(![-1,1,2,3].includes(number)||!['join','leave','pulse','fire'].includes(cmd))throw new Invalid('Invalid table');
+        const room=number===-1?game+'-solo-'+me.id:game+'-'+number;
         await db.query('INSERT INTO arcade_tables(room,state) VALUES($1,$2) ON CONFLICT DO NOTHING',[room,fresh()]);
         const sea:Sea=(await one('SELECT state FROM arcade_tables WHERE room=$1 FOR UPDATE',[room])).state;
         const now=Date.now();
@@ -148,22 +170,24 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
         else if(!seat)throw new Invalid('Seat expired. Rejoin the table.');
         else seat.seen=now;
         if(cmd==='fire'&&seat){
-          const {index,id,revision}=b;
+          const {index,id,revision,bet=1}=b;
+          if(![1,2,5,10,25].includes(bet))throw new Invalid('Invalid cannon stake');
           if(!Number.isInteger(index)||index<0||index>8||typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id))throw new Invalid('Invalid target');
           const fish=sea.fish[index];
-          if(me.last_spin?.id===id||me.revision!==revision||me.balance<1||fish.life!==b.life||fish.spawn>now||now-seat.last<360)
+          if(me.last_spin?.id===id||me.revision!==revision||me.balance<bet||fish.life!==b.life||fish.spawn>now||now-seat.last<360)
             return await done({view:snapshot(sea,me.id),balance:me.balance,revision:me.revision,charged:false});
           seat.last=now;
           const boss=index===8,pay=boss?16:[2,3,4,6][index%4];
+          if(boss)fish.pot=(fish.pot??(16-fish.hp))+bet;
           const caught=boss?--fish.hp===0:crypto.randomInt(pay)===0;
-          const win=caught?pay:0;
-          if(caught){fish.life++;fish.spawn=now+(boss?30000:2200);fish.hp=boss?16:1}
+          const win=caught?(boss?fish.pot!:pay*bet):0;
+          if(caught){fish.pot=0;fish.life++;fish.spawn=now+(boss?30000:2200);fish.hp=boss?16:1}
           sea.shots=sea.shots.filter(s=>now-s.when<3500).slice(-39);
           sea.shots.push({id,name:seat.name,slot:seat.slot,index,win,when:now});
-          spin={game,id,bet:1,revision,win,room,index,boss};
-          me.balance+=win-1;me.revision++;
+          spin={game,id,bet,revision,win,room:number===-1?game+' solo':room,index,boss};
+          me.balance+=win-bet;me.revision++;
           await db.query('UPDATE arcade_accounts SET balance=$1,revision=revision+1,last_spin=$2 WHERE id=$3',[me.balance,spin,me.id]);
-          await db.query("INSERT INTO arcade_events(actor,target,kind,amount,balance,actor_balance,spin) VALUES($1,$1,'spin',$2,$3,$3,$4)",[me.id,win-1,me.balance,spin]);
+          await db.query("INSERT INTO arcade_events(actor,target,kind,amount,balance,actor_balance,spin) VALUES($1,$1,'spin',$2,$3,$3,$4)",[me.id,win-bet,me.balance,spin]);
         }
         sea.version++;
         await db.query('UPDATE arcade_tables SET state=$1 WHERE room=$2',[sea,room]);

@@ -3,11 +3,11 @@ import {useState,useEffect} from 'react';
 import {GamePicker} from './GamePicker';
 type Account={id:number;username:string;balance:number;revision:number;enabled:boolean;created:string};
 type Entry={id:string;account:string;operator:string;kind:string;created:string;amount:number;balance:number;actor_balance:number;actor:number;spin?:{room?:string;boss?:boolean;game?:string;bet:number;win:number}};
-type Data=Account & {accounts:Account[];events:Entry[];more:boolean};
+type Data=Account & {pool:number;claimed:boolean;available:boolean;accounts:Account[];events:Entry[];more:boolean};
 const btn="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-40";
 const input="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900";
 const cell="whitespace-nowrap px-4 py-3 text-left";
-const labels:Record<string,string>={create:'Create',generate:'Generate coins',recharge:'Recharge',redeem:'Redeem',password:'Reset password',disable:'Disable',enable:'Enable',spin:'Spin'};
+const labels:Record<string,string>={fund:'Fund wheel',returnPool:'Return to balance',daily:'Daily wheel',create:'Create',generate:'Generate coins',recharge:'Recharge',redeem:'Redeem',password:'Reset password',disable:'Disable',enable:'Enable',spin:'Spin'};
 export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super'|'store'|'player';exit?:()=>void}){
  const owner=role==='super',player=role==='player',child=owner?'store':'player';
  const [data,set]=useState<Data|null>(null);
@@ -45,7 +45,7 @@ export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super
  <button disabled={busy} className={btn+' w-full'}>Sign in</button></>}
  {msg!=='Sign in again'&&<p role="alert">{msg}</p>}</form></main>;
  if(play&&player)return <div className={'flex flex-col '+size}><GamePicker token="" game="orbit" select={()=>{start(false);void run()}}>{null}</GamePicker></div>;
- if(player&&tab==='Lobby')return <OrbitLobby table={body=>call('table',body)} user={data.username} size={size} wallet={data} orbit={()=>start(true)} history={()=>{change('History');void run()}} logout={()=>void run('logout',{})} refresh={()=>void run()} send={body=>call('spin',body)}/>;
+ if(player&&tab==='Lobby')return <OrbitLobby claimed={data.claimed} available={data.available} daily={()=>call('console',{action:'daily'})} table={body=>call('table',body)} user={data.username} size={size} wallet={data} orbit={()=>start(true)} history={()=>{change('History');void run()}} logout={()=>void run('logout',{})} refresh={()=>void run()} send={body=>call('spin',body)}/>;
  const list=data.accounts.filter(x=>(x.username+' '+x.id).includes(search.toLowerCase())).sort((a,b)=>sort==='Balance'?b.balance-a.balance:sort==='Username'?a.username.localeCompare(b.username):b.id-a.id);
  const actions=dialog?.action??'';
  const tabs=player?['Lobby','History','Spins']:['Accounts','History','Recharges','Redemptions','Spins',...(owner?['Generated']:[])];
@@ -63,6 +63,7 @@ export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super
  <p className="text-slate-600">{owner?'Generate coins here, then recharge a store.':player?'Game coins only. Contact your store for balance changes.':'Recharges use your store balance. Redeemed coins return to your store.'}</p>
  {!player&&<a className="inline-block font-semibold text-blue-700" href={owner?'/slots/store':'/slots/play'} target="_blank" rel="noopener noreferrer">Open {child} sign-in ↗</a>}
  {msg&&<p role="status" className="rounded-lg bg-white p-3">{msg}</p>}
+ {!owner&&!player&&<div className="flex flex-wrap items-center gap-3 rounded-xl bg-indigo-950 p-4 text-white"><strong>Daily wheel · {data.pool} coins</strong><span>{data.pool<10?'Paused · 10 coins required':'Active'}</span><button disabled={busy||!data.balance} className={btn} onClick={()=>open({action:'fund',target:data})}>Fund wheel</button><button className={btn} disabled={busy||!data.pool} onClick={()=>open({action:'returnPool',target:data})}>Return to balance</button><small className="w-full">Players get one free spin per UTC day. Prizes of 1–10 coins come only from this pool.</small></div>}
  {tab==='Accounts'?<>
  <div className="flex flex-wrap gap-2"><input className={input} placeholder="Search username or ID" value={search} onChange={e=>{find(e.target.value);go(0)}}/><select className={input} aria-label="Sort accounts" value={sort} onChange={e=>{order(e.target.value);go(0)}}>{['Newest','Balance','Username'].map(x=><option key={x}>{x}</option>)}</select><button onClick={()=>{go(0);find('');order('Newest')}}>Reset</button></div>
  <div className="overflow-auto rounded-xl bg-white shadow-sm"><table className="w-full"><thead className="bg-slate-200"><tr>{['Actions','Status','ID','Account','Coins','Registered'].map(x=><th className={cell} key={x}>{x}</th>)}</tr></thead>
@@ -83,7 +84,7 @@ export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super
  <h2 className="text-xl font-bold">{labels[actions]} {actions==='create'?child:'· '+dialog.target.username}</h2>
  {actions==='create'&&<label className="block">Username<input className={input+' w-full'} required name="username" pattern="[a-zA-Z0-9_]{3,32}" autoComplete="off"/></label>}
  {['create','password'].includes(actions)&&<label className="block">Password · 8–128 characters<input className={input+' w-full'} required name="password" type="password" minLength={8} maxLength={128} autoComplete="new-password"/></label>}
- {['generate','recharge','redeem'].includes(actions)&&<label className="block">Coins<input className={input+' w-full'} type="number" name="amount" required min={1} max={actions==='generate'?2147483647:actions==='redeem'?dialog.target.balance:data.balance}/></label>}
+ {['fund','returnPool','generate','recharge','redeem'].includes(actions)&&<label className="block">Coins<input className={input+' w-full'} type="number" name="amount" required min={1} max={actions==='returnPool'?data.pool:actions==='generate'?2147483647:actions==='redeem'?dialog.target.balance:data.balance}/></label>}
  <div className="flex justify-end gap-4"><button type="button" onClick={()=>open(null)}>Cancel</button><button className={btn} disabled={busy}>Confirm</button></div></form></div>}
  </main>
 }

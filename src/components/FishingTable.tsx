@@ -3,7 +3,7 @@ import {ArrowLeft,Volume2,VolumeX} from 'lucide-react';
 
 type Seat={slot:number;name:string;mine:boolean};
 type Shot={id:string;slot:number;when:number;name:string;index:number;win:number};
-type Sea={seats:Seat[];now:number;version:number;shots:Shot[];fish:{life:number;hp:number;spawn:number}[]};
+type Sea={seats:Seat[];now:number;version:number;shots:Shot[];fish:{life:number;hp:number;spawn:number;pot?:number}[]};
 export type Reply={view:Sea;counts:number[];revision:number;balance:number;charged:boolean;win:number};
 type Props={game:string;title:string;back:()=>void;solo:()=>void;balance:number;update:(r:Reply)=>void;request:(body:object)=>Promise<Reply>};
 const colors=['#79fbff','#ffbd4b','#ffa0ee','#adfc7b'];
@@ -23,8 +23,45 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
  const latest=useRef({request,update});latest.current={request,update};
  const kind=['reef','shark','marlin','koi'].indexOf(game);
  const pending=useRef<Shot|null>(null),lastFire=useRef(0);
+ const stage=useRef<HTMLElement>(null),targetRef=useRef<{index:number;life:number}|null>(null);
+ const [bet,setBet]=useState(1),[locking,setLocking]=useState(false),[remaining,setRemaining]=useState(0);
+ const shotsLeft=useRef(0),betRef=useRef(1),[expanded,expand]=useState(true);
+ const [help,showHelp]=useState(false),[locked,markLocked]=useState(false);
+
+ const [ledger,record]=useState({spent:0,won:0});
+ function stop(){shotsLeft.current=0;setRemaining(0)}
+ function clearTarget(){targetRef.current=null;markLocked(false)}
+ function leave(){stop();clearTarget();select(0);showHelp(false);setLocking(false);say('');void restore()}
+ async function restore(){
+   if(document.fullscreenElement===stage.current&&document.fullscreenElement)await document.exitFullscreen().catch(()=>{});
+   try{screen.orientation.unlock()}catch{}
+ }
+ async function full(){
+   expand(true);
+   try{
+     if(!document.fullscreenElement)await stage.current?.requestFullscreen({navigationUI:'hide'});
+     const orientation=screen.orientation as ScreenOrientation&{lock?:(mode:string)=>Promise<void>};
+     await orientation?.lock?.('landscape');
+   }catch{}
+ }
+ useEffect(()=>{
+  const pause=()=>{stop()};
+  const visibility=()=>{if(document.hidden)pause()};
+  const changed=()=>{if(!document.fullscreenElement){pause();expand(false)}};
+  document.addEventListener('visibilitychange',visibility);window.addEventListener('blur',pause);
+  document.addEventListener('fullscreenchange',changed);
+  return ()=>{window.removeEventListener('blur',pause);document.removeEventListener('visibilitychange',visibility);document.removeEventListener('fullscreenchange',changed);try{screen.orientation.unlock()}catch{}};
+ },[]);
+ const shootRef=useRef<()=>void>(()=>{});
+ useEffect(()=>{
+   if(!remaining)return;
+   const timer=setInterval(()=>shootRef.current(),600);
+   return ()=>clearInterval(timer);
+ },[remaining>0]);
  function sync(view:Sea){
   if(!view||view.version<(sea.current?.version??0))return;
+  const target=targetRef.current;
+  if(target&&view.fish[target.index].life!==target.life){stop();clearTarget();say('Target gone. Pick another fish.')}
   sea.current=view;clock.current=view.now-Date.now();show(view.seats);
  }
  function soundFx(win=false){
@@ -41,9 +78,9 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
   }catch{}
  }
  async function join(n:number){
-  wait(true);say('');
+  wait(true);say('');void full();record({spent:0,won:0});betRef.current=1;setBet(1);
   try{const result=await request({game,number:n,cmd:'join'});sea.current=null;sync(result.view);update(result);select(n)}
-  catch(e){say((e as Error).message)}finally{wait(false)}
+  catch(e){void restore();say((e as Error).message)}finally{wait(false)}
  }
  useEffect(()=>()=>{void audio.current?.close()},[]);
  useEffect(()=>{
@@ -53,17 +90,17 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
     const refresh=()=>void ask({cmd:'list',game}).then(r=>{if(live)list(r.counts)}).catch(e=>{if(live)say(e.message)});
     refresh();const timer=setInterval(refresh,12000);return ()=>{live=false;clearInterval(timer)};
    }
-   const stream=new EventSource('/api/arcade/player/live/'+game+'-'+number);
-   stream.onmessage=e=>{if(live){sync(JSON.parse(e.data));say(prev=>prev.startsWith('Reconnecting')?'':prev)}};
-   stream.onerror=()=>{if(live)say('Reconnecting to the table…')};
+   const stream=number===-1?null:new EventSource('/api/arcade/player/live/'+game+'-'+number);
+   if(stream)stream.onmessage=e=>{if(live){sync(JSON.parse(e.data));say(prev=>prev.startsWith('Reconnecting')?'':prev)}};
+   if(stream)stream.onerror=()=>{if(live){stop();say('Reconnecting to the table…')}};
    const pulse=async()=>{
     try{
      const r=await ask({game,number,cmd:'pulse'});
      if(live){sync(r.view);latest.current.update(r)}
-    }catch(e){if(live){say((e as Error).message);select(0)}}
+    }catch(e){if(live){leave();say((e as Error).message)}}
    };
    const timer=setInterval(pulse,8000);
-   return ()=>{live=false;clearInterval(timer);stream.close();pending.current=null;void ask({game,number,cmd:'leave'}).catch(()=>{})};
+   return ()=>{live=false;clearInterval(timer);stream?.close();pending.current=null;void ask({game,number,cmd:'leave'}).catch(()=>{})};
  },[number,game]);
  useEffect(()=>{
   const surface=canvas.current;
@@ -105,13 +142,14 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
         label(names[kind]+' · '+f.hp+'/16',x,y-size*.32,'#ffec91',13);
         c.fillStyle='#351435';c.fillRect(x-size*.4,y-size*.30,size*.8,5);c.fillStyle='#ffbf32';c.fillRect(x-size*.4,y-size*.30,size*.8*f.hp/16,5);
       }
-      label((boss?'16':[2,3,4,6][i%4])+'×',x,y+size*.3,boss?'#ffe678':'white',boss?14:11);
+      if(targetRef.current?.index===i){c.beginPath();c.arc(x,y,size*.47,0,2*Math.PI);c.lineWidth=3;c.strokeStyle='#7affda';c.stroke()}
+      label(boss?'Pot '+(f.pot??16-f.hp):[2,3,4,6][i%4]+'×',x,y+size*.3,boss?'#ffe678':'white',boss?14:11);
     });
     for(let slot=0;slot<4;slot++){
       const seat=state.seats.find(s=>s.slot===slot);
       const {x,y}=position(slot,w,h),color=seat?colors[slot]:'#a7bcc5';
       const last=shots.filter(s=>s.slot===slot).pop();
-      const aim=last&&t-last.when<1800?fish[last.index]:{x:w/2,y:h*.5};
+      const aim=seat?.mine&&targetRef.current?fish[targetRef.current.index]:last&&t-last.when<1800?fish[last.index]:{x:w/2,y:h*.5};
       c.save();c.translate(x,y);c.rotate(Math.atan2(aim.y-y,aim.x-x));
       const metal=c.createLinearGradient(0,-8,0,8);
       metal.addColorStop(0,'#173354');metal.addColorStop(.35,color);metal.addColorStop(.6,'#f3fdff');metal.addColorStop(1,'#162a4c');
@@ -122,7 +160,7 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
       if(recoil){c.fillStyle='#fff894';c.beginPath();c.arc(40,0,7,0,Math.PI*2);c.fill()}
       c.fillStyle='#091930';c.beginPath();c.arc(0,0,15,0,Math.PI*2);c.fill();c.strokeStyle=color;c.lineWidth=3;c.stroke();
       c.fillStyle=metal;c.beginPath();c.arc(0,0,10,0,Math.PI*2);c.fill();c.restore();
-      label(seat?.mine?'YOU':seat?.name.slice(0,12)??'Open',x,y+(slot<2?-19:27),color);
+      label(seat?.mine?'YOU':seat?.name.slice(0,12)??'Open',x,Math.max(13,Math.min(h-3,y+(slot<2?-19:27))),color);
     }
     shots.forEach(s=>{
       const age=t-s.when;if(age<0||age>1350)return;
@@ -141,39 +179,112 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
   }
   draw();return ()=>cancelAnimationFrame(frame);
  },[number,kind]);
- async function fire(x:number,y:number){
-   const el=canvas.current,state=sea.current;
-   if(lock.current||!el||!state)return;
-   if(balance<1){say('No coins left. Contact your store.');return;}
-   const me=state.seats.find(s=>s.mine);if(!me)return;
+ function aim(x:number,y:number){
+   const el=canvas.current,state=sea.current;if(!el||!state)return;
    const now=Date.now()+clock.current;
-   const target=state.fish.map((f,i)=>path(i,now,el.clientWidth,el.clientHeight)).filter(f=>state.fish[f.index].spawn<=now)
-     .map(f=>({...f,dist:Math.hypot((x-f.x)/(f.size*.53),(y-f.y)/Math.max(23,f.size*.34))})).sort((a,b)=>a.dist-b.dist)[0];
-   if(!target||target.dist>1.15){say('Tap a fish to fire. No coin used.');return;}
+   const f=state.fish.map((_,i)=>path(i,now,el.clientWidth,el.clientHeight)).filter(t=>state.fish[t.index].spawn<=now)
+    .map(t=>({...t,dist:Math.hypot((x-t.x)/Math.max(23,t.size*.53),(y-t.y)/Math.max(22,t.size*.34))})).sort((a,b)=>a.dist-b.dist)[0];
+   if(!f||f.dist>1.15){say('Tap a fish to aim. No coin used.');return}
+   if(locking){
+     targetRef.current={index:f.index,life:state.fish[f.index].life};markLocked(true);say('Locked · Tap Fire or Auto');return;
+   }
+   if(!shotsLeft.current)void shoot(f.index);
+ }
+ function auto(){
+   if(shotsLeft.current){stop();return}
+   if(locking&&!targetRef.current){say('Tap a fish to lock first.');return}
+   shotsLeft.current=10;setRemaining(10);shootRef.current();
+ }
+ shootRef.current=()=>{
+   if(!shotsLeft.current||lock.current)return;
+   if(document.hidden||help||!number){stop();return}
+   const state=sea.current;if(!state){stop();return}
+   const index=targetRef.current?.index??state.fish.findIndex(f=>f.spawn<=Date.now()+clock.current);
+   if(index<0||locking&&!targetRef.current){stop();return}
+   void shoot(index,true);
+ };
+ async function shoot(index:number,automatic=false){
+   const state=sea.current;
+   if(lock.current||!state||document.hidden||help||!number)return;
+   const cost=betRef.current;
+   if(balance<cost){stop();say('Insufficient coins. Lower the cannon bet.');return}
+   const me=state.seats.find(s=>s.mine);if(!me){stop();return}
+   const now=Date.now()+clock.current,fish=state.fish[index];
+   if(fish.spawn>now||targetRef.current&&targetRef.current.life!==fish.life){
+     stop();clearTarget();say('Target gone. Pick another fish.');return
+   }
    if(performance.now()-lastFire.current<380)return;
-   lastFire.current=performance.now();lock.current=true;const {index}=target,id=crypto.randomUUID();
+   lastFire.current=performance.now();lock.current=true;const id=crypto.randomUUID();
    pending.current={id,slot:me.slot,when:now,name:me.name,index,win:0};soundFx();
    try{
-    const r=await request({game,number,cmd:'fire',index,life:state.fish[index].life,id});
+    const r=await request({game,number,cmd:'fire',index,life:fish.life,id,bet:cost});
     sync(r.view);update(r);
-    if(r.win)soundFx(true);
-    say(!r.charged?'Shot cancelled · No coin used':r.win?'Catch! +'+r.win+' coins':index===8?'Boss hit · −1 coin':'Escaped · −1 coin');
-   }catch{say('Shot unconfirmed. Check your balance before firing again.')}
+    if(!r.charged){stop();say('Shot cancelled · No coin used');return}
+    record(prev=>({spent:prev.spent+cost,won:prev.won+r.win}));
+    if(automatic&&shotsLeft.current>0)setRemaining(--shotsLeft.current);
+    if(r.win){soundFx(true);if(targetRef.current?.index===index){stop();clearTarget()}}
+    if(r.balance<cost)stop();
+    say(r.win?'Catch! +'+r.win+' · Bet '+cost:index===8?'Boss hit · −'+cost:'Escaped · −'+cost);
+   }catch{stop();say('Shot unconfirmed. Check your balance before firing again.')}
    finally{pending.current=null;lock.current=false}
  }
- return <section className="mx-auto max-w-4xl py-3">
-  <div className="flex items-center justify-between gap-2">
-    <button className="flex gap-1 py-2" onClick={()=>{say('');number?select(0):back()}}><ArrowLeft size={18}/>{number?'Tables':'Lobby'}</button>
-    <strong>{title}{number?' · '+number:''}</strong>
-    <button aria-label="Toggle sound" onClick={()=>mute(!sound)}>{sound?<Volume2/>:<VolumeX/>}</button>
+ return <section ref={stage} className={number?'ft-stage '+(expanded?'ft-full':'ft-window'):'mx-auto max-w-4xl py-3'}>
+  <style>{`
+  .ft-stage{background:#041527;color:white;display:flex;flex-direction:column;isolation:isolate;overflow:hidden}
+  .ft-full{position:fixed;inset:0;z-index:9999;width:100dvw;height:100dvh}
+  .ft-window{height:68dvh;min-height:350px;border-radius:16px}
+  .ft-stage .ft-inner{display:flex;flex-direction:column;flex:1;min-height:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  @media(orientation:portrait){.ft-full .ft-inner{position:absolute;left:100%;top:0;width:100dvh;height:100dvw;transform-origin:0 0;transform:rotate(90deg);padding:0 env(safe-area-inset-bottom) 0 env(safe-area-inset-top)}}
+  .ft-bar{display:flex;align-items:center;gap:6px;justify-content:space-between;padding:4px 8px;background:linear-gradient(#102c42,#031325);font-size:13px}
+  .ft-bar button,.ft-bar select,.ft-help button{padding:6px 10px;border-radius:10px;background:#183c54;color:#fff;border:1px solid #427497;min-height:36px;font-weight:700}
+  .ft-bar button[aria-pressed=true]{background:#0e7584;border-color:#73fff1}
+  .ft-bar .ft-fire{background:#ffd060;color:#231404}
+  .ft-bar .ft-stop{background:#b22646}
+  .ft-stage button:disabled{opacity:.48}
+  .ft-help{position:absolute;inset:0;background:#011122df;z-index:3;display:grid;place-items:center;padding:15px;overflow:auto}
+  .ft-help>div{max-width:540px;line-height:1.5;font-size:14px}
+  .ft-field{position:relative;min-height:0;flex:1;background:url(/reef27.jpg) center/cover}
+  .ft-field canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+  .ft-note{position:absolute;bottom:3px;left:50%;transform:translateX(-50%);pointer-events:none;text-align:center;font-size:12px;color:#ffe999;background:#00142bcc;padding:3px 10px;border-radius:12px}
+  @media(max-width:600px){.ft-window .ft-bar{flex-wrap:wrap;font-size:11px}.ft-window .ft-bar button,.ft-window .ft-bar select{padding:4px 6px}}
+  `}</style>
+ {number?<div className="ft-inner">
+  <div className="ft-bar">
+   <button onClick={leave}>‹ Tables</button>
+   <strong>{title} · {number===-1?'Solo':'T'+number+' · '+seats.length+'/4'}</strong>
+   <strong className="text-amber-300">{balance} coins</strong>
+   <button aria-label="Toggle sound" onClick={()=>mute(!sound)}>{sound?<Volume2 size={18}/>:<VolumeX size={18}/>}</button>
+   <button onClick={()=>{stop();showHelp(true)}}>Help</button>
+   <button onClick={()=>{stop();if(expanded){expand(false);void restore()}else void full()}}>{expanded?'Window':'Fullscreen'}</button>
   </div>
-  {number?<><canvas ref={canvas} aria-label="Tap fish to shoot" className="w-full rounded-2xl border border-cyan-300/50" style={{height:'clamp(370px,62dvh,650px)',background:'url(/reef27.jpg) center/cover',touchAction:'manipulation',cursor:'crosshair'}} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();void fire(e.clientX-r.left,e.clientY-r.top)}}/>
-  <div className="flex flex-wrap gap-3 py-2 text-xs">{seats.map(s=><span key={s.slot} style={{color:colors[s.slot]}}>● {s.name}{s.mine?' (you)':''}</span>)}</div></>:
-  <><h2 className="my-4 text-2xl font-bold">Join a cannon table</h2>
+  <div className="ft-field">
+   <canvas ref={canvas} aria-label="Tap a fish to aim the cannon" onClick={e=>{
+     const el=e.currentTarget,r=el.getBoundingClientRect();
+     const rotated=expanded&&window.matchMedia('(orientation:portrait)').matches;
+     aim(rotated?e.clientY-r.top:e.clientX-r.left,rotated?r.right-e.clientX:e.clientY-r.top)
+   }}/>
+   {note&&<div role="status" className="ft-note">{note}</div>}
+  </div>
+  <div className="ft-bar">
+    <label>Bet <select value={bet} disabled={remaining>0} onChange={e=>{const n=Number(e.target.value);betRef.current=n;setBet(n)}}>{[1,2,5,10,25].map(n=><option key={n}>{n}</option>)}</select></label>
+    <button aria-pressed={locking} onClick={()=>{stop();clearTarget();setLocking(!locking);say(locking?'Tap to fire':'Tap a fish to lock')}}>{locking?locked?'Unlock':'Pick fish':'Lock fish'}</button>
+    <button className="ft-fire" disabled={!locked||remaining>0||balance<bet} onClick={()=>{if(targetRef.current)void shoot(targetRef.current.index)}}>Fire</button>
+    <button className={remaining?'ft-stop':''} disabled={!remaining&&balance<bet} onClick={auto}>{remaining?'Stop · '+remaining:'Auto ×10'}</button>
+    <span>Net {ledger.won-ledger.spent}</span>
+  </div>
+  {help&&<div className="ft-help"><div><strong>Cannon controls</strong>
+   <p>Tap a fish to fire once. Lock fish, tap a target, then use Fire or Auto. Auto fires up to 10 shots at the selected bet. Without a lock it picks available fish. Stop cancels future shots.</p>
+   <p>Each catch pays its multiplier × your bet. The boss takes 16 hits. The finishing shot wins all bets spent on that boss.</p>
+   <p>Spent {ledger.spent} · Won {ledger.won} · Net {ledger.won-ledger.spent}</p>
+   <button onClick={()=>showHelp(false)}>Resume</button></div></div>}
+ </div>:<>
+  <button className="flex gap-1 py-2" onClick={back}><ArrowLeft size={18}/> Lobby</button>
+  <h2 className="my-4 text-2xl font-bold">{title} · Cannon tables</h2>
   <div className="grid gap-3 sm:grid-cols-3">{[1,2,3].map(n=><button key={n} disabled={busy} onClick={()=>join(n)} style={{background:'linear-gradient(transparent,#00102c),url(/reef27.jpg) center/cover'}} className="rounded-2xl border border-sky-300/50 p-5 text-left">
   <strong className="block text-xl">Table {n}</strong><span>{counts[n-1]??'…'} / 4 players</span><span className="mt-4 block font-bold text-yellow-200">Join →</span></button>)}</div>
-  <button className="orb-chip my-4" onClick={solo}>Play solo</button></>}
-  <p role="status" className="text-sm text-yellow-200">{note}</p>
-  <p className="py-2 text-sm text-slate-300">Tap a fish to aim and fire. Each shot costs 1 coin. A catch pays the amount shown. The boss takes 16 hits and the final shot earns 16 coins.</p>
+  <button className="orb-chip my-4" disabled={busy} onClick={()=>join(-1)}>Solo cannon</button> <button disabled={busy} className="orb-chip" onClick={solo}>Classic solo</button>
+  <p role="status" className="text-yellow-200">{note}</p>
+  <p className="text-sm text-slate-300">Open in landscape. Choose 1–25 coins per shot. Tap a fish to fire or use Lock fish to track it.</p>
+ </>}
  </section>
 }

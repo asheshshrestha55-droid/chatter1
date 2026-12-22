@@ -47,7 +47,7 @@ function Water({game,disabled,cast,hook}:{game:string;disabled:boolean;cast:(n:n
 export const gameName=(id?:string)=>games.find(g=>g[0]===(id||'orbit'))?.[1]??'Orbit Slots';
 type Wallet={balance:number;revision:number};
 type Round=Wallet & {spin:null|{id:string;values:number[];win:number;bet:number}};
-type Props={table:(body:object)=>Promise<Reply>;user:string;wallet:Wallet;orbit:()=>void;history:()=>void;logout:()=>void;refresh:()=>void;send:(body:object)=>Promise<Round>;size:string};
+type Props={available:boolean;claimed:boolean;daily:()=>Promise<Wallet & {index:number;prize:number}>;table:(body:object)=>Promise<Reply>;user:string;wallet:Wallet;orbit:()=>void;history:()=>void;logout:()=>void;refresh:()=>void;send:(body:object)=>Promise<Round>;size:string};
 const css=`
 .orb-shell{background:radial-gradient(ellipse at top left,#24214d,transparent 50%),#090c1d;color:white;color-scheme:dark;isolation:isolate}
 .orb-shell button{cursor:pointer;transition:transform .18s,background-color .2s}
@@ -111,6 +111,20 @@ export function OrbitLobby(p:Props){
  const [filter,choose]=useState('All'),[game,select]=useState('');
  const [wallet,setWallet]=useState(p.wallet);
  useEffect(()=>setWallet(p.wallet),[p.wallet.revision,p.wallet.balance]);
+ const [daily,openDaily]=useState(false),[rot,turn]=useState(0),[spinning,spin]=useState(false),[notice,say]=useState('');
+ const [claimed,claim]=useState(p.claimed);
+ useEffect(()=>claim(p.claimed),[p.claimed]);
+ async function collect(){
+   if(spinning||claimed||!p.available)return;
+   spin(true);say('');
+   try{
+    const r=await p.daily();
+    turn(1440-45*r.index);
+    await new Promise(done=>setTimeout(done,2600));
+    setWallet(old=>r.revision>=old.revision?r:old);claim(true);say('You won '+r.prize+' coins!');p.refresh();
+   }catch(e){say((e as Error).message);p.refresh()}
+   finally{spin(false)}
+ }
  const [solo,setSolo]=useState(false);
  const active=games.find(x=>x[0]===game);
  return <div className={'orb-shell overflow-y-auto '+p.size}><style>{css}</style>
@@ -121,6 +135,16 @@ export function OrbitLobby(p:Props){
  {!active&&<><button aria-label="History" className="p-2" onClick={p.history}><History size={20}/></button><button aria-label="Sign out" className="p-2" onClick={p.logout}><LogOut size={20}/></button></>}
  </header>
  {active&&waters.includes(game)&&!solo?<FishingTable game={game} title={active[1]} balance={wallet.balance} back={()=>{select('');p.refresh()}} solo={()=>setSolo(true)} update={r=>setWallet(old=>r.revision>=old.revision?r:old)} request={body=>p.table({...body,revision:wallet.revision})}/>:active?<RoundGame info={active} wallet={wallet} send={p.send} update={setWallet} back={()=>{setSolo(false);select('');p.refresh()}}/>:<>
+ <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300/30 bg-gradient-to-r from-violet-900 to-indigo-950 px-4 py-3">
+ <div><strong className="text-amber-200">Daily wheel</strong><p className="text-xs text-white/80">{claimed?'Claimed · Resets at 00:00 UTC':p.available?'One free spin · Win 1–10 coins':'Paused until your store funds the wheel'}</p></div>
+ <button className="orb-chip" aria-pressed={daily} onClick={()=>{openDaily(!daily);if(!daily)p.refresh()}}>{daily?'Close':'View wheel'}</button></div>
+ {daily&&<div role="dialog" aria-label="Daily wheel" className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/80 p-4"><div className="rounded-3xl bg-indigo-950 p-6 text-center">
+ <h2 className="text-xl font-bold">Daily wheel</h2>
+ <div className="relative mx-auto my-4 w-56 pt-3"><span className="absolute top-0 left-1/2 z-10 -translate-x-1/2 text-2xl text-yellow-200">▼</span>
+ <div className="relative h-56 w-56 rounded-full border-4 border-amber-300" style={{background:'repeating-conic-gradient(from -22.5deg,#a12764 0deg 45deg,#4f379a 45deg 90deg)',transform:'rotate('+rot+'deg)',transition:'transform 2.5s cubic-bezier(.16,.72,.18,1)'}}>{[1,5,2,10,1,3,2,4].map((v,i)=><b key={i} className="absolute inset-0 pt-4 text-xl" style={{transform:'rotate('+45*i+'deg)'}}>{v}</b>)}<span className="absolute inset-0 grid place-items-center text-amber-300"><Coins size={42}/></span></div></div>
+ <p role="status" className="mb-4 max-w-64 text-sm">{notice||(claimed?'Claimed · Resets at 00:00 UTC':!p.available?'Waiting for store funding':'One free spin per UTC day')}</p>
+ <button disabled={spinning||claimed||!p.available} className="orb-chip" aria-pressed="true" onClick={collect}>{spinning?'Spinning…':'Free spin'}</button> <button className="orb-chip" disabled={spinning} onClick={()=>openDaily(false)}>Close</button>
+ </div></div>}
  <h1 className="mt-6 text-3xl font-bold tracking-tight">Game lobby <small className="text-sm font-medium text-amber-200">16 games</small></h1>
  <div className="flex gap-2 overflow-x-auto py-4">{['All',...new Set(games.map(g=>g[2]))].map(c=><button className="orb-chip" aria-pressed={c===filter} key={c} onClick={()=>choose(c)}>{c}</button>)}</div>
  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{order.map(i=>games[i]).filter(g=>filter==='All'||g[2]===filter).map(([id,title,category],i)=>
