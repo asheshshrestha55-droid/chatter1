@@ -5,9 +5,21 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { Express } from 'express';
 
-function registerRelease(app: Express, version: string, digest: string, maxSize: number) {
+export function releaseAssetUrl(tag: string, asset: string) {
+  return 'https://github.com/asheshshrestha55-droid/chatter1/releases/download/' +
+    encodeURIComponent(tag) + '/' + encodeURIComponent(asset);
+}
+
+function registerRelease(
+  app: Express,
+  version: string,
+  digest: string,
+  maxSize: number,
+  tag = 'expo-v' + version,
+  asset = 'Chatter-' + version + '.apk'
+) {
   const file = 'Chatter-' + version + '.apk';
-  const source = 'https://github.com/asheshshrestha55-droid/chatter1/releases/download/expo-v' + version + '/' + file;
+  const source = releaseAssetUrl(tag, asset);
   let pending: Promise<string> | undefined;
 
   async function download() {
@@ -50,8 +62,14 @@ function registerRelease(app: Express, version: string, digest: string, maxSize:
 export function registerInstaller(app: Express) {
   let latest = '';
   // Register signed releases oldest first. Raise minimum only for required upgrades.
-  const publish = (version: string, digest: string, bytes: number) => {
-    registerRelease(app, version, digest, bytes);
+  const publish = (
+    version: string,
+    digest: string,
+    bytes: number,
+    tag?: string,
+    asset?: string
+  ) => {
+    registerRelease(app, version, digest, bytes, tag, asset);
     latest = version;
   };
   publish('0.5.0', '855b4745ff197624bc3ebf958dfa430d22191e9984d50988dc67f20e3a570259', 68860341);
@@ -61,6 +79,15 @@ export function registerInstaller(app: Express) {
   publish('0.10.0', '7f42e7f54b26d1d079962e406bf3223c97efbabf2a8ae9868011ae35eab41662', 69268479);
   publish('0.11.0', '1a8a9918c4654ac436190239a00562233d2c48581c319922ca964caa277e293f', 69269419);
   publish('0.12.0', 'b0794683f85608ba93b50a91fedd9c46a2859a60757136f5ec2f60b615f5dbbc', 69269163);
+  // Current Capacitor APK release. GitHub's published asset is app-release.apk,
+  // under the v1.1.115 tag; the app-facing route keeps a stable Chatter filename.
+  publish(
+    '1.1.115',
+    'c53b1aba9a1d1461d4f8dc7c7f00873cb582a53a57035cf7b535eca075a3eecb',
+    16302665,
+    'v1.1.115',
+    'app-release.apk'
+  );
   app.get('/api/android/version', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({latest, minimum: '0.5.0'});
