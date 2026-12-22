@@ -1,3 +1,4 @@
+import {ChatterGames} from './components/orbitSocial';
 import {Arcade} from './components/Arcade';
 import { SlotsLogin } from './components/SlotsAdmin';
 import {callBusy,setCallBusy} from './callActivity';
@@ -82,12 +83,14 @@ const adminPage = /^\/admin(?:\/slots)?\/?$/.test(window.location.pathname);
 if (adminPage) document.title = location.pathname.includes('/slots') ? 'Slots Admin · Chatter' : 'Chatter Admin';
 
 export default function App() {
+  const [orbit,showOrbit]=useState(false);
+  if(orbit)return <div className="flex h-[100dvh] flex-col bg-slate-950"><button className="self-start p-3 text-white" onClick={()=>showOrbit(false)}>← Chatter</button><Arcade role="player" embedded/></div>;
   if(/^\/slots\/store\/?$/.test(location.pathname))return <Arcade role="store"/>;
   if(/^\/slots\/play\/?$/.test(location.pathname))return <Arcade role="player"/>;
-  return /^\/admin\/slots\/?$/.test(location.pathname) ? <SlotsLogin/> : <ChatterApp/>;
+  return /^\/admin\/slots\/?$/.test(location.pathname) ? <SlotsLogin/> : <ChatterApp openOrbit={()=>showOrbit(true)}/>;
 }
 
-function ChatterApp() {
+function ChatterApp({openOrbit}:{openOrbit:()=>void}) {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -1576,7 +1579,7 @@ function ChatterApp() {
   if (!authToken && !isSessionChecking) {
     return (
       <div className="flex h-full min-h-screen items-center justify-center bg-white dark:bg-[#18191A]">
-        <AuthModal
+        <AuthModal openOrbit={adminPage?undefined:openOrbit}
           initialTab={authModalState.tab}
           prefillIdentifier={authModalState.prefill}
           onClose={() => setAuthModalState((prev) => ({ ...prev, open: true }))}
@@ -1791,7 +1794,10 @@ function ChatterApp() {
         <div className="flex h-full min-w-0 flex-1 flex-col">
           {game==='orbit'?<div className="flex min-h-0 flex-1 flex-col">
             <button className="self-start px-4 py-3 font-semibold text-blue-600" onClick={()=>setGame(null)}>← Games</button>
-            <Arcade role="player" embedded/>
+            <ChatterGames.Provider value={{
+              friends:users.filter(u=>friendRequests.some(r=>r.status==='accepted'&&((r.senderId===currentUser.id&&r.recipientId===u.id)||(r.recipientId===currentUser.id&&r.senderId===u.id)))).map(u=>({id:u.id,name:u.name,online:onlineUserIds.has(u.id)})),
+              invite:handleSendStoryReply,post:text=>handleCreateFeedPost({text,audience:'contacts'})
+            }}><Arcade role="player" embedded/></ChatterGames.Provider>
           </div>:<GamePicker token={authToken ?? ''} game={game} select={setGame}>
           <LudoGame
             currentUser={currentUser}

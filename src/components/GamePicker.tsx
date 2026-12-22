@@ -1,3 +1,4 @@
+import {orbitHeaders,installed} from './orbitNative';
 import { ArrowLeft, ChevronRight, Dices, Zap, Fish, Orbit, Trophy } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Leaderboards } from './Leaderboards';
@@ -33,7 +34,7 @@ export function GamePicker({ game, select, children, token }: {
         const target=frame.current.contentWindow;
         const {nonce,request}=e.data;
         const reply=(wallet:unknown)=>target?.postMessage({type:'wallet',nonce,wallet},location.origin);
-        void fetch('/api/arcade/player/spin',{method:'POST',headers:{'X-Slots-Admin':'1','Content-Type':'application/json'},body:JSON.stringify(request),signal:AbortSignal.timeout(11000)})
+        void fetch('/api/arcade/player/spin',{method:'POST',headers:{...orbitHeaders(),'X-Slots-Admin':'1','Content-Type':'application/json'},body:JSON.stringify(request),signal:AbortSignal.timeout(11000)})
           .then(r=>{if(r.status===401||r.status===403)select(null);return r.ok?r.json():null}).then(reply).catch(()=>reply(null));
         return;
       }
@@ -70,7 +71,7 @@ export function GamePicker({ game, select, children, token }: {
         <strong className="text-slate-900 dark:text-white">{games.find(g => g.id === game)?.name}</strong>
       </div>
       {game === 'ludo' ? children : (
-        <iframe ref={frame} title={games.find(g => g.id === game)?.name} src={game === 'orbit' ? '/api/arcade/player/game' : game === 'lake' ? '/games/drift-lake.html' : '/games/chatter-rush.html'} className="min-h-0 w-full flex-1 border-0 bg-slate-950"
+        <iframe ref={frame} title={games.find(g => g.id === game)?.name} src={game === 'orbit' ? (installed?'/games/orbit-slots.html':'/api/arcade/player/game') : game === 'lake' ? '/games/drift-lake.html' : '/games/chatter-rush.html'} className="min-h-0 w-full flex-1 border-0 bg-slate-950"
           onLoad={event => {
             if(game==='orbit'&&!event.currentTarget.contentDocument?.querySelector('canvas')){select(null);return;}
             event.currentTarget.contentWindow?.focus();

@@ -48,7 +48,7 @@ export default defineConfig(() => {
         },
         workbox: {
           importScripts: ['/sw-push.js'],
-          globIgnores: ['**/orbit-slots.html','**/node_modules/**/*'],
+          globIgnores: ['**/orbit-slots.html','**/orbit-giants.png','**/node_modules/**/*'],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallbackDenylist: [/[?&]chatterRefresh=/, /^\/games\//, /^\/api\//, /^\/uploads\//, /^\/ws$/],
           runtimeCaching: [

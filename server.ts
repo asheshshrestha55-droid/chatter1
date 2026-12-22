@@ -98,7 +98,7 @@ async function startServer() {
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Slots-Admin, X-Orbit-Native');
     }
     if (req.method === 'OPTIONS') {
       res.sendStatus(origin && capacitorOrigins.has(origin) ? 204 : 403);
@@ -680,13 +680,19 @@ async function startServer() {
     }catch{return res.sendStatus(503);}
   });
 
-  const saveArcadeSnapshot=()=>void checkpoint(store.arcadePool()).catch(()=>console.warn('Orbit checkpoint failed'));
+  const saveArcadeSnapshot=()=>void checkpoint(store.arcadePool()).then(async()=>{if(process.env.ORBIT_BACKUP_ENABLED==='true')await (await import('./server/orbitBackup')).backupIfEnabled(store.arcadePool())}).catch(()=>console.warn('Orbit checkpoint failed'));
   saveArcadeSnapshot();
   setInterval(saveArcadeSnapshot,3600000).unref();
   mountArcade(app,store.arcadePool(),hashSecret,verifySecret,(req,res,key,max)=>enforceRateLimit(req,res,key,max,60000));
 
   app.post('/api/games/slots',(_req,res)=>res.status(403).json({error:'Orbit Slots player sign-in required.'}));
   app.get('/games/orbit-slots.html',(_req,res)=>res.redirect('/slots/play'));
+  app.get('/api/arcade/player/ice',async(req,res)=>{
+    const key=nativeOrbitKey(req);
+    if(!key||!await store.arcadePool().query("SELECT 1 FROM arcade_accounts p JOIN arcade_accounts s ON p.parent=s.id WHERE p.enabled AND s.enabled AND p.role='player' AND p.session_digest=$1 AND p.expires>now()",[slotsDigest(key)]).then(r=>r.rows.length).catch(()=>0))return res.sendStatus(401);
+    res.setHeader('Cache-Control','no-store');
+    res.json({iceServers:directRelay??turnIceServers??[]});
+  });
   app.get('/api/arcade/player/game',async(req,res)=>{
     res.setHeader('Cache-Control','private, no-store');
     const key=req.headers.cookie?.match(/(?:^|;\s*)__Secure-orbit_player=([a-f0-9]{64})(?:;|$)/)?.[1];
@@ -712,6 +718,9 @@ async function startServer() {
     } catch { return res.sendStatus(503); }
   });
 
+  function nativeOrbitKey(req:express.Request){
+    return capacitorOrigins.has(req.headers.origin??'')?req.get('Authorization')?.match(/^Orbit ([0-9a-f]{64})$/)?.[1]:req.headers.cookie?.match(/(?:^|;\s*)__Secure-orbit_player=([a-f0-9]{64})(?:;|$)/)?.[1];
+  }
   app.get('/api/turn/ice-servers', (req, res) => {
     const claims = authenticateRequest(req);
     if (!claims) {

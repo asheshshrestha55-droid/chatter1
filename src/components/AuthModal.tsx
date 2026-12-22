@@ -5,6 +5,7 @@ import type { UserProfile } from '../shared/types';
 export type AuthModalTab = 'signin' | 'register' | 'reset';
 
 interface AuthModalProps {
+  openOrbit?:()=>void;
   initialTab?: AuthModalTab;
   prefillIdentifier?: string;
   onClose: () => void;
@@ -12,6 +13,7 @@ interface AuthModalProps {
 }
 
 export function AuthModal({
+  openOrbit,
   initialTab = 'register',
   prefillIdentifier = '',
   onClose,
@@ -287,6 +289,7 @@ export function AuthModal({
           >
             {/^\/admin(?:\/slots)?\/?$/.test(window.location.pathname) ? (location.pathname.includes('/slots')?'Slots Admin':'Chatter Admin') : 'Chatter Account'}
           </h2>
+          {openOrbit&&<button type="button" onClick={openOrbit} className="rounded-xl bg-indigo-700 px-3 py-2 text-sm font-bold text-white">Orbit Games</button>}
           <button
             type="button"
             onClick={onClose}

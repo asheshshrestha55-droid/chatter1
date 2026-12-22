@@ -1,3 +1,5 @@
+import {Club} from './OrbitClub';
+import {FreeArcade} from './FreeArcade';
 import {FishingTable,type Reply} from './FishingTable';
 import {useEffect,useRef,useState} from 'react';
 import {ArrowLeft,Coins,History,LogOut,Volume2,VolumeX,Play} from 'lucide-react';
@@ -49,7 +51,7 @@ function Water({game,disabled,cast,hook}:{game:string;disabled:boolean;cast:(n:n
 export const gameName=(id?:string)=>games.find(g=>g[0]===(id||'orbit'))?.[1]??'Orbit Slots';
 type Wallet={balance:number;revision:number};
 type Round=Wallet & {spin:null|{id:string;values:number[];win:number;bet:number}};
-type Props={expires?:string;timer:(minutes:number)=>Promise<void>;profile:()=>Promise<Record<string,number>>;available:boolean;claimed:boolean;daily:()=>Promise<Wallet & {index:number;prize:number}>;table:(body:object)=>Promise<Reply>;user:string;wallet:Wallet;orbit:()=>void;history:()=>void;logout:()=>void;refresh:()=>void;send:(body:object)=>Promise<Round>;size:string};
+type Props={query:(body:object)=>Promise<any>;expires?:string;timer:(minutes:number)=>Promise<void>;profile:()=>Promise<Record<string,number>>;available:boolean;claimed:boolean;daily:()=>Promise<Wallet & {index:number;prize:number}>;table:(body:object)=>Promise<Reply>;user:string;wallet:Wallet;orbit:()=>void;history:()=>void;logout:()=>void;refresh:()=>void;send:(body:object)=>Promise<Round>;size:string};
 const css=`
 .orb-shell{background:radial-gradient(ellipse at top left,#24214d,transparent 50%),#090c1d;color:white;color-scheme:dark;isolation:isolate}
 .orb-shell button{cursor:pointer;transition:transform .18s,background-color .2s}
@@ -157,6 +159,8 @@ export function OrbitLobby(p:Props){
    finally{spin(false)}
  }
  const [solo,setSolo]=useState(false);
+ const [panel,openPanel]=useState('');
+ if(panel)return <div className={'orb-shell overflow-y-auto px-4 '+p.size}><style>{css}</style>{panel==='club'?<Club query={p.query} back={()=>openPanel('')}/>:<FreeArcade back={()=>openPanel('')}/>}</div>;
  const active=games.find(x=>x[0]===game);
  return <div className={'orb-shell overflow-y-auto '+p.size}><style>{css}</style>
  <div className="mx-auto max-w-6xl px-4 pb-8 sm:px-7">
@@ -195,6 +199,7 @@ export function OrbitLobby(p:Props){
  <button disabled={spinning||claimed||!p.available} className="orb-chip" aria-pressed="true" onClick={collect}>{spinning?'Spinning…':'Free spin'}</button> <button className="orb-chip" disabled={spinning} onClick={()=>openDaily(false)}>Close</button>
  </div></div>}
  <h1 className="mt-6 text-3xl font-bold tracking-tight">Game lobby <small className="text-sm font-medium text-amber-200">18 games</small></h1>
+ <div className="my-3 flex flex-wrap gap-2"><button className="orb-chip" onClick={()=>openPanel('club')}>Clubs &amp; Reef Sprint</button><button className="orb-chip" onClick={()=>openPanel('free')}>Free arcade</button></div>
  <div className="flex gap-2 overflow-x-auto py-4">{['All','Favorites','Recent',...new Set(games.map(g=>g[2]))].map(c=><button className="orb-chip" aria-pressed={c===filter} key={c} onClick={()=>choose(c)}>{c}</button>)}</div>
  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{(filter==='Recent'?recent.map(id=>games.find(g=>g[0]===id)!).filter(Boolean):order.map(i=>games[i]).filter(g=>filter==='Favorites'?favorites.includes(g[0]):filter==='All'||g[2]===filter)).map(([id,title,category],i)=>
  <div key={id} className="relative"><button className="orb-tile w-full" onClick={()=>openGame(id)} style={{animationDelay:-i*.6+'s'}}>

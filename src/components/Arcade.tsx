@@ -1,3 +1,5 @@
+import {Monitor} from './OrbitClub';
+import {orbitHeaders,rememberOrbit,installed} from './orbitNative';
 import {Reports,Presence,AccessSettings} from './OrbitReports';
 import {OrbitLobby,gameName} from './OrbitLobby';
 import {useState,useEffect} from 'react';
@@ -18,10 +20,17 @@ export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super
  const title=owner?'Super Admin':player?'Player':'Store';
  const path=owner?'/api/slots-admin/':'/api/arcade/'+role+'/';
  async function call(op:string,body:object){
-   const r=await fetch(path+op,{method:'POST',headers:{'X-Slots-Admin':'1','Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+   const r=await fetch(path+op,{method:'POST',headers:{...(player?orbitHeaders():{}),'X-Slots-Admin':'1','Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
    if(!r.ok){
-    if(r.status===401||r.status===403){start(false);set(null);open(null);if(owner)exit?.();}
+    if(r.status===401||r.status===403){if(player)rememberOrbit();start(false);set(null);open(null);if(owner)exit?.();}
     throw Error((await r.json().catch(()=>null))?.error??(r.status===429?'Wait a minute before retrying.':op==='login'?'Check your username, password and account status.':'Please sign in again.'));
+   }
+   if(player&&op==='logout')rememberOrbit();
+   if(installed&&player&&op==='login'){
+     if(r.status!==200)throw Error('Please update Orbit before signing in.');
+     const {session}=await r.json();
+     if(!session)throw Error('Missing player session. Please sign in again.');
+     rememberOrbit(session);return null;
    }
    return r.status===204?null:r.json();
  }
@@ -57,10 +66,10 @@ export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super
  <button disabled={busy} className={btn+' w-full'}>Sign in</button></>}
  {msg!=='Sign in again'&&<p role="alert">{msg}</p>}</form></main>;
  if(play&&player)return <div className={'flex flex-col '+size}><GamePicker token="" game="orbit" select={()=>{start(false);void run()}}>{null}</GamePicker></div>;
- if(player&&tab==='Lobby')return <OrbitLobby expires={data.expires} timer={async minutes=>{const r=await call('console',{action:'timer',minutes});set(d=>d?{...d,expires:r.expires}:null)}} profile={()=>call('console',{action:'profile'})} claimed={data.claimed} available={data.available} daily={()=>call('console',{action:'daily'})} table={body=>call('table',body)} user={data.username} size={size} wallet={data} orbit={()=>start(true)} history={()=>{change('History');void run()}} logout={()=>void run('logout',{})} refresh={()=>void run()} send={body=>call('spin',body)}/>;
+ if(player&&tab==='Lobby')return <OrbitLobby query={body=>call("console",body)} expires={data.expires} timer={async minutes=>{const r=await call('console',{action:'timer',minutes});set(d=>d?{...d,expires:r.expires}:null)}} profile={()=>call('console',{action:'profile'})} claimed={data.claimed} available={data.available} daily={()=>call('console',{action:'daily'})} table={body=>call('table',body)} user={data.username} size={size} wallet={data} orbit={()=>start(true)} history={()=>{change('History');void run()}} logout={()=>void run('logout',{})} refresh={()=>void run()} send={body=>call('spin',body)}/>;
  const list=data.accounts.filter(x=>(x.username+' '+x.id).includes(search.toLowerCase())).sort((a,b)=>sort==='Balance'?b.balance-a.balance:sort==='Username'?a.username.localeCompare(b.username):b.id-a.id);
  const actions=dialog?.action??'';
- const tabs=player?['Lobby','History','Spins','Reports']:['Accounts','Reports','Online',...(owner?['Security']:[]),'History','Recharges','Redemptions','Spins',...(owner?['Generated']:[])];
+ const tabs=player?['Lobby','History','Spins','Reports']:['Accounts','Reports','Online',...(owner?['Security','Monitor']:[]),'History','Recharges','Redemptions','Spins',...(owner?['Generated']:[])];
  const filter:Record<string,string>={Recharges:'recharge',Redemptions:'redeem',Spins:'spin',Generated:'generate'};
  return <main className={'flex flex-col overflow-auto bg-slate-100 text-sm text-slate-900 '+size}>
  <header className="flex flex-wrap items-center gap-4 bg-slate-950 px-5 py-4 text-white"><strong className="mr-auto text-lg">Orbit Slots</strong><span>{data.username} · {title}</span><strong className="text-amber-300">{data.balance.toLocaleString()} coins</strong><button disabled={busy} onClick={()=>exit?exit():run('logout',{})}>Sign out</button></header>
@@ -76,7 +85,7 @@ export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super
  {!player&&<a className="inline-block font-semibold text-blue-700" href={owner?'/slots/store':'/slots/play'} target="_blank" rel="noopener noreferrer">Open {child} sign-in ↗</a>}
  {msg&&<p role="status" className="rounded-lg bg-white p-3">{msg}</p>}
  {!owner&&!player&&<div className="flex flex-wrap items-center gap-3 rounded-xl bg-indigo-950 p-4 text-white"><strong>Daily wheel · {data.pool} coins</strong><span>{data.pool<10?'Paused · 10 coins required':'Active'}</span><button disabled={busy||!data.balance} className={btn} onClick={()=>open({action:'fund',target:data})}>Fund wheel</button><button className={btn} disabled={busy||!data.pool} onClick={()=>open({action:'returnPool',target:data})}>Return to balance</button><small className="w-full">Players get one free spin per UTC day. Prizes of 1–10 coins come only from this pool.</small></div>}
- {tab==='Reports'?<Reports query={body=>call('console',body)}/>:tab==='Online'?<Presence query={body=>call('console',body)}/>:tab==='Security'&&owner?<AccessSettings checkpoint={data.checkpoint} query={body=>call('security',body)}/>:tab==='Accounts'?<>
+ {tab==='Monitor'?<Monitor query={body=>call('console',body)}/>:tab==='Reports'?<Reports query={body=>call('console',body)}/>:tab==='Online'?<Presence query={body=>call('console',body)}/>:tab==='Security'&&owner?<AccessSettings checkpoint={data.checkpoint} query={body=>call('security',body)}/>:tab==='Accounts'?<>
  <div className="flex flex-wrap gap-2"><input className={input} placeholder="Search username or ID" value={search} onChange={e=>{find(e.target.value);go(0)}}/><select className={input} aria-label="Sort accounts" value={sort} onChange={e=>{order(e.target.value);go(0)}}>{['Newest','Balance','Username'].map(x=><option key={x}>{x}</option>)}</select><button onClick={()=>{go(0);find('');order('Newest')}}>Reset</button></div>
  <div className="overflow-auto rounded-xl bg-white shadow-sm"><table className="w-full"><thead className="bg-slate-200"><tr>{['Actions','Status','ID','Account','Coins','Registered'].map(x=><th className={cell} key={x}>{x}</th>)}</tr></thead>
  <tbody>{list.slice(page*20,page*20+20).map(x=><tr key={x.id} className="border-t border-slate-100">

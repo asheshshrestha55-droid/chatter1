@@ -23,6 +23,10 @@ export async function initArcade(pool:Pool){
     CREATE INDEX IF NOT EXISTS arcade_event_date ON arcade_events(created,target);
     CREATE TABLE IF NOT EXISTS arcade_checkpoints(day date PRIMARY KEY, saved timestamptz DEFAULT now(), accounts jsonb, rooms jsonb, event_id bigint);
     CREATE TABLE IF NOT EXISTS arcade_event_copy (LIKE arcade_events INCLUDING INDEXES);
+    CREATE TABLE IF NOT EXISTS orbit_reports(id bigserial PRIMARY KEY,created timestamptz DEFAULT now(),reporter int,subject int,room text,reason text);
+    CREATE TABLE IF NOT EXISTS orbit_scores(player int REFERENCES arcade_accounts(id), week date, game text, score int, PRIMARY KEY(player,week,game));
+    CREATE TABLE IF NOT EXISTS orbit_clubs(code text PRIMARY KEY,name text,owner int REFERENCES arcade_accounts(id));
+    ALTER TABLE arcade_accounts ADD COLUMN IF NOT EXISTS club text REFERENCES orbit_clubs(code);
     CREATE TABLE IF NOT EXISTS arcade_tables(room text PRIMARY KEY,state jsonb NOT NULL);
     CREATE INDEX IF NOT EXISTS arcade_actor ON arcade_events(actor,id DESC)`);
 }
@@ -42,18 +46,21 @@ const digest=(s:string)=>crypto.createHash('sha256').update(s).digest('hex');
 const fields='id,username,role,parent,balance,revision,enabled,created';
 class Invalid extends Error {}
 export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify:(s:string,h:string)=>boolean,limit:(req:Request,res:Response,key:string,n:number)=>boolean){
+  const native=(req:Request)=>req.get('X-Orbit-Native')==='1'&&['https://localhost','capacitor://localhost'].includes(req.get('Origin')??'');
+  const bearer=(req:Request)=>req.get('Authorization')?.match(/^Orbit ([0-9a-f]{64})$/)?.[1];
   const tables=['reef','shark','marlin','koi'];
-  type Seat={id:number;name:string;slot:number;seen:number;last:number};
+  const peers=new Map<string,Map<number,Response>>();
+  type Seat={voice?:boolean;id:number;name:string;slot:number;seen:number;last:number};
   type Sea={message?:{name:string;text:string;at:number};freezeUntil?:number;frozenMs?:number;seats:Seat[];version:number;fish:{life:number;hp:number;spawn:number;pot?:number}[];shots:{id:string;name:string;slot:number;when:number;index:number;win:number}[]};
   const life=()=>({life:0,hp:1,spawn:0});
   const fresh=():Sea=>({version:0,seats:[],fish:Array.from({length:9},(_,i)=>({...life(),hp:i===8?16:1})),shots:[]});
   const viewers=new Map<string,Set<(sea:Sea)=>void>>();
   const snapshot=(sea:Sea,id:number)=>({now:Date.now(),message:sea.message,freezeUntil:sea.freezeUntil,frozenMs:sea.frozenMs,version:sea.version,fish:sea.fish,shots:sea.shots,
-    seats:sea.seats.filter(s=>Date.now()-s.seen<24000).map(s=>({slot:s.slot,name:s.name,mine:s.id===id}))});
+    seats:sea.seats.filter(s=>Date.now()-s.seen<24000).map(s=>({voice:s.voice,slot:s.slot,name:s.name,mine:s.id===id}))});
   app.get('/api/arcade/player/live/:room',async(req,res)=>{
     const room=req.params.room;
-    const secret=req.headers.cookie?.match(/(?:^|;\s*)__Secure-orbit_player=([a-f0-9]{64})(?:;|$)/)?.[1];
-    if(!secret||!/^(reef|shark|marlin|koi)-[123]$/.test(room))return res.sendStatus(403);
+    const secret=native(req)?bearer(req):req.headers.cookie?.match(/(?:^|;\s*)__Secure-orbit_player=([a-f0-9]{64})(?:;|$)/)?.[1];
+    if(!secret||!/^(reef|shark|marlin|koi)-(?:[123]|[a-f0-9]{12})$/.test(room))return res.sendStatus(403);
     let id=-1,checking=false,closed=false;
     const watchers=viewers.get(room)??new Set<(sea:Sea)=>void>();
     viewers.set(room,watchers);
@@ -74,6 +81,8 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
         if(!row||!snapshot(row.state,row.id).seats.some(s=>s.mine)){res.status(403).end();return;}
         if(id<0){
           id=row.id;
+          if(!peers.has(room))peers.set(room,new Map());
+          peers.get(room)?.set(id,res);
           res.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform','X-Accel-Buffering':'no'});
           res.flushHeaders();watchers.add(push);
         }
@@ -81,7 +90,7 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
       }catch{res.end()}finally{checking=false}
     }
     const timer=setInterval(check,7000);
-    res.on('close',()=>{closed=true;clearInterval(timer);watchers.delete(push)});
+    res.on('close',()=>{closed=true;clearInterval(timer);watchers.delete(push);if(peers.get(room)?.get(id)===res)peers.get(room)?.delete(id);if(!watchers.size){viewers.delete(room);peers.delete(room)}});
     await check();
   });
   // The existing /api/slots-admin middleware authenticates the owner before this route.
@@ -97,7 +106,7 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
     const b=req.body??{};
     const name='__Secure-orbit_'+role;
     const opts={secure:true,httpOnly:true,sameSite:'strict' as const,path:'/api/arcade/'+role};
-    const key=req.headers.cookie?.split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1);
+    const key=role==='player'&&native(req)?bearer(req):req.headers.cookie?.split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1);
     const session=digest(key||'');
     const user=typeof b.username==='string'?b.username.trim().toLowerCase():'';
     const validPassword=typeof b.password==='string'&&b.password.length>=8&&b.password.length<=128;
@@ -113,6 +122,7 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
         const ok=await one(`UPDATE arcade_accounts SET session_digest=$1,expires=now()+interval '8 hours'
           WHERE id=$2 AND enabled AND password_hash=$3 AND EXISTS(SELECT 1 FROM arcade_accounts WHERE id=$4 AND enabled) RETURNING id`,[digest(secret),row.id,row.password_hash,row.parent]);
         if(!ok)return res.sendStatus(401);
+        if(role==='player'&&native(req))return res.json({session:secret});
         res.cookie(name,secret,{...opts,maxAge:28800000});
         return res.sendStatus(204);
       }
@@ -139,6 +149,49 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
       const checkLimit=async(n:number)=>{
         if(me.daily_limit&&n+await spent()>me.daily_limit)throw new Invalid('Daily limit reached. Resets at 00:00 UTC.');
       };
+      if(action==='monitor'&&role==='super'){
+        const recent=" FROM arcade_events WHERE created>now()-interval '24 hours' ";
+        const alerts=(await db.query("SELECT actor,date_trunc('minute',created) AS minute,count(*) AS changes"+recent+"AND kind IN ('password','enable','disable','create','generate','redeem','recharge') GROUP BY 1,2 HAVING count(*)>=5 ORDER BY 2 DESC LIMIT 40")).rows;
+        const activity=(await db.query("SELECT kind,count(*) AS events"+recent+"GROUP BY 1")).rows;
+        const reports=(await db.query('SELECT * FROM orbit_reports ORDER BY id DESC LIMIT 60')).rows;
+        return await done({alerts,activity,reports});
+      }
+      if(action==='community'&&role==='player'){
+        const week="date_trunc('week',now() AT TIME ZONE 'UTC')::date";
+        if(b.cmd==='start'||b.cmd==='hit'){
+          const now=Date.now();
+          const round=b.cmd==='start'?{turn:0,points:0,start:now,last:now}:me.preferences?.sprint;
+          if(!round||round.turn>=15||now-round.start>45000)throw new Invalid('Sprint ended. Start again.');
+          if(b.cmd==='hit'){
+            if(b.turn!==round.turn||![0,1,2].includes(b.lane))throw new Invalid('Try again.');
+            if(round.lane===b.lane)round.points+=Math.max(10,100-Math.floor((now-round.last)/25));
+            round.turn++;
+          }
+          round.last=now;round.lane=crypto.randomInt(3);
+          await db.query("UPDATE arcade_accounts SET preferences=$1 WHERE id=$2",[{...me.preferences,sprint:round},me.id]);
+          if(round.turn===15)await db.query("INSERT INTO orbit_scores VALUES($1,"+week+",'sprint',$2) ON CONFLICT(player,week,game) DO UPDATE SET score=greatest(orbit_scores.score,excluded.score)",[me.id,round.points]);
+          return await done({round});
+        }
+        if(b.cmd==='leave')me.club=null;
+        if(!me.club&&b.cmd==='create'){
+          if(typeof b.name!=='string'||!/^[-\p{L}\p{N} ]{3,24}$/u.test(b.name.trim()))throw new Invalid('Use 3–24 letters, spaces or numbers.');
+          me.club=crypto.randomBytes(6).toString('hex');
+          await db.query("INSERT INTO orbit_clubs VALUES($1,$2,$3)",[me.club,b.name.trim(),me.id]);
+        }
+        if(!me.club&&b.cmd==='join'){
+          if(typeof b.code!=='string'||!await one("SELECT code FROM orbit_clubs WHERE code=$1",[b.code]))throw new Invalid('Check the invitation code.');
+          me.club=b.code;
+        }
+        if(b.cmd)await db.query('UPDATE arcade_accounts SET club=$1 WHERE id=$2',[me.club,me.id]);
+        const base=" FROM arcade_accounts a LEFT JOIN orbit_scores s ON s.player=a.id AND s.week="+week+" AND s.game='sprint' ";
+        const club=await one("SELECT name,code FROM orbit_clubs WHERE code=$1",[me.club]);
+        const members=club?(await db.query("SELECT username,coalesce(score,0) score,(seen_at>now()-interval '90 seconds' AND session_digest IS NOT NULL AND expires>now()) AS online"+base+"WHERE enabled AND club=$1 ORDER BY 2 DESC",[me.club])).rows:[];
+        const teams=(await db.query("SELECT c.name,sum(score) score"+base+"JOIN orbit_clubs c ON a.club=c.code WHERE enabled AND score IS NOT NULL GROUP BY c.code,c.name ORDER BY 2 DESC LIMIT 10")).rows;
+        const leaders=(await db.query("SELECT username,score"+base+"WHERE enabled AND score IS NOT NULL ORDER BY score DESC,a.id LIMIT 10")).rows;
+        const awards=await one("SELECT coalesce(sum(score),0) xp FROM orbit_scores WHERE player=$1",[me.id]);
+        const catches=(await db.query("SELECT DISTINCT spin->>'game' game,(spin->>'index')::int species FROM arcade_events WHERE target=$1 AND kind='spin' AND spin ? 'index' AND (spin->>'win')::int>0",[me.id])).rows;
+        return await done({members,club,teams,leaders,awards,catches});
+      }
       if(action==='timer'){
         if(role!=='player'||![15,30,60,120].includes(b.minutes))throw new Invalid('Choose a session duration.');
         const row=await one("UPDATE arcade_accounts SET expires=least(expires,now()+$1::int*interval '1 minute') WHERE id=$2 RETURNING expires",[b.minutes,me.id]);
@@ -215,21 +268,41 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
             return row?snapshot(row.state,me.id).seats.length:0;
           })});
         }
-        if(![-1,1,2,3].includes(number)||!['join','leave','pulse','fire','signal','freeze'].includes(cmd))throw new Invalid('Invalid table');
+        const privateRoom=typeof number==='string'&&/^[a-f0-9]{12}$/.test(number);
+        if(!privateRoom&&![-1,1,2,3].includes(number)||!['join','leave','pulse','fire','signal','freeze','voice','rtc','report','watch'].includes(cmd))throw new Invalid('Invalid table');
         const room=number===-1?game+'-solo-'+me.id:game+'-'+number;
+        if(cmd==='watch'){
+          if(privateRoom||number===-1)throw new Invalid('Choose a public table.');
+          const row=await one('SELECT state FROM arcade_tables WHERE room=$1',[room]);
+          return await done({view:snapshot(row?.state??fresh(),me.id),balance:me.balance,revision:me.revision});
+        }
         await db.query('INSERT INTO arcade_tables(room,state) VALUES($1,$2) ON CONFLICT DO NOTHING',[room,fresh()]);
         const sea:Sea=(await one('SELECT state FROM arcade_tables WHERE room=$1 FOR UPDATE',[room])).state;
         const now=Date.now();
         sea.seats=sea.seats.filter(s=>now-s.seen<24000);
         let seat=sea.seats.find(s=>s.id===me.id);
         if(cmd==='join'&&!seat){
-          const slot=[0,1,2,3].find(i=>!sea.seats.some(s=>s.slot===i));
+          const slot=[0,1,2,3,4,5].find(i=>!sea.seats.some(s=>s.slot===i));
           if(slot===undefined)throw new Invalid('Table full. Choose another table.');
           seat={slot,name:me.username,id:me.id,last:0,seen:now};sea.seats.push(seat);
         }
         if(cmd==='leave')sea.seats=sea.seats.filter(s=>s.id!==me.id);
         else if(!seat)throw new Invalid('Seat expired. Rejoin the table.');
         else seat.seen=now;
+        if(seat&&cmd==='voice')seat.voice=b.enabled===true;
+        if(seat&&(cmd==='rtc'||cmd==='report')){
+          const other=sea.seats.find(s=>s.name===b.to&&s.id!==me.id);
+          if(!other)throw new Invalid('Player has left.');
+          if(cmd==='report'){
+            if(!limit(req,res,'orbit:report',6)){await db.query('ROLLBACK');return}
+            await db.query("INSERT INTO orbit_reports(reporter,subject,room,reason) VALUES($1,$2,$3,'Table conduct')",[me.id,other.id,game]);
+          }else{
+            const desc=b.desc;
+            if(!seat.voice||!other.voice||!['offer','answer'].includes(desc?.type)||typeof desc.sdp!=='string'||desc.sdp.length>32000)throw new Invalid('Voice unavailable.');
+            peers.get(room)?.get(other.id)?.write('data: '+JSON.stringify({rtc:{from:me.username,desc:{type:desc.type,sdp:desc.sdp}}})+'\n\n');
+          }
+          return await done({ok:true});
+        }
         if(cmd==='signal'&&seat){
           if(!['Nice catch!','Hello!','Boss!','Help!','Thanks!','👍','🔥','🎉'].includes(b.text))throw new Invalid('Choose a quick message.');
           if(now-(sea.message?.at??0)<1200)throw new Invalid('Wait a moment.');
