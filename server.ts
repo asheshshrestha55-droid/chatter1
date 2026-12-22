@@ -1,3 +1,4 @@
+import {mountArcade} from './server/arcade.ts';
 import { standings, startOfWeek } from './server/standings.ts';
 import { registerInstaller } from './server/androidInstaller.ts';
 import {readRules, rollDice, movePiece} from './src/shared/ludoRules.ts';
@@ -664,50 +665,11 @@ async function startServer() {
       const active=!!secret&&await store.slotsSession(digest);
       if(req.path==='/status')return res.json({active,configured:!!await store.slotsAccount()});
       if(!active)return res.sendStatus(403);
-      if(req.path==='/players')return res.json(store.getSnapshot().users.map(({id,name,username})=>({id,name,username})));
       next();
     }catch{return res.sendStatus(503);}
   });
 
-  app.post('/api/slots-admin/reset/:id',async(req,res)=>{
-    if(!enforceRateLimit(req,res,'slots:reset',4,300000))return;
-    const user=store.getSnapshot().users.find(u=>u.id===req.params.id);
-    if(!user||user.appRole==='admin'||!user.emailVerified)return res.sendStatus(400);
-    const code=String(crypto.randomInt(100000,1000000));
-    user.resetCodeHash=hashSecret(code);
-    user.resetCodeExpiresAt=Date.now()+900000;
-    store.persist();
-    try{
-      const delivery=await sendVerificationOrResetEmail({to:user.email,subject:'Your Chatter password reset code',purpose:'reset',code,recipientName:user.name});
-      if(!delivery.delivered)return res.sendStatus(503);
-      recordAuditLog('slots-admin','user:reset_code_issued',user.username,'Reset email requested by Slots Admin');
-      store.persist();
-      return res.sendStatus(204);
-    }catch{return res.sendStatus(503);}
-  });
-
-  app.post('/api/slots-admin/wallet/:id',async(req,res)=>{
-    res.setHeader('Cache-Control','no-store');
-
-    const target=store.getSnapshot().users.find(u=>u.id===req.params.id);
-    if(!target)return res.sendStatus(404);
-    const {action,amount,note,revision,before=Number.MAX_SAFE_INTEGER,spins=false}=req.body??{};
-    if(!['read','credit','redeem'].includes(action)||!Number.isSafeInteger(before)||before<1||typeof spins!=='boolean')return res.sendStatus(400);
-    if(action!=='read'){
-      if(!enforceRateLimit(req,res,'admin:slots',30,60000))return;
-      if(!Number.isSafeInteger(amount)||amount<1||!Number.isSafeInteger(revision)||revision<0||
-        typeof note!=='string'||!note.trim()||note.length>160)return res.sendStatus(400);
-    }
-    try{
-      const board=standings(await store.gameStandings(),startOfWeek(new Date()),target.id,new Map(),Infinity);
-      if(action!=='read'){
-        const ok=await store.adjustSlots(target.id,board.earned,revision,action==='credit'?amount:-amount,'slots-admin',note.trim());
-        return res.sendStatus(ok?204:409);
-      }
-      const wallet=await store.spinWallet(target.id,board.earned);
-      return res.json({...wallet,earned:board.earned,awards:board.history,...await store.slotRecords(target.id,before,spins)});
-    }catch{return res.sendStatus(503);}
-  });
+  mountArcade(app,store.arcadePool(),hashSecret,verifySecret,(req,res,key,max)=>enforceRateLimit(req,res,key,max,60000));
 
   app.post('/api/games/slots',async(req,res)=>{
     const claims=authenticateRequest(req);

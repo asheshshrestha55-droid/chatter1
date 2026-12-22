@@ -33,7 +33,7 @@ export function GamePicker({ game, select, children, token }: {
         const target=frame.current.contentWindow;
         const {nonce,request}=e.data;
         const reply=(wallet:unknown)=>target?.postMessage({type:'wallet',nonce,wallet},location.origin);
-        void fetch('/api/games/slots',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(request),signal:AbortSignal.timeout(11000)})
+        void fetch(location.pathname.replace(/\/$/,'')==='/slots/play'?'/api/arcade/player/spin':'/api/games/slots',{method:'POST',headers:{...(token?{Authorization:'Bearer '+token}:{'X-Slots-Admin':'1'}),'Content-Type':'application/json'},body:JSON.stringify(request),signal:AbortSignal.timeout(11000)})
           .then(r=>r.ok?r.json():null).then(reply).catch(()=>reply(null));
         return;
       }

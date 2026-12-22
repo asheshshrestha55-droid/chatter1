@@ -1,3 +1,4 @@
+import {initArcade} from './arcade.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -238,6 +239,7 @@ export class MessengerStore {
       await pool.query(`CREATE TABLE IF NOT EXISTS chatter_slots_admin (
         singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), email text NOT NULL, password_hash text NOT NULL,
         session_digest text, expires_at timestamptz)`);
+      await initArcade(pool);
       const fcmResult = await pool.query<{ token: string; user_id: string; platform: string; created_at: string; updated_at: string }>('SELECT token, user_id, platform, created_at, updated_at FROM chatter_fcm_tokens');
       const fcmTokens: StoredFcmToken[] = fcmResult.rows.map((row) => ({ token: row.token, userId: row.user_id, platform: row.platform==='android-calls'?'android-calls':'android', createdAt: Number(row.created_at), updatedAt: Number(row.updated_at) }));
       const cleaned = removeBundledDemoRecords(data);
@@ -292,6 +294,7 @@ export class MessengerStore {
     return {balance:earned+Number(row?.delta??0),revision:Number(row?.revision??0),spin:request&&row?.last_id===request.id?row.last_spin:null};
   }
 
+  public arcadePool(){return this.pool;}
   public async slotsAccount(){
     return (await this.pool.query<{email:string;password_hash:string}>('SELECT email,password_hash FROM chatter_slots_admin WHERE singleton')).rows[0];
   }

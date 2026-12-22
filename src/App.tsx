@@ -1,3 +1,4 @@
+import {Arcade} from './components/Arcade';
 import { SlotsLogin } from './components/SlotsAdmin';
 import {callBusy,setCallBusy} from './callActivity';
 import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
@@ -81,6 +82,8 @@ const adminPage = /^\/admin(?:\/slots)?\/?$/.test(window.location.pathname);
 if (adminPage) document.title = location.pathname.includes('/slots') ? 'Slots Admin · Chatter' : 'Chatter Admin';
 
 export default function App() {
+  if(/^\/slots\/store\/?$/.test(location.pathname))return <Arcade role="store"/>;
+  if(/^\/slots\/play\/?$/.test(location.pathname))return <Arcade role="player"/>;
   return /^\/admin\/slots\/?$/.test(location.pathname) ? <SlotsLogin/> : <ChatterApp/>;
 }
 

@@ -1,0 +1,135 @@
+import type {Pool} from 'pg';
+import type {Express,Request,Response} from 'express';
+import crypto from 'node:crypto';
+
+export async function initArcade(pool:Pool){
+  await pool.query(`CREATE TABLE IF NOT EXISTS arcade_accounts(
+    id serial PRIMARY KEY, parent int REFERENCES arcade_accounts(id), username text UNIQUE NOT NULL,
+    role text NOT NULL CHECK(role IN ('super','store','player')), password_hash text,
+    enabled boolean NOT NULL DEFAULT true, balance int NOT NULL DEFAULT 0 CHECK(balance>=0),
+    revision int NOT NULL DEFAULT 0, session_digest text, expires timestamptz,
+    created timestamptz DEFAULT now(), last_spin jsonb);
+    INSERT INTO arcade_accounts(id,username,role) VALUES(0,'super','super') ON CONFLICT DO NOTHING;
+    CREATE INDEX IF NOT EXISTS arcade_parent ON arcade_accounts(parent);
+    CREATE TABLE IF NOT EXISTS arcade_events(
+      id bigserial PRIMARY KEY, actor int REFERENCES arcade_accounts(id), target int REFERENCES arcade_accounts(id),
+      kind text NOT NULL, amount int NOT NULL, balance int NOT NULL, actor_balance int NOT NULL,
+      created timestamptz DEFAULT now(), spin jsonb);
+    CREATE INDEX IF NOT EXISTS arcade_target ON arcade_events(target,id DESC);
+    CREATE INDEX IF NOT EXISTS arcade_actor ON arcade_events(actor,id DESC)`);
+}
+const digest=(s:string)=>crypto.createHash('sha256').update(s).digest('hex');
+const fields='id,username,role,parent,balance,revision,enabled,created';
+class Invalid extends Error {}
+export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify:(s:string,h:string)=>boolean,limit:(req:Request,res:Response,key:string,n:number)=>boolean){
+  // The existing /api/slots-admin middleware authenticates the owner before this route.
+  app.post('/api/slots-admin/console',(req,res)=>run(req,res,'super','console'));
+  app.post('/api/arcade/:role/:op',(req,res)=>{
+    const {role,op}=req.params;
+    if(role!=='store'&&role!=='player')return res.sendStatus(403);
+    return run(req,res,role,op);
+  });
+  async function run(req:Request,res:Response,role:string,op:string){
+    res.setHeader('Cache-Control','no-store');
+    if(req.get('X-Slots-Admin')!=='1')return res.sendStatus(403);
+    const b=req.body??{};
+    const name='__Secure-orbit_'+role;
+    const opts={secure:true,httpOnly:true,sameSite:'strict' as const,path:'/api/arcade/'+role};
+    const key=req.headers.cookie?.split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1);
+    const session=digest(key||'');
+    const user=typeof b.username==='string'?b.username.trim().toLowerCase():'';
+    const validPassword=typeof b.password==='string'&&b.password.length>=8&&b.password.length<=128;
+    const db=await pool.connect().catch(()=>null);
+    if(!db)return res.sendStatus(503);
+    try{
+      const one=async(sql:string,args:unknown[]=[])=>(await db.query(sql,args)).rows[0];
+      if(op==='login'){
+        if(!limit(req,res,'arcade-login',12))return;
+        const row=await one('SELECT * FROM arcade_accounts WHERE username=$1 AND role=$2 AND enabled',[user,role]);
+        if(!validPassword||!row||!verify(b.password,row.password_hash))return res.sendStatus(401);
+        const secret=crypto.randomBytes(32).toString('hex');
+        const ok=await one(`UPDATE arcade_accounts SET session_digest=$1,expires=now()+interval '8 hours'
+          WHERE id=$2 AND enabled AND password_hash=$3 AND EXISTS(SELECT 1 FROM arcade_accounts WHERE id=$4 AND enabled) RETURNING id`,[digest(secret),row.id,row.password_hash,row.parent]);
+        if(!ok)return res.sendStatus(401);
+        res.cookie(name,secret,{...opts,maxAge:28800000});
+        return res.sendStatus(204);
+      }
+      if(op==='logout'){
+        await db.query('UPDATE arcade_accounts SET session_digest=NULL WHERE session_digest=$1 AND role=$2',[session,role]);
+        res.clearCookie(name,opts);return res.sendStatus(204);
+      }
+      if(op!=='console'&&!(op==='spin'&&role==='player'))return res.sendStatus(403);
+      const action=op==='spin'?'spin':b.action;
+      if(action!=='read'&&!limit(req,res,'arcade-'+role,role==='player'?120:60))return;
+      await db.query('BEGIN');
+      const candidate=role==='super'?{id:0}:await one('SELECT id,parent FROM arcade_accounts WHERE role=$1 AND session_digest=$2 AND expires>now()',[role,session]);
+      if(!candidate)throw new Invalid('Sign in again');
+      if(role==='player'&&!await one('SELECT id FROM arcade_accounts WHERE id=$1 AND enabled FOR SHARE',[candidate.parent]))throw new Invalid('Sign in again');
+      const me=await one('SELECT * FROM arcade_accounts WHERE id=$1 AND enabled AND (id=0 OR (session_digest=$2 AND expires>now())) FOR UPDATE',[candidate.id,session]);
+      if(!me)throw new Invalid('Sign in again');
+      const done=async(data:unknown)=>{await db.query('COMMIT');return res.json(data);};
+      if(action==='read'){
+        const accounts=role==='player'?[]:(await db.query('SELECT '+fields+' FROM arcade_accounts WHERE parent=$1 ORDER BY id DESC',[me.id])).rows;
+        const before=typeof b.before==='string'&&/^\d{1,18}$/.test(b.before)?b.before:'9223372036854775807';
+        const events=(await db.query(`SELECT e.id,e.actor,e.kind,e.created,e.amount,e.balance,e.spin,a.username AS account,m.username AS operator FROM arcade_events e
+          JOIN arcade_accounts a ON a.id=e.target JOIN arcade_accounts m ON m.id=e.actor
+          WHERE ($1=0 OR e.actor=$1 OR e.target=$1 OR a.parent=$1) AND e.id<$2
+          ORDER BY e.id DESC LIMIT 51`,[me.id,before])).rows;
+        return await done({id:me.id,username:me.username,balance:me.balance,revision:me.revision,accounts,events:events.slice(0,50),more:events.length>50});
+      }
+      let target=me,amount=0,spin=null;
+      if(action==='spin'){
+        if(role!=='player'||op!=='spin')throw new Invalid('Access denied');
+        const {id,bet,revision}=b;
+        const wallet=()=>({balance:me.balance,revision:me.revision,spin:id&&me.last_spin?.id===id?me.last_spin:null});
+        if(id===undefined)return await done(wallet());
+        if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||![1,2,5,10,25].includes(bet))throw new Invalid('Invalid spin');
+        if(me.last_spin?.id===id||me.revision!==revision||me.balance<bet)return await done(wallet());
+        const grid=Array.from({length:3},()=>Array.from({length:3},()=>crypto.randomInt(6)));
+        let win=0;
+        for(const [a,c,d] of [[0,0,0],[1,1,1],[2,2,2],[0,1,2],[2,1,0]]){
+          const symbol=grid[0][a];
+          if(grid[1][c]===symbol&&grid[2][d]===symbol)win+=bet*[2,3,5,7,10,14][symbol];
+        }
+        spin={id,bet,revision,grid,win};amount=win-bet;
+      }else{
+        if(role==='player')throw new Invalid('Access denied');
+        if(action==='create'){
+          if(!/^[a-z0-9_]{3,32}$/.test(user)||!validPassword)throw new Invalid('Use 3–32 letters, numbers or underscores and an 8–128 character password.');
+          target=await one('INSERT INTO arcade_accounts(parent,username,role,password_hash) VALUES($1,$2,$3,$4) RETURNING *',[me.id,user,role==='super'?'store':'player',hash(b.password)]);
+        }else if(action==='generate'){
+          if(role!=='super')throw new Invalid('Access denied');
+        }else{
+          if(!Number.isSafeInteger(b.id))throw new Invalid('Select an account');
+          target=await one('SELECT * FROM arcade_accounts WHERE id=$1 AND parent=$2 FOR UPDATE',[b.id,me.id]);
+          if(!target)throw new Invalid('Access denied');
+          if(action==='password'||action==='enable'||action==='disable'){
+            if(action==='password'&&!validPassword)throw new Invalid('Use 8–128 characters.');
+            await db.query('UPDATE arcade_accounts SET enabled=$1,password_hash=$2,session_digest=NULL WHERE id=$3',[action==='password'?target.enabled:action==='enable',action==='password'?hash(b.password):target.password_hash,target.id]);
+            if(action==='disable')await db.query('UPDATE arcade_accounts SET session_digest=NULL WHERE parent=$1',[target.id]);
+          }else if(action!=='recharge'&&action!=='redeem')throw new Invalid('Invalid action');
+        }
+        if(['generate','recharge','redeem'].includes(action)){
+          if(!Number.isSafeInteger(b.amount)||b.amount<=0||b.amount>2147483647)throw new Invalid('Enter whole positive coins.');
+          if(b.revision!==me.revision||b.targetRevision!==target.revision)throw new Invalid('Balance changed. Refresh before retrying.');
+          amount=action==='redeem'?-b.amount:b.amount;
+          if(me.id!==target.id){
+            if(me.balance<amount||target.balance+amount<0)throw new Invalid('Insufficient coins');
+            me.balance-=amount;
+            await db.query('UPDATE arcade_accounts SET balance=$1,revision=revision+1 WHERE id=$2',[me.balance,me.id]);
+          }
+        }
+      }
+      if(amount||spin){
+        target.balance+=amount;target.revision++;
+        await db.query('UPDATE arcade_accounts SET balance=$1,revision=revision+1,last_spin=$2 WHERE id=$3',[target.balance,spin,target.id]);
+      }
+      await db.query('INSERT INTO arcade_events(actor,target,kind,amount,balance,actor_balance,spin) VALUES($1,$2,$3,$4,$5,$6,$7)',[me.id,target.id,action,amount,target.balance,me.balance,spin]);
+      return await done({balance:target.balance,revision:target.revision,spin});
+    }catch(error){
+      await db.query('ROLLBACK').catch(()=>{});
+      if(error instanceof Invalid)return res.status(error.message==='Sign in again'?401:400).json({error:error.message});
+      return res.status(409).json({error:(error as {code?:string}).code==='23505'?'Username already taken':'Check the balance and refresh before retrying.'});
+    }finally{db.release();}
+  }
+}
