@@ -305,7 +305,7 @@ export type WsServerEvent =
   | { type: 'typing:update'; payload: { conversationId: string; userId: string; isTyping: boolean } }
   | { type: 'call:invite' | 'call:accept' | 'call:decline' | 'call:end'; payload: { callId: string; conversationId: string; fromUserId: string; media: 'audio' | 'video' } }
   | { type: 'call:signal'; payload: { callId: string; conversationId: string; fromUserId: string; kind: 'description' | 'candidate'; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } }
-  | { type: 'error'; payload: { message: string } };
+  | { type: 'error'; payload: { message: string; callId?:string } };
 
 
 export interface LiveRoom {

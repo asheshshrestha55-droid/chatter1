@@ -1,3 +1,4 @@
+import {useCallBusy} from './callActivity';
 import { createContext, useEffect, useState, type ReactNode } from 'react';
 
 const fallback = {latest:'0.12.0', minimum:'0.5.0'};
@@ -76,6 +77,7 @@ export function checkAndroidShell(): State {
 }
 
 export function AndroidUpdateGate({children}: {children: ReactNode}) {
+  const busy=useCallBusy();
   const [requested, setRequested] = useState(false);
   const [release, setRelease] = useState(fallback);
   const [current, setCurrent] = useState(installed);
@@ -141,11 +143,11 @@ export function AndroidUpdateGate({children}: {children: ReactNode}) {
   const installer = 'https://github.com/asheshshrestha55-droid/chatter1/releases/download/expo-v'+version+'/'+file;
   const required = state === 'required' || (!!current && older(current,release.minimum));
   const snoozed = Math.max(reminder(version),later.version===version ? later.until : 0);
-  if (state === 'ready' && !required) return <>
+  if (busy || (state === 'ready' && !required)) return <>
     <UpdateContext.Provider value={current && older(current,version) ? {version,open:()=>setRequested(true)} : null}>
       {children}
     </UpdateContext.Provider>
-    {current && older(current,version) && (requested || snoozed <= now) && (
+    {!busy && current && older(current,version) && (requested || snoozed <= now) && (
       <div className="fixed inset-0 z-[999] grid place-items-center overflow-y-auto bg-slate-950/50 p-4">
         <section role="dialog" aria-labelledby="android-update-title" className="w-full max-w-sm rounded-3xl bg-white p-6 text-center text-slate-950 shadow-xl">
           <img src="/chatter-logo.svg" alt="" className="mx-auto mb-4 size-16"/>

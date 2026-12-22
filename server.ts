@@ -2675,7 +2675,20 @@ async function startServer() {
   });
 
   // WebSocket clients are blocked until a valid session is identified.
+  // Keep quiet signaling sockets active during long peer-to-peer calls.
+  const lastPong=new WeakMap<WebSocket,number>();
+  const heartbeat=setInterval(()=>{
+    for(const client of wss.clients){
+      if(client.readyState!==WebSocket.OPEN)continue;
+      if(Date.now()-(lastPong.get(client)??Date.now())>90000){client.terminate();continue;}
+      client.ping();
+    }
+  },25000);
+  heartbeat.unref();
+  wss.once('close',()=>clearInterval(heartbeat));
   wss.on('connection', (ws) => {
+    lastPong.set(ws,Date.now());
+    ws.on('pong',()=>lastPong.set(ws,Date.now()));
     const authTimeout = setTimeout(() => {
       if (!socketToUser.has(ws)) ws.close(1008, 'Authentication required.');
     }, 15_000);
@@ -3112,7 +3125,7 @@ async function startServer() {
         if (!conv || conv.type !== 'direct' || !sender || !recipient || sender.isSuspended ||
             !conv.participantIds.includes(authedUserId) || peerId !== payload.targetUserId ||
             !areContacts(authedUserId, payload.targetUserId) || blocked) {
-          ws.send(JSON.stringify({ type: 'error', payload: { message: 'Calls are only available between accepted contacts.' } } satisfies WsServerEvent));
+          ws.send(JSON.stringify({ type: 'error', payload: { callId:payload.callId, message: 'Calls are only available between accepted contacts.' } } satisfies WsServerEvent));
           return;
         }
 
@@ -3178,7 +3191,7 @@ async function startServer() {
         if (event.type === 'call:invite' && !delivered && !hasRegisteredPushDevice) {
           ws.send(JSON.stringify({
             type: 'error',
-            payload: { message: 'That person is not connected to Chatter right now. Ask them to open Chatter and try again.' },
+            payload: { callId:payload.callId, message: 'That person is not connected to Chatter right now. Ask them to open Chatter and try again.' },
           } satisfies WsServerEvent));
         }
         return;

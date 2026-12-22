@@ -1,3 +1,4 @@
+import {requestAppReload} from './callActivity';
 import { IPhoneUpdateGate } from './IPhoneUpdateGate';
 import { AndroidUpdateGate } from './AndroidUpdateGate';
 import { Capacitor } from '@capacitor/core';
@@ -27,7 +28,7 @@ if (Capacitor.isNativePlatform()) {
 }
 
 if ('serviceWorker' in navigator) {
-  registerSW({immediate: true});
+  registerSW({immediate:true,onNeedReload:requestAppReload});
 }
 
 // Keep Android's system status bar outside the WebView content area.

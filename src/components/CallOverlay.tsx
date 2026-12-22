@@ -138,6 +138,8 @@ export function CallOverlay({
   const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const [peerReady, setPeerReady] = useState(false);
   const signalQueue = useRef(Promise.resolve());
+  const authRef=useRef(authToken);
+  useLayoutEffect(()=>{authRef.current=authToken;},[authToken]);
   const sendRef = useRef(onSignal);
   useEffect(() => { sendRef.current = onSignal; }, [onSignal]);
   const handledSignalRef = useRef<number>(0);
@@ -287,7 +289,7 @@ export function CallOverlay({
           const timeout = window.setTimeout(() => controller.abort(), 5500);
           try {
             const response = await fetch('/api/turn/ice-servers', {
-              headers: {Authorization: 'Bearer '+authToken},
+              headers: {Authorization: 'Bearer '+authRef.current},
               credentials:'same-origin', cache:'no-store', signal:controller.signal,
             });
             if (!response.ok) return [];
@@ -370,7 +372,8 @@ export function CallOverlay({
             });
           }
         };
-        let retried = false;
+        let retries=0;
+        let established=false;
         const failed = () => {
           if (cancelled || connected()) return;
           setConnectionState('Connection failed');
@@ -392,14 +395,17 @@ export function CallOverlay({
             description: peer.localDescription?.toJSON(),
           });
         };
-        const connected = () => peer.connectionState === 'connected' ||
-          (peer.connectionState !== 'failed' && ['connected','completed'].includes(peer.iceConnectionState));
+        const connected = () =>
+          !['failed','disconnected','closed'].includes(peer.connectionState) &&
+          !['failed','disconnected','closed'].includes(peer.iceConnectionState) &&
+          (peer.connectionState==='connected'||['connected','completed'].includes(peer.iceConnectionState));
         const check = () => {
           if (cancelled) return;
           if (connected()) {
             window.clearTimeout(timer);
             timer = undefined;
-            retried = false;
+            retries=0;
+            established=true;
             setNetworkError('');
             setConnectionState('Connected');
             return;
@@ -407,26 +413,34 @@ export function CallOverlay({
           if (timer !== undefined) return;
           const interrupted = ['failed','disconnected'].includes(peer.iceConnectionState) ||
             ['failed','disconnected'].includes(peer.connectionState);
-          setConnectionState(interrupted ? 'Reconnecting…' : hasRelay ? 'Connecting…' : 'Trying direct call…');
-          timer = window.setTimeout(async () => {
-            if (cancelled || connected()) return;
-            if (isCaller && !retried && peer.signalingState === 'stable') {
-              retried = true;
-              setConnectionState('Reconnecting…');
-              timer = window.setTimeout(failed, 16000);
-              try {
-                if (!hasRelay) {
-                  const fresh = await loadRelays();
-                  if (cancelled || connected()) return;
-                  if (fresh.some(s => [s.urls].flat().some(u => /^turns?:/i.test(u)))) {
+          setConnectionState(interrupted||established ? 'Reconnecting…' : hasRelay ? 'Connecting…' : 'Trying direct call…');
+          const recover=async()=>{
+            if(cancelled||connected())return;
+            if(!isCaller||retries>=3){failed();timer=undefined;return;}
+            retries++;
+            setConnectionState('Reconnecting…');
+            try{
+              if(peer.signalingState==='have-local-offer'&&peer.localDescription){
+                // The other device may have missed our offer during a socket reconnect.
+                sendRef.current({callId:call.callId,conversationId:call.conversationId,
+                  targetUserId:call.peerId,kind:'description',description:peer.localDescription.toJSON()});
+              }else if(peer.signalingState==='stable'){
+                if(!hasRelay||retries===2){
+                  const fresh=await loadRelays();
+                  if(cancelled||connected())return;
+                  if(fresh.some(s=>[s.urls].flat().some(u=>/^turns?:/i.test(u)))){
                     peer.setConfiguration({...peer.getConfiguration(),iceServers:fresh});
-                    hasRelay = true;
+                    hasRelay=true;
                   }
                 }
-                await offerCall(true);
-              } catch { failed(); }
-            } else failed();
-          }, isCaller ? (interrupted ? 3500 : 15000) : 32000);
+                if(!cancelled&&!connected())await offerCall(true);
+              }
+            }catch{
+              if(!cancelled&&!connected())setConnectionState('Reconnecting…');
+            }
+            if(!cancelled&&!connected())timer=window.setTimeout(recover,12000);
+          };
+          timer=window.setTimeout(recover,isCaller?(interrupted||established?3000:15000):57000);
         };
         peer.onconnectionstatechange = check;
         peer.oniceconnectionstatechange = check;
@@ -454,7 +468,7 @@ export function CallOverlay({
       localStreamRef.current = null;
       remoteStreamRef.current = null;
     };
-  }, [attempt, authToken, call.callId, call.media, call.peerId, call.status, isCaller]);
+  }, [attempt, call.callId, call.media, call.peerId, call.status, isCaller]);
 
   useEffect(() => {
     if (!peerRef.current) return;
@@ -471,8 +485,19 @@ export function CallOverlay({
       if (peer !== peerRef.current) return;
       try {
         for (const incoming of incomingSignals) {
+          if(peer!==peerRef.current||peer.signalingState==='closed')return;
           if (incoming.kind === 'description' && incoming.description) {
+            const type=incoming.description.type;
+            if(type==='answer'&&(!isCaller||peer.signalingState!=='have-local-offer'))continue;
+            if(type==='offer'&&isCaller)continue;
+            if(type==='offer'&&peer.signalingState==='stable'&&peer.localDescription?.type==='answer'&&
+               peer.remoteDescription?.sdp===incoming.description.sdp){
+              sendRef.current({callId:call.callId,conversationId:call.conversationId,
+                targetUserId:call.peerId,kind:'description',description:peer.localDescription.toJSON()});
+              continue;
+            }
             await peer.setRemoteDescription(incoming.description);
+            if(peer!==peerRef.current)return;
             if (incoming.description.type === 'offer') {
               const answer = await peer.createAnswer();
               await peer.setLocalDescription(answer);
@@ -496,11 +521,12 @@ export function CallOverlay({
           }
         }
       } catch (error) {
-        setMediaError(error instanceof Error ? error.message : 'Could not negotiate the call connection.');
+        if(peer===peerRef.current&&peer.connectionState!=='connected')
+          setNetworkError('Call connection interrupted. Waiting for both phones to reconnect.');
       }
     };
     signalQueue.current = signalQueue.current.then(applySignals);
-  }, [signals, peerReady, call.callId, call.conversationId, call.peerId]);
+  }, [signals, peerReady, call.callId, call.conversationId, call.peerId,isCaller]);
 
   useEffect(() => {
     handledSignalRef.current = 0;

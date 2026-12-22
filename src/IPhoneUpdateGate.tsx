@@ -1,3 +1,4 @@
+import {callBusy,useCallBusy} from './callActivity';
 import {useEffect, useState, type ReactNode} from 'react';
 
 const entrySelector = 'script[type="module"][src^="/assets/index-"]';
@@ -10,6 +11,7 @@ function hasPendingUpdate() {
 }
 
 export function IPhoneUpdateGate({children}: {children: ReactNode}) {
+  const busy=useCallBusy();
   const [state, setState] = useState<'checking'|'ready'|'required'|'retry'>(() =>
     !enabled ? 'ready' : hasPendingUpdate() ? 'required' : 'checking');
   useEffect(() => {
@@ -41,7 +43,7 @@ export function IPhoneUpdateGate({children}: {children: ReactNode}) {
           if (blocked) localStorage.setItem(key, entry!);
           else localStorage.removeItem(key);
         } catch { /* Private browsing may restrict storage. */ }
-        if (blocked && refresh) {
+        if (blocked && refresh && !callBusy()) {
           const target = new URL(location.href);
           target.searchParams.set('chatterRefresh', String(Date.now()));
           location.replace(target.href);
@@ -73,7 +75,7 @@ export function IPhoneUpdateGate({children}: {children: ReactNode}) {
       document.removeEventListener('visibilitychange',resume);
     };
   }, []);
-  if (state === 'ready') return <>{children}</>;
+  if (busy || state === 'ready') return <>{children}</>;
   return (
     <main className="flex h-full flex-col overflow-y-auto bg-slate-50 p-6 text-center text-slate-950">
       <section className="m-auto w-full max-w-sm rounded-3xl bg-white p-6 shadow-lg" role="alert">

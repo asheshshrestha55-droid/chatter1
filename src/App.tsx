@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {callBusy,setCallBusy} from './callActivity';
+import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AuthModal, type AuthModalTab } from './components/AuthModal';
@@ -177,11 +178,9 @@ export default function App() {
           typeof detail.conversationId !== 'string' ||
           typeof detail.fromUserId !== 'string' ||
           (detail.media !== 'audio' && detail.media !== 'video')) return;
-      setActiveCall({
-        callId: detail.callId,
-        conversationId: detail.conversationId,
-        peerId: detail.fromUserId,
-        media: detail.media,
+      const {callId,conversationId,fromUserId,media}=detail;
+      setActiveCall(current=>current?.status==='accepted'?current:{
+        callId,conversationId,peerId:fromUserId,media,
         status: 'incoming',
         isCaller: false,
       });
@@ -226,6 +225,17 @@ export default function App() {
 
   const [activeCall, setActiveCall] = useState<{ callId: string; conversationId: string; peerId: string; media: 'audio' | 'video'; status: 'calling' | 'incoming' | 'accepted' | 'declined' | 'ended'; isCaller: boolean } | null>(null);
   const [callSignals, setCallSignals] = useState<CallSignal[]>([]);
+  const busyCall=!!activeCall&&['accepted','calling','incoming'].includes(activeCall.status);
+  useLayoutEffect(()=>{
+    setCallBusy(busyCall);
+    return ()=>setCallBusy(false);
+  },[busyCall]);
+  const [socketNotice,setSocketNotice]=useState('');
+  useEffect(()=>{
+    if(!socketNotice)return;
+    const timer=window.setTimeout(()=>setSocketNotice(''),5000);
+    return ()=>window.clearTimeout(timer);
+  },[socketNotice]);
   const [callError, setCallError] = useState('');
   const callSignalSequenceRef = useRef(1);
 
@@ -398,7 +408,7 @@ export default function App() {
     else setActiveTab(next);
   };
 
-  const fetchBootstrap = useCallback(async () => {
+  const fetchBootstrap = useCallback(async (background=false) => {
     if (isSessionChecking) return;
     if (!authToken) {
       setUsers([]);
@@ -413,7 +423,8 @@ export default function App() {
       setIsLoading(false);
       return;
     }
-    setIsLoading(true);
+    const silent=background||callBusy();
+    if(!silent)setIsLoading(true);
     try {
       const response = await fetch('/api/bootstrap', {
         headers: { Authorization: `Bearer ${authToken}` },
@@ -434,7 +445,7 @@ export default function App() {
       setOnlineUserIds(new Set(data.onlineUserIds));
       setLoadError(null);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Could not connect to server.');
+      if(!silent&&!callBusy())setLoadError(err instanceof Error ? err.message : 'Could not connect to server.');
     } finally {
       setIsLoading(false);
     }
@@ -730,7 +741,7 @@ export default function App() {
       case 'call:end': {
         const callEvent = event.payload;
         setActiveCall((current) => {
-          if (event.type === 'call:invite' && current?.callId===callEvent.callId) return current;
+          if (event.type === 'call:invite' && (current?.status==='accepted'||current?.callId===callEvent.callId)) return current;
           if (event.type === 'call:invite') return { callId: callEvent.callId, conversationId: callEvent.conversationId, peerId: callEvent.fromUserId, media: callEvent.media, status: 'incoming', isCaller: false };
           if (!current || current.callId !== callEvent.callId) return current;
           if (event.type === 'call:decline' || event.type === 'call:end') return null;
@@ -743,8 +754,14 @@ export default function App() {
         break;
       }
       case 'error': {
-        setCallError(event.payload.message);
-        setActiveCall((current) => current ? { ...current, status: 'ended' } : current);
+        if(!event.payload.callId){
+          setSocketNotice(event.payload.message);
+          break;
+        }
+        if(event.payload.callId===activeCall?.callId && activeCall?.status==='calling'){
+          setCallError(event.payload.message);
+          setActiveCall(current=>current?.callId===event.payload.callId&&current?.status==='calling'?{...current,status:'ended'}:current);
+        }
         break;
       }
       case 'typing:update': {
@@ -766,7 +783,7 @@ export default function App() {
       default:
         break;
     }
-  }, []);
+  }, [activeCall?.callId,activeCall?.status]);
 
   useEffect(()=>{if(!authToken){setGameInvite(null);setLudoEvents([])}},[authToken]);
   useEffect(()=>{
@@ -777,7 +794,7 @@ export default function App() {
   const { sendEvent,connectionState } = useMessengerSocket({
     authToken,
     onServerEvent: handleServerEvent,
-    onReconnectSync: fetchBootstrap,
+    onReconnectSync: ()=>void fetchBootstrap(true),
   });
   useEffect(()=>{
     if (!authToken) return;
@@ -830,6 +847,16 @@ export default function App() {
   };
 
 
+  type SignalPayload=Parameters<React.ComponentProps<typeof CallOverlay>['onSignal']>[0];
+  const queuedSignals=useRef<SignalPayload[]>([]);
+  useEffect(()=>{
+    queuedSignals.current=queuedSignals.current.filter(item=>item.callId===activeCall?.callId&&activeCall.status==='accepted');
+    if(connectionState!=='connected')return;
+    while(queuedSignals.current.length){
+      if(!sendEvent({type:'call:signal',payload:queuedSignals.current[0]}))break;
+      queuedSignals.current.shift();
+    }
+  },[connectionState,activeCall?.callId,activeCall?.status,sendEvent]);
   const sendCallSignal = useCallback((payload: {
     callId: string;
     conversationId: string;
@@ -838,7 +865,7 @@ export default function App() {
     description?: RTCSessionDescriptionInit;
     candidate?: RTCIceCandidateInit;
   }) => {
-    sendEvent({ type: 'call:signal', payload });
+    if(!sendEvent({type:'call:signal',payload}))queuedSignals.current=[...queuedSignals.current,payload].slice(-100);
   }, [sendEvent]);
 
   const usersById = useMemo(() => {
@@ -1918,6 +1945,7 @@ export default function App() {
         />
       )}
 
+      {socketNotice && <p role="status" className="fixed top-16 left-1/2 z-[110] -translate-x-1/2 rounded-xl bg-slate-900 p-3 text-sm text-white">{socketNotice}</p>}
       {activeCall && (
         <CallOverlay
           call={activeCall}
