@@ -1,4 +1,3 @@
-import { SlotsAdmin } from './SlotsAdmin';
 import {
   Activity,
   CheckCircle2,
@@ -425,7 +424,6 @@ export function AdminDashboard({
     );
   }
 
-  if (/^\/admin\/slots\/?$/.test(location.pathname)) return <SlotsAdmin users={users} token={adminToken} lock={onLockAdmin}/>;
 
   return (
     <main

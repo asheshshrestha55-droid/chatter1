@@ -631,10 +631,64 @@ async function startServer() {
       return res.sendStatus(204);
     } catch {return res.sendStatus(503);}
   });
-  app.post('/api/admin/slots/:id',async(req,res)=>{
+  const slotsDigest=(value:string)=>crypto.createHash('sha256').update(value).digest('hex');
+  const slotsCookie={path:'/api/slots-admin',secure:true,httpOnly:true,sameSite:'strict' as const};
+  app.use('/api/slots-admin',async(req,res,next)=>{
     res.setHeader('Cache-Control','no-store');
-    const claims=authenticateRequest(req);
-    if(!claims?.admin)return res.sendStatus(403);
+    if(req.method!=='POST'||req.get('X-Slots-Admin')!=='1')return res.sendStatus(403);
+    const secret=req.headers.cookie?.match(/(?:^|;\s*)__Secure-chatter_slots=([a-f0-9]{64})(?:;|$)/)?.[1];
+    const digest=slotsDigest(secret??'');
+    try{
+      if(req.path==='/logout'){
+        await store.endSlotsSession(digest);
+        res.clearCookie('__Secure-chatter_slots',slotsCookie);
+        return res.sendStatus(204);
+      }
+      if(req.path==='/login'||req.path==='/setup'){
+        if(!enforceRateLimit(req,res,'slots:login',8,300000))return;
+        const {email,password,key}=req.body??{};
+        if(typeof email!=='string'||email.length>254||!EMAIL_PATTERN.test(email.trim())||typeof password!=='string'||password.length<12||password.length>128)return res.sendStatus(400);
+        const normalized=email.trim().toLowerCase();
+        if(req.path==='/setup'){
+          if(typeof key!=='string'||key.length>100||slotsDigest(key.trim())!=='683cf77f70076393fe8e5b8acee4dc49f1a08508e9680b9ba7481aeaaf934fae')return res.sendStatus(403);
+          if(!await store.createSlotsAccount(normalized,hashSecret(password)))return res.sendStatus(409);
+        }else{
+          const account=await store.slotsAccount();
+          if(!account||!verifySecret(password,account.password_hash)||account.email!==normalized)return res.sendStatus(401);
+        }
+        const session=crypto.randomBytes(32).toString('hex');
+        await store.startSlotsSession(slotsDigest(session));
+        res.cookie('__Secure-chatter_slots',session,{...slotsCookie,maxAge:28800000});
+        return res.sendStatus(204);
+      }
+      const active=!!secret&&await store.slotsSession(digest);
+      if(req.path==='/status')return res.json({active,configured:!!await store.slotsAccount()});
+      if(!active)return res.sendStatus(403);
+      if(req.path==='/players')return res.json(store.getSnapshot().users.map(({id,name,username})=>({id,name,username})));
+      next();
+    }catch{return res.sendStatus(503);}
+  });
+
+  app.post('/api/slots-admin/reset/:id',async(req,res)=>{
+    if(!enforceRateLimit(req,res,'slots:reset',4,300000))return;
+    const user=store.getSnapshot().users.find(u=>u.id===req.params.id);
+    if(!user||user.appRole==='admin'||!user.emailVerified)return res.sendStatus(400);
+    const code=String(crypto.randomInt(100000,1000000));
+    user.resetCodeHash=hashSecret(code);
+    user.resetCodeExpiresAt=Date.now()+900000;
+    store.persist();
+    try{
+      const delivery=await sendVerificationOrResetEmail({to:user.email,subject:'Your Chatter password reset code',purpose:'reset',code,recipientName:user.name});
+      if(!delivery.delivered)return res.sendStatus(503);
+      recordAuditLog('slots-admin','user:reset_code_issued',user.username,'Reset email requested by Slots Admin');
+      store.persist();
+      return res.sendStatus(204);
+    }catch{return res.sendStatus(503);}
+  });
+
+  app.post('/api/slots-admin/wallet/:id',async(req,res)=>{
+    res.setHeader('Cache-Control','no-store');
+
     const target=store.getSnapshot().users.find(u=>u.id===req.params.id);
     if(!target)return res.sendStatus(404);
     const {action,amount,note,revision,before=Number.MAX_SAFE_INTEGER,spins=false}=req.body??{};
@@ -647,7 +701,7 @@ async function startServer() {
     try{
       const board=standings(await store.gameStandings(),startOfWeek(new Date()),target.id,new Map(),Infinity);
       if(action!=='read'){
-        const ok=await store.adjustSlots(target.id,board.earned,revision,action==='credit'?amount:-amount,claims.userId,note.trim());
+        const ok=await store.adjustSlots(target.id,board.earned,revision,action==='credit'?amount:-amount,'slots-admin',note.trim());
         return res.sendStatus(ok?204:409);
       }
       const wallet=await store.spinWallet(target.id,board.earned);

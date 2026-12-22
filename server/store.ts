@@ -235,6 +235,9 @@ export class MessengerStore {
         player text NOT NULL, revision bigint NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
         kind text NOT NULL, amount bigint NOT NULL, balance bigint NOT NULL,
         actor text, note text, spin jsonb, PRIMARY KEY(player,revision))`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS chatter_slots_admin (
+        singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), email text NOT NULL, password_hash text NOT NULL,
+        session_digest text, expires_at timestamptz)`);
       const fcmResult = await pool.query<{ token: string; user_id: string; platform: string; created_at: string; updated_at: string }>('SELECT token, user_id, platform, created_at, updated_at FROM chatter_fcm_tokens');
       const fcmTokens: StoredFcmToken[] = fcmResult.rows.map((row) => ({ token: row.token, userId: row.user_id, platform: row.platform==='android-calls'?'android-calls':'android', createdAt: Number(row.created_at), updatedAt: Number(row.updated_at) }));
       const cleaned = removeBundledDemoRecords(data);
@@ -287,6 +290,22 @@ export class MessengerStore {
     }
     const row=(await this.pool.query('SELECT delta,revision,last_id,last_spin FROM chatter_slots WHERE player=$1',[player])).rows[0];
     return {balance:earned+Number(row?.delta??0),revision:Number(row?.revision??0),spin:request&&row?.last_id===request.id?row.last_spin:null};
+  }
+
+  public async slotsAccount(){
+    return (await this.pool.query<{email:string;password_hash:string}>('SELECT email,password_hash FROM chatter_slots_admin WHERE singleton')).rows[0];
+  }
+  public async createSlotsAccount(email:string,hash:string){
+    return (await this.pool.query('INSERT INTO chatter_slots_admin(email,password_hash) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING singleton',[email,hash])).rows.length===1;
+  }
+  public async startSlotsSession(digest:string){
+    await this.pool.query("UPDATE chatter_slots_admin SET session_digest=$1,expires_at=now()+interval '8 hours' WHERE singleton",[digest]);
+  }
+  public async slotsSession(digest:string){
+    return (await this.pool.query('SELECT 1 FROM chatter_slots_admin WHERE session_digest=$1 AND expires_at>now()',[digest])).rows.length===1;
+  }
+  public async endSlotsSession(digest:string){
+    await this.pool.query('UPDATE chatter_slots_admin SET session_digest=NULL,expires_at=NULL WHERE session_digest=$1',[digest]);
   }
 
   public async adjustSlots(player:string,earned:number,revision:number,amount:number,actor:string,note:string){
