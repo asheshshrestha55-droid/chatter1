@@ -235,7 +235,7 @@ function draw(dt){
  label('DRIFT LAKE',195,94,33,'#37204f');label('DRIFT LAKE',195,91,33,'#fff6da')
  box(54,465,282,35,17,'#071731df')
  label(boss()?'★  CROWNFIN AWAITS  ★':'CROWNFIN   '+progress+' / 3   •   '+(3-progress)+' to go',195,488,15,'#ffe095')
- if(!won&&boss()){glow(195,355,112,'#f7ad5266');fish(195+15*sin(t),355,2.45,1,t*4)}
+ if(!won&&boss()){glow(195,355,112,'#f7ad5266');fish(195+15*sin(t),355,7,2.45,1,t*4)}
  }else{
  path([tip,[hook.x,hook.y]],tension>.8?'#ff786b':'#fffbdc',1.6)
  if(!active){box(hook.x-2,hook.y-18,4,16,2,'#fff');oval(hook.x,hook.y,6,9,'#ff5239');box(hook.x-6,hook.y-2,12,4,1,'white')}
