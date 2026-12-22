@@ -1,7 +1,7 @@
 import {useCallBusy} from './callActivity';
 import { createContext, useEffect, useState, type ReactNode } from 'react';
 
-const fallback = {latest:'0.12.0', minimum:'0.5.0'};
+const fallback = {latest:'1.1.115', minimum:'0.5.0'};
 const valid = (v: unknown): v is string => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v);
 function older(a: string, b: string) {
   const left = a.split('.').map(Number), right = b.split('.').map(Number);
@@ -24,6 +24,7 @@ function UpdateActions({version}:{version:string}) {
   const [showLink, setShowLink] = useState(false);
   const file = 'Chatter-'+version+'.apk';
   const url = 'https://chatter-133o.onrender.com/api/android/'+file;
+  const manualUrl = '/api/android/manual/'+file;
   const shell = window as Window & {
     chatterInstallerVersion?:string;
     ReactNativeWebView?:{postMessage:(value:string)=>void};
@@ -54,12 +55,12 @@ function UpdateActions({version}:{version:string}) {
   };
   return <div className="mt-5">
     {native ? <button type="button" onClick={update} className="block w-full rounded-xl bg-teal-700 p-3 font-semibold text-white">Update now</button> :
-      <a href={'/api/android/manual/'+file} onClick={requestDownload} className="block w-full rounded-xl bg-teal-700 p-3 font-semibold text-white">{requested?'Download again':'Update now'}</a>}
+      <a href={manualUrl} onClick={requestDownload} className="block w-full rounded-xl bg-teal-700 p-3 font-semibold text-white">{requested?'Download again':'Update now'}</a>}
     {!requested && <p className="mt-2 text-xs text-slate-600">{native?'Chatter checks the update and opens the Android installer.':'Open the APK from Downloads to finish updating.'}</p>}
     {notice && <p role="status" className="mt-3 text-sm text-slate-700">{notice}</p>}
     {showLink && <input readOnly aria-label="APK link" className="mt-2 w-full select-text rounded border bg-white p-2 text-slate-950" value={url} onFocus={e=>e.target.select()} />}
     <div className="mt-2 flex flex-wrap justify-center gap-1 text-sm font-semibold">
-      {native && <a href={'/api/android/manual/'+file} onClick={requestDownload} className="rounded-xl bg-teal-50 px-3 py-3 text-teal-800">Manual download</a>}
+      {native && <a href={manualUrl} onClick={requestDownload} className="rounded-xl bg-teal-50 px-3 py-3 text-teal-800">Manual download</a>}
       <button type="button" onClick={copy} className="rounded-xl px-3 py-3 text-teal-800">Copy link</button>
     </div>
   </div>;
@@ -140,7 +141,7 @@ export function AndroidUpdateGate({children}: {children: ReactNode}) {
   }, [current,state]);
   const version = release.latest;
   const file = 'Chatter-'+version+'.apk';
-  const installer = 'https://github.com/asheshshrestha55-droid/chatter1/releases/download/expo-v'+version+'/'+file;
+  const manualUrl = '/api/android/manual/'+file;
   const required = state === 'required' || (!!current && older(current,release.minimum));
   const snoozed = Math.max(reminder(version),later.version===version ? later.until : 0);
   if (busy || (state === 'ready' && !required)) return <>
@@ -174,7 +175,7 @@ export function AndroidUpdateGate({children}: {children: ReactNode}) {
           <p className="mt-3 text-sm leading-6 text-slate-600">Version {version} is required to keep using Chatter.</p>
           <UpdateActions key={version} version={version}/>
           <p className="mt-4 text-sm leading-6 text-slate-600">Check Downloads for {file}. Open the file, tap Update, then reopen Chatter. Keep your current app installed.</p>
-          <a href={installer} className="mt-4 inline-block p-2 font-semibold text-blue-700 underline">Backup download</a>
+          <a href={manualUrl} className="mt-4 inline-block p-2 font-semibold text-blue-700 underline">Backup download</a>
         </>}
       </section>
     </main>
