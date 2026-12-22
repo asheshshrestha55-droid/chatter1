@@ -85,6 +85,44 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
         if(id===undefined)return await done(wallet());
         if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||![1,2,5,10,25].includes(bet))throw new Invalid('Invalid spin');
         if(me.last_spin?.id===id||me.revision!==revision||me.balance<bet)return await done(wallet());
+        const game=b.game??'orbit';
+        if(game!=='orbit'){
+          const roll=(n:number)=>crypto.randomInt(n);
+          const pick=b.pick;
+          let values:number[]=[],mult=0;
+          const valid=(n:number)=>Number.isInteger(pick)&&pick>=0&&pick<n;
+          if(game==='reef'&&valid(3)){
+            const payout=[2,4,8][pick];
+            values=[roll(payout)];mult=values[0]===0?payout:0;
+          }else if(game==='wheel'){
+            values=[roll(8)];mult=[0,2,0,1,0,4,0,1][values[0]];
+          }else if(game==='dice'&&valid(3)){
+            values=[1+roll(6),1+roll(6)];
+            const sum=values[0]+values[1];
+            if(pick===(sum<7?0:sum===7?1:2))mult=pick===1?6:2;
+          }else if(game==='roulette'&&valid(3)){
+            values=[roll(37)];
+            if(pick===(values[0]===0?2:values[0]%2))mult=pick===2?36:2;
+          }else if(game==='keno'&&Array.isArray(pick)&&pick.length===3&&new Set(pick).size===3&&pick.every(v=>Number.isInteger(v)&&v>0&&v<=16)){
+            const pool=Array.from({length:16},(_,i)=>i+1);
+            while(values.length<5)values.push(pool.splice(roll(pool.length),1)[0]);
+            mult=[0,0,3,16][values.filter(v=>pick.includes(v)).length];
+          }else if(game==='link'){
+            values=Array.from({length:9},()=>roll(4)===0?1:0);
+            const count=values.filter(Boolean).length;
+            mult=count>=6?18:count===5?7:count===4?3:count===3?1:0;
+          }else if(game==='fruit'){
+            values=[roll(5),roll(5),roll(5)];
+            mult=new Set(values).size===1?12:new Set(values).size===2?1:0;
+          }else if(game==='cards'&&valid(2)){
+            values=[roll(52),roll(52)];
+            while(values[1]===values[0])values[1]=roll(52);
+            const diff=values[0]%13-values[1]%13;
+            mult=diff===0?1:(diff>0?0:1)===pick?2:0;
+          }else throw new Invalid('Invalid game or selection');
+          spin={id,bet,revision,game,values,pick:game==='keno'||valid(3)?pick:null,win:bet*mult};
+          amount=spin.win-bet;
+        }else{
         const grid=Array.from({length:3},()=>Array.from({length:3},()=>crypto.randomInt(6)));
         let win=0;
         for(const [a,c,d] of [[0,0,0],[1,1,1],[2,2,2],[0,1,2],[2,1,0]]){
@@ -92,6 +130,7 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
           if(grid[1][c]===symbol&&grid[2][d]===symbol)win+=bet*[2,3,5,7,10,14][symbol];
         }
         spin={id,bet,revision,grid,win};amount=win-bet;
+        }
       }else{
         if(role==='player')throw new Invalid('Access denied');
         if(action==='create'){

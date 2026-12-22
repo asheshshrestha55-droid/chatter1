@@ -1,7 +1,8 @@
+import {OrbitLobby,gameName} from './OrbitLobby';
 import {useState,useEffect} from 'react';
 import {GamePicker} from './GamePicker';
 type Account={id:number;username:string;balance:number;revision:number;enabled:boolean;created:string};
-type Entry={id:string;account:string;operator:string;kind:string;created:string;amount:number;balance:number;actor_balance:number;actor:number;spin?:{bet:number;win:number}};
+type Entry={id:string;account:string;operator:string;kind:string;created:string;amount:number;balance:number;actor_balance:number;actor:number;spin?:{game?:string;bet:number;win:number}};
 type Data=Account & {accounts:Account[];events:Entry[];more:boolean};
 const btn="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-40";
 const input="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900";
@@ -11,7 +12,7 @@ export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super
  const owner=role==='super',player=role==='player',child=owner?'store':'player';
  const [data,set]=useState<Data|null>(null);
  const [busy,wait]=useState(true),[msg,say]=useState(''),[play,start]=useState(false);
- const [tab,change]=useState(player?'History':'Accounts'),[search,find]=useState(''),[page,go]=useState(0),[sort,order]=useState('Newest');
+ const [tab,change]=useState(player?'Lobby':'Accounts'),[search,find]=useState(''),[page,go]=useState(0),[sort,order]=useState('Newest');
  const [dialog,open]=useState<{action:string;target:Account}|null>(null);
  const title=owner?'Super Admin':player?'Player':'Store';
  const path=owner?'/api/slots-admin/':'/api/arcade/'+role+'/';
@@ -27,9 +28,9 @@ export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super
    wait(true);say('');
    try{
     const result=await call(op,body);
-    if(op==='logout'){set(null);open(null);return;}
+    if(op==='logout'){change(player?'Lobby':'Accounts');set(null);open(null);return;}
     if(body.action==='read'){set(prev=>body.before&&prev?{...result,events:[...prev.events,...result.events]}:result);}
-    else{open(null);set(await call('console',{action:'read'}));go(0);find('');say(op==='login'?'':'Saved.');}
+    else{if(op==='login'&&player)change('Lobby');open(null);set(await call('console',{action:'read'}));go(0);find('');say(op==='login'?'':'Saved.');}
    }catch(e){if(op!=='login'&&body.action!=='read')open(null);say(e instanceof Error?e.message:'Refresh and check records before retrying.');}
    finally{wait(false);}
  }
@@ -44,9 +45,10 @@ export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super
  <button disabled={busy} className={btn+' w-full'}>Sign in</button></>}
  {msg!=='Sign in again'&&<p role="alert">{msg}</p>}</form></main>;
  if(play&&player)return <div className={'flex flex-col '+size}><GamePicker token="" game="orbit" select={()=>{start(false);void run()}}>{null}</GamePicker></div>;
+ if(player&&tab==='Lobby')return <OrbitLobby user={data.username} size={size} wallet={data} orbit={()=>start(true)} history={()=>{change('History');void run()}} logout={()=>void run('logout',{})} refresh={()=>void run()} send={body=>call('spin',body)}/>;
  const list=data.accounts.filter(x=>(x.username+' '+x.id).includes(search.toLowerCase())).sort((a,b)=>sort==='Balance'?b.balance-a.balance:sort==='Username'?a.username.localeCompare(b.username):b.id-a.id);
  const actions=dialog?.action??'';
- const tabs=player?['History','Spins']:['Accounts','History','Recharges','Redemptions','Spins',...(owner?['Generated']:[])];
+ const tabs=player?['Lobby','History','Spins']:['Accounts','History','Recharges','Redemptions','Spins',...(owner?['Generated']:[])];
  const filter:Record<string,string>={Recharges:'recharge',Redemptions:'redeem',Spins:'spin',Generated:'generate'};
  return <main className={'flex flex-col overflow-auto bg-slate-100 text-sm text-slate-900 '+size}>
  <header className="flex flex-wrap items-center gap-4 bg-slate-950 px-5 py-4 text-white"><strong className="mr-auto text-lg">Orbit Slots</strong><span>{data.username} · {title}</span><strong className="text-amber-300">{data.balance.toLocaleString()} coins</strong><button disabled={busy} onClick={()=>exit?exit():run('logout',{})}>Sign out</button></header>
@@ -55,7 +57,7 @@ export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super
  <section className="min-w-0 flex-1 space-y-4 p-4 sm:p-7">
  <div className="flex flex-wrap items-center gap-3"><h1 className="mr-auto text-2xl font-bold">{tab==='Accounts'?(owner?'Stores':'Players'):tab}</h1>
  <button className={input} disabled={busy} onClick={()=>run()}>Refresh</button>
- {player?<button className={btn} onClick={()=>start(true)}>Play Orbit Slots</button>:<>
+ {player?<button className={btn} onClick={()=>change('Lobby')}>Game lobby</button>:<>
  {owner&&<button className={btn} onClick={()=>open({action:'generate',target:data})}>Generate coins</button>}
  <button className={btn} onClick={()=>open({action:'create',target:data})}>+ Create {child}</button></>}</div>
  <p className="text-slate-600">{owner?'Generate coins here, then recharge a store.':player?'Game coins only. Contact your store for balance changes.':'Recharges use your store balance. Redeemed coins return to your store.'}</p>
@@ -72,7 +74,7 @@ export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super
  <div className="flex items-center justify-end gap-3">{list.length} accounts<button className={input} disabled={!page} onClick={()=>go(page-1)}>Previous</button>{page+1}<button className={input} disabled={list.length<=(page+1)*20} onClick={()=>go(page+1)}>Next</button></div>
  </>:<>
  <div className="overflow-auto rounded-xl bg-white"><table className="w-full"><thead><tr>{['Date','By','Account','Action','Change','Account balance','Details'].map(t=><th className={cell} key={t}>{t}</th>)}</tr></thead>
- <tbody>{data.events.filter(x=>!filter[tab]||x.kind===filter[tab]).map(x=><tr className="border-t border-slate-100" key={x.id}>{[new Date(x.created).toLocaleString(),x.operator,x.account,labels[x.kind],x.amount,x.balance,x.spin?'Bet '+x.spin.bet+' · Won '+x.spin.win:''].map((v,i)=><td key={i} className={cell}>{v}</td>)}</tr>)}</tbody></table>
+ <tbody>{data.events.filter(x=>!filter[tab]||x.kind===filter[tab]).map(x=><tr className="border-t border-slate-100" key={x.id}>{[new Date(x.created).toLocaleString(),x.operator,x.account,labels[x.kind],x.amount,x.balance,x.spin?gameName(x.spin.game)+' · Bet '+x.spin.bet+' · Won '+x.spin.win:''].map((v,i)=><td key={i} className={cell}>{v}</td>)}</tr>)}</tbody></table>
  <p className="p-4 text-slate-500">{data.events.length} recent records loaded</p></div>
  {data.more&&<button disabled={busy} className={btn} onClick={()=>run('console',{action:'read',before:data.events.at(-1)?.id})}>Load older records</button>}</>}
  </section></div>
