@@ -17,10 +17,12 @@ const games=[
  ['marlin','Marlin Bay','Fishing','','#195279','Tap a jumping marlin to cast. A catch pays the multiplier shown. Each cast costs one stake.'],
  ['koi','Lotus Pond','Fishing','','#075649','Tap a koi to cast your net. A catch pays the multiplier shown. Each cast costs one stake.'],
  ['lava','Lava Hoard','Reels','','#922813','Collect volcanoes anywhere on the reels. Three pay 4×, four pay 10× and five or more pay 24×.'],
- ['summit','Himalayan Gold','Reels','','#373980','Three matching symbols on any row or diagonal pay 7× per line.']
+ ['summit','Himalayan Gold','Reels','','#373980','Three matching symbols on any row or diagonal pay 7× per line.'],
+ ['pearl','Pearl Cove','Arcade','','#005d8b','Choose one shell, then play. Finding the pearl pays 3× your stake.'],
+ ['tide','Tide Race','Arcade','','#00767e','Back a dolphin or turtle. The first to win three of five heats pays 2×.']
 ];
-const picture=(n:number)=>({backgroundImage:'url(/orbit-art.jpg)',backgroundSize:'400% 400%',backgroundPosition:(n%4)*100/3+'% '+Math.floor(n/4)*100/3+'%'});
-const order=[9,11,10,0,12,14,13,15,1,5,2,3,6,4,8,7];
+const picture=(n:number)=>n>=16?{backgroundImage:'url(/orbit-sea.png)',backgroundSize:'200% 200%',backgroundPosition:n===16?'0% 0%':'100% 0%'}:({backgroundImage:'url(/orbit-art.jpg)',backgroundSize:'400% 400%',backgroundPosition:(n%4)*100/3+'% '+Math.floor(n/4)*100/3+'%'});
+const order=[9,11,10,0,16,17,12,14,13,15,1,5,2,3,6,4,8,7];
 const waters=['reef','shark','marlin','koi'];
 const reels:Record<string,number[]>={tiger:[9,5,6,2,4,13],anubis:[10,6,2,4,3,0],lava:[14,10,4,6,5,3],summit:[15,9,4,0,2,12]};
 function Machine({game,values,busy}:{game:string;values:number[];busy:boolean}){
@@ -47,7 +49,7 @@ function Water({game,disabled,cast,hook}:{game:string;disabled:boolean;cast:(n:n
 export const gameName=(id?:string)=>games.find(g=>g[0]===(id||'orbit'))?.[1]??'Orbit Slots';
 type Wallet={balance:number;revision:number};
 type Round=Wallet & {spin:null|{id:string;values:number[];win:number;bet:number}};
-type Props={available:boolean;claimed:boolean;daily:()=>Promise<Wallet & {index:number;prize:number}>;table:(body:object)=>Promise<Reply>;user:string;wallet:Wallet;orbit:()=>void;history:()=>void;logout:()=>void;refresh:()=>void;send:(body:object)=>Promise<Round>;size:string};
+type Props={expires?:string;timer:(minutes:number)=>Promise<void>;profile:()=>Promise<Record<string,number>>;available:boolean;claimed:boolean;daily:()=>Promise<Wallet & {index:number;prize:number}>;table:(body:object)=>Promise<Reply>;user:string;wallet:Wallet;orbit:()=>void;history:()=>void;logout:()=>void;refresh:()=>void;send:(body:object)=>Promise<Round>;size:string};
 const css=`
 .orb-shell{background:radial-gradient(ellipse at top left,#24214d,transparent 50%),#090c1d;color:white;color-scheme:dark;isolation:isolate}
 .orb-shell button{cursor:pointer;transition:transform .18s,background-color .2s}
@@ -108,9 +110,38 @@ const css=`
 @media(prefers-reduced-motion:reduce){.orb-shell *,.orb-shell *:after,.orb-shell *:before{animation:none!important;transition:none!important}.orb-fish{left:33%}}
 `;
 export function OrbitLobby(p:Props){
+ const [profile,showProfile]=useState(false),[stats,setStats]=useState<Record<string,number>>({});
+ const storage='orbit-'+p.user+'-';
+ const readList=(k:string):string[]=>{try{return JSON.parse(localStorage.getItem(storage+k)||'[]')}catch{return []}};
+ const [favorites,fav]=useState(()=>readList('favorites')),[recent,remember]=useState(()=>readList('recent'));
+ const [low,quality]=useState(localStorage.getItem('orbit-graphics')==='low'),[muted,mute]=useState(localStorage.getItem('orbit-mute')==='yes');
+ const [music,enableMusic]=useState(false);
+ const player=useRef<AudioContext|null>(null);
+ const [started]=useState(Date.now),[minutes,time]=useState(0);
+ useEffect(()=>{const timer=setInterval(()=>time(Math.floor((Date.now()-started)/60000)),15000);return()=>{clearInterval(timer);void player.current?.close()}},[]);
+ useEffect(()=>{
+   if(!music)return;
+   const ctx=player.current??=new AudioContext();void ctx.resume();
+   let i=0;
+   function beat(){
+    if(document.hidden)return;
+    const osc=ctx.createOscillator(),g=ctx.createGain();
+    osc.frequency.value=[196,294,392,440,330,294,247,330][i++%8];
+    osc.connect(g);g.connect(ctx.destination);g.gain.value=.023;g.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.86);osc.start();osc.stop(ctx.currentTime+.9)
+   }
+   beat();const timer=setInterval(beat,570);return()=>clearInterval(timer)
+ },[music]);
+ function openGame(id:string){
+  const list=[id,...recent.filter(x=>x!==id)].slice(0,8);remember(list);localStorage.setItem(storage+'recent',JSON.stringify(list));
+  if(id==='orbit')p.orbit();else select(id)
+ }
+ function favorite(id:string){
+   const list=favorites.includes(id)?favorites.filter(x=>x!==id):[...favorites,id];
+   fav(list);localStorage.setItem(storage+'favorites',JSON.stringify(list))
+ }
  const [filter,choose]=useState('All'),[game,select]=useState('');
  const [wallet,setWallet]=useState(p.wallet);
- useEffect(()=>setWallet(p.wallet),[p.wallet.revision,p.wallet.balance]);
+ useEffect(()=>setWallet(old=>old.revision>p.wallet.revision?old:p.wallet),[p.wallet.revision,p.wallet.balance]);
  const [daily,openDaily]=useState(false),[rot,turn]=useState(0),[spinning,spin]=useState(false),[notice,say]=useState('');
  const [claimed,claim]=useState(p.claimed);
  useEffect(()=>claim(p.claimed),[p.claimed]);
@@ -132,8 +163,26 @@ export function OrbitLobby(p:Props){
  <header className="flex flex-wrap items-center gap-3 border-b border-white/10 py-4">
  <div className="mr-auto"><div className="font-black tracking-widest">ORBIT <span className="text-lime-300">SLOTS</span></div><div className="text-xs text-slate-300">@{p.user}</div></div>
  <button className="orb-chip flex items-center gap-2 text-amber-300" onClick={p.refresh} aria-label={'Refresh balance, '+wallet.balance+' coins'}><Coins size={17}/>{wallet.balance.toLocaleString()}</button>
- {!active&&<><button aria-label="History" className="p-2" onClick={p.history}><History size={20}/></button><button aria-label="Sign out" className="p-2" onClick={p.logout}><LogOut size={20}/></button></>}
+ {!active&&<><button className="orb-chip" onClick={()=>{showProfile(true);void p.profile().then(setStats).catch(()=>setStats({error:1}))}}>Profile</button><button aria-label="History" className="p-2" onClick={p.history}><History size={20}/></button><button aria-label="Sign out" className="p-2" onClick={p.logout}><LogOut size={20}/></button></>}
  </header>
+ {low&&<style>{'.orb-illustration,.orb-tile:after,.orb-roll{animation:none!important;filter:none!important}'}</style>}
+ {profile&&<div role="dialog" aria-label="Player profile" className="fixed inset-0 z-50 grid place-items-center overflow-auto bg-black/80 p-4">
+ <div className="w-full max-w-lg space-y-4 rounded-3xl bg-indigo-950 p-6">
+ <div className="flex items-center justify-between"><h2 className="text-xl font-bold">@{p.user}</h2><button className="orb-chip" onClick={()=>showProfile(false)}>Close</button></div>
+ <p>{minutes} min in lobby and games · {wallet.balance} coins</p>
+ {stats.error?<p>Stats unavailable.</p>:stats.rounds===undefined?'Loading…':<>
+ <p>Rounds {stats.rounds} · Bets {stats.bets} · Won {stats.wins} · Net {stats.wins-stats.bets}</p>
+ <p>Today’s stakes {stats.spent} · Limit {stats.limit||'None'} · Resets 00:00 UTC</p>
+ <p>Session ends {p.expires?new Date(p.expires).toLocaleTimeString():'when you sign out'}</p>
+ <label>End this session sooner <select defaultValue="" className="rounded bg-slate-800 p-2" onChange={e=>{const n=Number(e.target.value);if(n&&window.confirm('Shorten your login to at most '+n+' minutes from now?'))void p.timer(n).catch(()=>window.alert('Could not set timer.'));e.target.value=''}}><option value="">Choose…</option>{[15,30,60,120].map(n=><option key={n} value={n}>{n} minutes</option>)}</select></label>
+ <h3 className="font-bold text-amber-200">Daily missions</h3>
+ <p>{+stats.today>0?'✓':'○'} Play one round · {+stats.today>=3?'✓':'○'} Finish three rounds</p>
+ <h3 className="font-bold text-amber-200">Badges</h3><p>{+stats.variety>=3?'🏅':'○'} Explorer · 3 games<br/>{+stats.bosses?'🏆':'○'} Boss catcher · 1 finishing shot</p></>}
+ <div className="flex flex-wrap gap-2">
+ <button className="orb-chip" aria-pressed={music} onClick={()=>enableMusic(!music)}>Music {music?'on':'off'}</button>
+ <button className="orb-chip" aria-pressed={!muted} onClick={()=>{localStorage.setItem('orbit-mute',muted?'no':'yes');mute(!muted)}}>Effects {muted?'off':'on'}</button>
+ <button className="orb-chip" onClick={()=>{localStorage.setItem('orbit-graphics',low?'high':'low');quality(!low)}}>Graphics · {low?'Low':'High'}</button>
+ </div><p className="text-xs">Music runs during this lobby session. Orbit Slots has its own audio switch. Prizes are game coins only.</p></div></div>}
  {active&&waters.includes(game)&&!solo?<FishingTable game={game} title={active[1]} balance={wallet.balance} back={()=>{select('');p.refresh()}} solo={()=>setSolo(true)} update={r=>setWallet(old=>r.revision>=old.revision?r:old)} request={body=>p.table({...body,revision:wallet.revision})}/>:active?<RoundGame info={active} wallet={wallet} send={p.send} update={setWallet} back={()=>{setSolo(false);select('');p.refresh()}}/>:<>
  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300/30 bg-gradient-to-r from-violet-900 to-indigo-950 px-4 py-3">
  <div><strong className="text-amber-200">Daily wheel</strong><p className="text-xs text-white/80">{claimed?'Claimed · Resets at 00:00 UTC':p.available?'One free spin · Win 1–10 coins':'Paused until your store funds the wheel'}</p></div>
@@ -145,20 +194,22 @@ export function OrbitLobby(p:Props){
  <p role="status" className="mb-4 max-w-64 text-sm">{notice||(claimed?'Claimed · Resets at 00:00 UTC':!p.available?'Waiting for store funding':'One free spin per UTC day')}</p>
  <button disabled={spinning||claimed||!p.available} className="orb-chip" aria-pressed="true" onClick={collect}>{spinning?'Spinning…':'Free spin'}</button> <button className="orb-chip" disabled={spinning} onClick={()=>openDaily(false)}>Close</button>
  </div></div>}
- <h1 className="mt-6 text-3xl font-bold tracking-tight">Game lobby <small className="text-sm font-medium text-amber-200">16 games</small></h1>
- <div className="flex gap-2 overflow-x-auto py-4">{['All',...new Set(games.map(g=>g[2]))].map(c=><button className="orb-chip" aria-pressed={c===filter} key={c} onClick={()=>choose(c)}>{c}</button>)}</div>
- <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{order.map(i=>games[i]).filter(g=>filter==='All'||g[2]===filter).map(([id,title,category],i)=>
- <button key={id} className="orb-tile" onClick={()=>id==='orbit'?p.orbit():select(id)} style={{animationDelay:-i*.6+'s'}}>
+ <h1 className="mt-6 text-3xl font-bold tracking-tight">Game lobby <small className="text-sm font-medium text-amber-200">18 games</small></h1>
+ <div className="flex gap-2 overflow-x-auto py-4">{['All','Favorites','Recent',...new Set(games.map(g=>g[2]))].map(c=><button className="orb-chip" aria-pressed={c===filter} key={c} onClick={()=>choose(c)}>{c}</button>)}</div>
+ <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{(filter==='Recent'?recent.map(id=>games.find(g=>g[0]===id)!).filter(Boolean):order.map(i=>games[i]).filter(g=>filter==='Favorites'?favorites.includes(g[0]):filter==='All'||g[2]===filter)).map(([id,title,category],i)=>
+ <div key={id} className="relative"><button className="orb-tile w-full" onClick={()=>openGame(id)} style={{animationDelay:-i*.6+'s'}}>
  <span className="orb-illustration" aria-hidden style={{...picture(games.findIndex(g=>g[0]===id)),animationDelay:-i*.7+'s'}}/>
  {games.findIndex(g=>g[0]===id)>8&&<span className="orb-new">NEW</span>}
- <span className="orb-caption"><span><small>{category==='Fishing'?'Fishing · 4P':category}</small><strong>{title}</strong></span><Play size={14} fill="currentColor"/></span></button>)}</div>
+ <span className="orb-caption"><span><small>{category==='Fishing'?'Fishing · 4P':category}</small><strong>{title}</strong></span><Play size={14} fill="currentColor"/></span></button><button aria-label={'Favorite '+title} aria-pressed={favorites.includes(id)} onClick={()=>favorite(id)} className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-1 text-xl text-yellow-200">{favorites.includes(id)?'★':'☆'}</button></div>)}</div>
+ {filter==='Favorites'&&!favorites.length&&<p>Tap a star on any game to save it here.</p>}
+ {filter==='Recent'&&!recent.length&&<p>Your last eight games will appear here.</p>}
  <p className="mt-5 text-xs text-slate-400">Game coins only · No cash value</p></>}
  </div></div>
 }
 function RoundGame({info,wallet,send,update,back}:{info:string[];wallet:Wallet;send:Props['send'];update:(w:Wallet)=>void;back:()=>void}){
  const [game,title,,art,tint,rules]=info;
  const [bet,stake]=useState(1),[pick,choose]=useState(0),[numbers,mark]=useState<number[]>([]),[busy,wait]=useState(false);
- const [values,reveal]=useState<number[]>([]),[msg,say]=useState(''),[sound,toggle]=useState(true),[turn,rotate]=useState(0);
+ const [values,reveal]=useState<number[]>([]),[msg,say]=useState(''),[sound,toggle]=useState(localStorage.getItem('orbit-mute')!=='yes'),[turn,rotate]=useState(0);
  const water=waters.includes(game),machine=Boolean(reels[game]);
  const [hook,setHook]=useState(-1);
  const lock=useRef(false),audio=useRef<AudioContext|null>(null);
@@ -192,7 +243,7 @@ function RoundGame({info,wallet,send,update,back}:{info:string[];wallet:Wallet;s
     }
    }catch{}
  }
- const options:Record<string,string[]>={cards:['Left','Right'],dice:['Under 7','Exactly 7','Over 7'],roulette:['Even','Odd','Zero']};
+ const options:Record<string,string[]>={pearl:['Left','Center','Right'],tide:['Dolphin','Turtle'],cards:['Left','Right'],dice:['Under 7','Exactly 7','Over 7'],roulette:['Even','Odd','Zero']};
  async function play(choice=pick){
   if(lock.current||wallet.balance<bet)return;
   lock.current=true;wait(true);say(water?'Casting…':machine?'Spinning…':'Playing…');setHook(choice);if(water||machine)effect();else tone(320);
@@ -216,6 +267,8 @@ function RoundGame({info,wallet,send,update,back}:{info:string[];wallet:Wallet;s
  <div className="orb-stage" style={{backgroundColor:tint}}>
  {water?<Water game={game} cast={play} hook={hook} disabled={busy||wallet.balance<bet}/>:machine?<Machine game={game} busy={busy} values={values}/>:
  game==='wheel'?<><div className="absolute top-1 z-10 text-2xl text-lime-200">▼</div><div className="relative h-52 w-52 rounded-full border-4 border-amber-200" style={{background:'repeating-conic-gradient(from -22.5deg,#812d58 0deg 45deg,#301e5e 45deg 90deg)',transform:'rotate('+turn+'deg)',transition:'transform 1.5s cubic-bezier(.12,.72,.18,1)'}}>{[0,2,0,1,0,4,0,1].map((n,i)=><b key={i} className="absolute inset-0 pt-3 text-center" style={{transform:'rotate('+i*45+'deg)'}}>{n}×</b>)}<span className="absolute inset-0 grid place-items-center text-5xl">☀️</span></div></>:
+ game==='pearl'?<div className="flex gap-4 text-5xl">{[0,1,2].map(i=><span className={pick===i?'rounded-xl bg-white/30 p-1':'p-1'} key={i}>{values[0]===i?'💎':'🐚'}</span>)}</div>:
+ game==='tide'?<div className="space-y-4">{[0,1].map(i=><div key={i} className="flex gap-2 text-3xl">{i?'🐢':'🐬'}{[0,1,2,3,4].map(j=><span key={j} className="orb-result" style={{animationDelay:j*.12+'s',animationFillMode:'both'}}>{values[j]===i?'●':'·'}</span>)}</div>)}</div>:
  game==='keno'?<div className="grid grid-cols-4 gap-2">{Array.from({length:16},(_,i)=>i+1).map(n=><button disabled={busy} key={n} aria-pressed={numbers.includes(n)} className={'h-11 w-11 rounded-xl border-2 font-bold '+(numbers.includes(n)?'border-yellow-300 ':'border-transparent ')+(values.includes(n)?'bg-lime-300 text-black':'bg-slate-900/60')} onClick={()=>{reveal([]);mark(numbers.includes(n)?numbers.filter(v=>v!==n):numbers.length<3?[...numbers,n]:numbers)}}>{n}</button>)}</div>:
  game==='link'?<div className="grid grid-cols-3 gap-2">{Array.from({length:9},(_,i)=><div key={i} className="grid h-16 w-16 place-items-center rounded-xl bg-black/25 text-3xl">{values[i]?'🌙':'✧'}</div>)}</div>:
  !values.length?<span className={'text-7xl '+(busy?'animate-bounce':'')}>{art}</span>:

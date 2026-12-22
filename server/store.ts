@@ -239,6 +239,10 @@ export class MessengerStore {
       await pool.query(`CREATE TABLE IF NOT EXISTS chatter_slots_admin (
         singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), email text NOT NULL, password_hash text NOT NULL,
         session_digest text, expires_at timestamptz)`);
+      await pool.query(`ALTER TABLE chatter_slots_admin
+        ADD COLUMN IF NOT EXISTS otp_secret text, ADD COLUMN IF NOT EXISTS pending_otp text,
+        ADD COLUMN IF NOT EXISTS pending_until timestamptz, ADD COLUMN IF NOT EXISTS recovery_hash text,
+        ADD COLUMN IF NOT EXISTS last_otp bigint`);
       await initArcade(pool);
       const fcmResult = await pool.query<{ token: string; user_id: string; platform: string; created_at: string; updated_at: string }>('SELECT token, user_id, platform, created_at, updated_at FROM chatter_fcm_tokens');
       const fcmTokens: StoredFcmToken[] = fcmResult.rows.map((row) => ({ token: row.token, userId: row.user_id, platform: row.platform==='android-calls'?'android-calls':'android', createdAt: Number(row.created_at), updatedAt: Number(row.updated_at) }));

@@ -7,6 +7,7 @@ function request(route:string,body:object={}){
   return fetch('/api/slots-admin/'+route,{method:'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
 }
 export function SlotsLogin(){
+  const [recover,reset]=useState(false);
   const [active,setActive]=useState(false);
   const [mode,setMode]=useState<'loading'|'login'|'setup'|'retry'>('loading');
   const [error,setError]=useState('');
@@ -35,7 +36,7 @@ export function SlotsLogin(){
       <p className="text-xs font-bold uppercase tracking-widest text-indigo-700">Chatter · Games</p>
       <h1 className="my-3 text-3xl font-bold">Slots Admin</h1>
       {mode==='loading'?<p>Checking session…</p>:mode==='retry'?<button className={button} onClick={check}>Retry</button>:
-      <form className="space-y-4" onSubmit={async e=>{
+      <form key={String(recover)} className="space-y-4" onSubmit={async e=>{
         e.preventDefault();
         if(busy)return;
         const data=new FormData(e.currentTarget);
@@ -43,18 +44,23 @@ export function SlotsLogin(){
         if(setup&&password!==data.get('confirm')){setError('Passwords do not match.');return;}
         setBusy(true);setError('');
         try{
-          const result=await request(mode,{email:data.get('email'),password,key:data.get('key')});
+          const result=await request(recover?"recover":mode,{recovery:data.get("recovery"),code:data.get("code"),email:data.get('email'),password,key:data.get('key')});
+          if(recover){if(result.ok){reset(false);setError('Password reset. Sign in and set up the authenticator again.')}else setError('Check the email, recovery key and new password.');return}
+          if(result.status===428){setError('Enter your authenticator code.');return}
           if(result.ok||result.status===409){await check();return;}
-          setError(result.status===429?'Too many attempts. Wait five minutes.':result.status===403?'Check your private setup key.':result.status===401?'Check your Slots Admin email and password.':result.status===400?'Check the email and password length.':'Unable to sign in. Try again.');
+          setError(result.status===429?'Too many attempts. Wait five minutes.':result.status===403?'Check your private setup key.':result.status===401?'Check your email, password and current authenticator code.':result.status===400?'Check the email and password length.':'Unable to sign in. Try again.');
         }catch{setError('Connection interrupted. Refresh to check your session.');}
         finally{setBusy(false);}
       }}>
         <p className="text-sm text-slate-600">{setup?'Create your separate admin login with your private setup key.':'Sign in with your Slots Admin account.'}</p>
+        {recover&&<label className="block">One-time recovery key<input required name="recovery" className={field+' w-full'} type="password" autoComplete="off"/></label>}
+        {!setup&&!recover&&<input name="code" className={field+' w-full'} placeholder="Authenticator code if enabled" autoComplete="one-time-code" inputMode="numeric"/>}
         {setup&&<label className="block">Setup key<input className={field+' mt-1 w-full'} name="key" type="password" required autoComplete="off"/></label>}
         <label className="block">Admin email<input className={field+' mt-1 w-full'} name="email" type="email" autoComplete="username" required/></label>
-        <label className="block">Password{setup?' (12–128 characters)':''}<input className={field+' mt-1 w-full'} type="password" name="password" autoComplete={setup?'new-password':'current-password'} minLength={12} maxLength={128} required/></label>
+        <label className="block">{recover?'New password':'Password'}{setup?' (12–128 characters)':''}<input className={field+' mt-1 w-full'} type="password" name="password" autoComplete={recover||setup?'new-password':'current-password'} minLength={12} maxLength={128} required/></label>
         {setup&&<label className="block">Confirm password<input className={field+' mt-1 w-full'} name="confirm" type="password" autoComplete="new-password" required/></label>}
-        <button disabled={busy} className={button+' w-full'}>{busy?'Please wait…':setup?'Create Super Admin account':'Sign in'}</button>
+        <button disabled={busy} className={button+' w-full'}>{busy?'Please wait…':setup?'Create Super Admin account':recover?'Reset password':'Sign in'}</button>
+        {!setup&&<button type="button" onClick={()=>{reset(!recover);setError('')}}>{recover?'Back to sign in':'Use a recovery key'}</button>}
       </form>}
       {error&&<p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
     </section>

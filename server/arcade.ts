@@ -18,8 +18,25 @@ export async function initArcade(pool:Pool){
     CREATE INDEX IF NOT EXISTS arcade_target ON arcade_events(target,id DESC);
     ALTER TABLE arcade_accounts ADD COLUMN IF NOT EXISTS prize_pool int NOT NULL DEFAULT 0 CHECK(prize_pool>=0);
     ALTER TABLE arcade_accounts ADD COLUMN IF NOT EXISTS last_wheel date;
+    ALTER TABLE arcade_accounts ADD COLUMN IF NOT EXISTS daily_limit int NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS seen_at timestamptz, ADD COLUMN IF NOT EXISTS preferences jsonb DEFAULT '{}';
+    CREATE INDEX IF NOT EXISTS arcade_event_date ON arcade_events(created,target);
+    CREATE TABLE IF NOT EXISTS arcade_checkpoints(day date PRIMARY KEY, saved timestamptz DEFAULT now(), accounts jsonb, rooms jsonb, event_id bigint);
+    CREATE TABLE IF NOT EXISTS arcade_event_copy (LIKE arcade_events INCLUDING INDEXES);
     CREATE TABLE IF NOT EXISTS arcade_tables(room text PRIMARY KEY,state jsonb NOT NULL);
     CREATE INDEX IF NOT EXISTS arcade_actor ON arcade_events(actor,id DESC)`);
+}
+export async function checkpoint(pool:Pool){
+  await pool.query(`WITH saved AS (
+    INSERT INTO arcade_checkpoints(day,accounts,rooms,event_id)
+    SELECT (now() AT TIME ZONE 'UTC')::date,
+      (SELECT jsonb_agg(to_jsonb(a)-'session_digest'-'expires') FROM arcade_accounts a),
+      (SELECT jsonb_agg(jsonb_build_object('room',room,'state',state||'{"seats":[],"shots":[]}'::jsonb)) FROM arcade_tables),
+      COALESCE((SELECT max(id) FROM arcade_events),0)
+    ON CONFLICT DO NOTHING RETURNING event_id)
+    INSERT INTO arcade_event_copy SELECT e.* FROM arcade_events e JOIN saved ON e.id<=saved.event_id
+      WHERE NOT EXISTS (SELECT 1 FROM arcade_event_copy c WHERE c.id=e.id) ON CONFLICT DO NOTHING`);
+  await pool.query("DELETE FROM arcade_checkpoints WHERE day<(now() AT TIME ZONE 'UTC')::date-13");
 }
 const digest=(s:string)=>crypto.createHash('sha256').update(s).digest('hex');
 const fields='id,username,role,parent,balance,revision,enabled,created';
@@ -27,11 +44,11 @@ class Invalid extends Error {}
 export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify:(s:string,h:string)=>boolean,limit:(req:Request,res:Response,key:string,n:number)=>boolean){
   const tables=['reef','shark','marlin','koi'];
   type Seat={id:number;name:string;slot:number;seen:number;last:number};
-  type Sea={seats:Seat[];version:number;fish:{life:number;hp:number;spawn:number;pot?:number}[];shots:{id:string;name:string;slot:number;when:number;index:number;win:number}[]};
+  type Sea={message?:{name:string;text:string;at:number};freezeUntil?:number;frozenMs?:number;seats:Seat[];version:number;fish:{life:number;hp:number;spawn:number;pot?:number}[];shots:{id:string;name:string;slot:number;when:number;index:number;win:number}[]};
   const life=()=>({life:0,hp:1,spawn:0});
   const fresh=():Sea=>({version:0,seats:[],fish:Array.from({length:9},(_,i)=>({...life(),hp:i===8?16:1})),shots:[]});
   const viewers=new Map<string,Set<(sea:Sea)=>void>>();
-  const snapshot=(sea:Sea,id:number)=>({now:Date.now(),version:sea.version,fish:sea.fish,shots:sea.shots,
+  const snapshot=(sea:Sea,id:number)=>({now:Date.now(),message:sea.message,freezeUntil:sea.freezeUntil,frozenMs:sea.frozenMs,version:sea.version,fish:sea.fish,shots:sea.shots,
     seats:sea.seats.filter(s=>Date.now()-s.seen<24000).map(s=>({slot:s.slot,name:s.name,mine:s.id===id}))});
   app.get('/api/arcade/player/live/:room',async(req,res)=>{
     const room=req.params.room;
@@ -115,6 +132,50 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
       const me=await one('SELECT *,COALESCE(last_wheel=(now() AT TIME ZONE \'UTC\')::date,false) AS claimed FROM arcade_accounts WHERE id=$1 AND enabled AND (id=0 OR (session_digest=$2 AND expires>now())) FOR UPDATE',[candidate.id,session]);
       if(!me)throw new Invalid('Sign in again');
       const done=async(data:unknown)=>{await db.query('COMMIT');return res.json(data);};
+      if(role!=='super'&&(!me.seen_at||Date.now()-new Date(me.seen_at).getTime()>20000))await db.query('UPDATE arcade_accounts SET seen_at=now() WHERE id=$1',[me.id]);
+      const spent=async()=>Number((await one(`SELECT coalesce(sum(CASE WHEN $2='player' THEN (spin->>'bet')::int ELSE amount END),0) AS total FROM arcade_events
+        WHERE created>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AND
+        (($2='player' AND target=$1 AND kind='spin') OR ($2='store' AND actor=$1 AND kind='recharge'))`,[me.id,role])).total);
+      const checkLimit=async(n:number)=>{
+        if(me.daily_limit&&n+await spent()>me.daily_limit)throw new Invalid('Daily limit reached. Resets at 00:00 UTC.');
+      };
+      if(action==='timer'){
+        if(role!=='player'||![15,30,60,120].includes(b.minutes))throw new Invalid('Choose a session duration.');
+        const row=await one("UPDATE arcade_accounts SET expires=least(expires,now()+$1::int*interval '1 minute') WHERE id=$2 RETURNING expires",[b.minutes,me.id]);
+        return await done({expires:row.expires});
+      }
+      if(action==='presence'){
+        const people=role==='player'?[]:(await db.query(`SELECT id,username,role,parent,daily_limit,seen_at,enabled,
+          (enabled AND session_digest IS NOT NULL AND expires>now() AND seen_at>now()-interval '90 seconds') AS online
+          FROM arcade_accounts WHERE id>0 AND ($1=0 OR parent=$1) ORDER BY seen_at DESC NULLS LAST`,[me.id])).rows;
+        return await done({people});
+      }
+      if(action==='profile'){
+        const stats=await one(`SELECT count(*) AS rounds,coalesce(sum((spin->>'win')::bigint),0) AS wins,
+          coalesce(sum((spin->>'bet')::bigint),0) AS bets,
+          count(*) FILTER(WHERE (spin->>'win')::int>0 AND spin->>'boss'='true') AS bosses,
+          count(DISTINCT coalesce(spin->>'game','orbit')) AS variety,
+          count(*) FILTER(WHERE created>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS today
+          FROM arcade_events WHERE target=$1 AND kind='spin'`,[me.id]);
+        return await done({...stats,limit:me.daily_limit,spent:await spent()});
+      }
+      if(action==='report'){
+        const {from,to,username='',before='9223372036854775807'}=b;
+        if(![from,to].every(d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d))||typeof username!=='string'||username.length>32||!/^\d{1,19}$/.test(before))throw new Invalid('Check your report dates.');
+        const args=[me.id,from,to,username.toLowerCase()];
+        const scope=` FROM arcade_events e JOIN arcade_accounts a ON a.id=e.target JOIN arcade_accounts m ON m.id=e.actor
+        WHERE ($1=0 OR e.actor=$1 OR e.target=$1 OR a.parent=$1)
+          AND e.created>=($2::date::timestamp AT TIME ZONE 'UTC') AND e.created<(($3::date+1)::timestamp AT TIME ZONE 'UTC')
+          AND ($4='' OR a.username=$4 OR m.username=$4)`;
+        const entries=(await db.query(`SELECT e.id,e.created,m.username AS operator,a.username AS account,e.kind,e.amount,e.balance,
+          e.spin->>'game' AS game,e.spin->>'bet' AS bet,e.spin->>'win' AS win`+scope+' AND e.id<$5 ORDER BY e.id DESC LIMIT 501',[...args,before])).rows;
+        const totals=before==='9223372036854775807'?(await db.query(`SELECT to_char(e.created AT TIME ZONE 'UTC','YYYY-MM-DD') AS day,
+          count(*) AS records,coalesce(sum(e.amount) FILTER(WHERE e.kind='recharge' AND ($1=0 OR e.actor=$1 OR a.role='player')),0) AS credits,
+          coalesce(-sum(e.amount) FILTER(WHERE e.kind='redeem' AND ($1=0 OR e.actor=$1 OR a.role='player')),0) AS debits,
+          coalesce(sum((e.spin->>'bet')::bigint),0) AS bets,coalesce(sum((e.spin->>'win')::bigint),0) AS wins,
+          coalesce(sum(e.amount) FILTER(WHERE e.kind='daily'),0) AS daily`+scope+' GROUP BY 1 ORDER BY 1 DESC',args)).rows:[];
+        return await done({entries:entries.slice(0,500),more:entries.length>500,totals});
+      }
       if(action==='read'){
         const accounts=role==='player'?[]:(await db.query('SELECT '+fields+' FROM arcade_accounts WHERE parent=$1 ORDER BY id DESC',[me.id])).rows;
         const before=typeof b.before==='string'&&/^\d{1,18}$/.test(b.before)?b.before:'9223372036854775807';
@@ -122,7 +183,7 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
           JOIN arcade_accounts a ON a.id=e.target JOIN arcade_accounts m ON m.id=e.actor
           WHERE ($1=0 OR e.actor=$1 OR e.target=$1 OR a.parent=$1) AND e.id<$2
           ORDER BY e.id DESC LIMIT 51`,[me.id,before])).rows;
-        return await done({pool:me.prize_pool,claimed:me.claimed,available:storeRow?.prize_pool>=10,id:me.id,username:me.username,balance:me.balance,revision:me.revision,accounts,events:events.slice(0,50),more:events.length>50});
+        return await done({expires:me.expires,checkpoint:role==='super'?(await one('SELECT max(saved) AS saved FROM arcade_checkpoints')).saved:null,pool:me.prize_pool,claimed:me.claimed,available:storeRow?.prize_pool>=10,id:me.id,username:me.username,balance:me.balance,revision:me.revision,accounts,events:events.slice(0,50),more:events.length>50});
       }
       if(action==='fund'||action==='returnPool'){
         const amount=b.amount;
@@ -154,7 +215,7 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
             return row?snapshot(row.state,me.id).seats.length:0;
           })});
         }
-        if(![-1,1,2,3].includes(number)||!['join','leave','pulse','fire'].includes(cmd))throw new Invalid('Invalid table');
+        if(![-1,1,2,3].includes(number)||!['join','leave','pulse','fire','signal','freeze'].includes(cmd))throw new Invalid('Invalid table');
         const room=number===-1?game+'-solo-'+me.id:game+'-'+number;
         await db.query('INSERT INTO arcade_tables(room,state) VALUES($1,$2) ON CONFLICT DO NOTHING',[room,fresh()]);
         const sea:Sea=(await one('SELECT state FROM arcade_tables WHERE room=$1 FOR UPDATE',[room])).state;
@@ -169,6 +230,15 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
         if(cmd==='leave')sea.seats=sea.seats.filter(s=>s.id!==me.id);
         else if(!seat)throw new Invalid('Seat expired. Rejoin the table.');
         else seat.seen=now;
+        if(cmd==='signal'&&seat){
+          if(!['Nice catch!','Hello!','Boss!','Help!','Thanks!','👍','🔥','🎉'].includes(b.text))throw new Invalid('Choose a quick message.');
+          if(now-(sea.message?.at??0)<1200)throw new Invalid('Wait a moment.');
+          sea.message={name:me.username,text:b.text,at:now};
+        }
+        if(cmd==='freeze'&&seat){
+          if(now-(sea.freezeUntil??0)<30000)throw new Invalid('Freeze is recharging.');
+          sea.frozenMs=(sea.frozenMs??0)+3000;sea.freezeUntil=now+3000;
+        }
         if(cmd==='fire'&&seat){
           const {index,id,revision,bet=1}=b;
           if(![1,2,5,10,25].includes(bet))throw new Invalid('Invalid cannon stake');
@@ -176,7 +246,7 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
           const fish=sea.fish[index];
           if(me.last_spin?.id===id||me.revision!==revision||me.balance<bet||fish.life!==b.life||fish.spawn>now||now-seat.last<360)
             return await done({view:snapshot(sea,me.id),balance:me.balance,revision:me.revision,charged:false});
-          seat.last=now;
+          await checkLimit(bet);seat.last=now;
           const boss=index===8,pay=boss?16:[2,3,4,6][index%4];
           if(boss)fish.pot=(fish.pot??(16-fish.hp))+bet;
           const caught=boss?--fish.hp===0:crypto.randomInt(pay)===0;
@@ -202,6 +272,7 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
         if(id===undefined)return await done(wallet());
         if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||![1,2,5,10,25].includes(bet))throw new Invalid('Invalid spin');
         if(me.last_spin?.id===id||me.revision!==revision||me.balance<bet)return await done(wallet());
+        await checkLimit(bet);
         const game=b.game??'orbit';
         if(game!=='orbit'){
           const roll=(n:number)=>crypto.randomInt(n);
@@ -238,6 +309,10 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
             values=Array.from({length:9},()=>roll(4)===0?1:0);
             const count=values.filter(Boolean).length;
             mult=count>=6?18:count===5?7:count===4?3:count===3?1:0;
+          }else if(game==='pearl'&&valid(3)){
+            values=[roll(3)];mult=values[0]===pick?3:0;
+          }else if(game==='tide'&&valid(2)){
+            values=Array.from({length:5},()=>roll(2));mult=values.filter(x=>x===pick).length>=3?2:0;
           }else if(game==='fruit'){
             values=[roll(5),roll(5),roll(5)];
             mult=new Set(values).size===1?12:new Set(values).size===2?1:0;
@@ -269,7 +344,10 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
           if(!Number.isSafeInteger(b.id))throw new Invalid('Select an account');
           target=await one('SELECT * FROM arcade_accounts WHERE id=$1 AND parent=$2 FOR UPDATE',[b.id,me.id]);
           if(!target)throw new Invalid('Access denied');
-          if(action==='password'||action==='enable'||action==='disable'){
+          if(action==='limit'){
+            if(!Number.isSafeInteger(b.amount)||b.amount<0||b.amount>2147483647)throw new Invalid('Invalid daily limit.');
+            await db.query('UPDATE arcade_accounts SET daily_limit=$1 WHERE id=$2',[b.amount,target.id]);
+          }else if(action==='password'||action==='enable'||action==='disable'){
             if(action==='password'&&!validPassword)throw new Invalid('Use 8–128 characters.');
             await db.query('UPDATE arcade_accounts SET enabled=$1,password_hash=$2,session_digest=NULL WHERE id=$3',[action==='password'?target.enabled:action==='enable',action==='password'?hash(b.password):target.password_hash,target.id]);
             if(action==='disable')await db.query('UPDATE arcade_accounts SET session_digest=NULL WHERE parent=$1',[target.id]);
@@ -278,6 +356,7 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
         if(['generate','recharge','redeem'].includes(action)){
           if(!Number.isSafeInteger(b.amount)||b.amount<=0||b.amount>2147483647)throw new Invalid('Enter whole positive coins.');
           if(b.revision!==me.revision||b.targetRevision!==target.revision)throw new Invalid('Balance changed. Refresh before retrying.');
+          if(action==='recharge'&&role==='store')await checkLimit(b.amount);
           amount=action==='redeem'?-b.amount:b.amount;
           if(me.id!==target.id){
             if(me.balance<amount||target.balance+amount<0)throw new Invalid('Insufficient coins');

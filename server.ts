@@ -1,4 +1,5 @@
-import {mountArcade} from './server/arcade.ts';
+import {loginSession,protect} from './server/orbitAccess.ts';
+import {mountArcade,checkpoint} from './server/arcade.ts';
 import { standings, startOfWeek } from './server/standings.ts';
 import { registerInstaller } from './server/androidInstaller.ts';
 import {readRules, rollDice, movePiece} from './src/shared/ludoRules.ts';
@@ -645,20 +646,30 @@ async function startServer() {
         res.clearCookie('__Secure-chatter_slots',slotsCookie);
         return res.sendStatus(204);
       }
+      if(req.path==='/recover'||req.path==='/security'){
+        if(!enforceRateLimit(req,res,'slots:security',8,300000))return;
+        if(req.path==='/security'&&(!secret||!await store.slotsSession(digest)))return res.sendStatus(403);
+        const result=await protect(store.arcadePool(),req.path==='/recover'?'recover':req.body?.action,req.body??{},hashSecret,verifySecret);
+        return result?res.json(result):res.sendStatus(400);
+      }
       if(req.path==='/login'||req.path==='/setup'){
         if(!enforceRateLimit(req,res,'slots:login',8,300000))return;
         const {email,password,key}=req.body??{};
         if(typeof email!=='string'||email.length>254||!EMAIL_PATTERN.test(email.trim())||typeof password!=='string'||password.length<12||password.length>128)return res.sendStatus(400);
         const normalized=email.trim().toLowerCase();
+        let verifiedHash:string;
         if(req.path==='/setup'){
           if(typeof key!=='string'||key.length>100||slotsDigest(key.trim())!=='683cf77f70076393fe8e5b8acee4dc49f1a08508e9680b9ba7481aeaaf934fae')return res.sendStatus(403);
-          if(!await store.createSlotsAccount(normalized,hashSecret(password)))return res.sendStatus(409);
+          verifiedHash=hashSecret(password);
+          if(!await store.createSlotsAccount(normalized,verifiedHash))return res.sendStatus(409);
         }else{
           const account=await store.slotsAccount();
           if(!account||!verifySecret(password,account.password_hash)||account.email!==normalized)return res.sendStatus(401);
+          verifiedHash=account.password_hash;
         }
         const session=crypto.randomBytes(32).toString('hex');
-        await store.startSlotsSession(slotsDigest(session));
+        const status=await loginSession(store.arcadePool(),verifiedHash,req.body?.code,slotsDigest(session));
+        if(status!==204)return res.sendStatus(status);
         res.cookie('__Secure-chatter_slots',session,{...slotsCookie,maxAge:28800000});
         return res.sendStatus(204);
       }
@@ -669,6 +680,9 @@ async function startServer() {
     }catch{return res.sendStatus(503);}
   });
 
+  const saveArcadeSnapshot=()=>void checkpoint(store.arcadePool()).catch(()=>console.warn('Orbit checkpoint failed'));
+  saveArcadeSnapshot();
+  setInterval(saveArcadeSnapshot,3600000).unref();
   mountArcade(app,store.arcadePool(),hashSecret,verifySecret,(req,res,key,max)=>enforceRateLimit(req,res,key,max,60000));
 
   app.post('/api/games/slots',(_req,res)=>res.status(403).json({error:'Orbit Slots player sign-in required.'}));

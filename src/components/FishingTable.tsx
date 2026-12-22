@@ -3,7 +3,7 @@ import {ArrowLeft,Volume2,VolumeX} from 'lucide-react';
 
 type Seat={slot:number;name:string;mine:boolean};
 type Shot={id:string;slot:number;when:number;name:string;index:number;win:number};
-type Sea={seats:Seat[];now:number;version:number;shots:Shot[];fish:{life:number;hp:number;spawn:number;pot?:number}[]};
+type Sea={message?:{name:string;text:string;at:number};freezeUntil?:number;frozenMs?:number;seats:Seat[];now:number;version:number;shots:Shot[];fish:{life:number;hp:number;spawn:number;pot?:number}[]};
 export type Reply={view:Sea;counts:number[];revision:number;balance:number;charged:boolean;win:number};
 type Props={game:string;title:string;back:()=>void;solo:()=>void;balance:number;update:(r:Reply)=>void;request:(body:object)=>Promise<Reply>};
 const colors=['#79fbff','#ffbd4b','#ffa0ee','#adfc7b'];
@@ -16,14 +16,18 @@ function path(i:number,t:number,w:number,h:number){
    y:h*(boss?.5+.036*Math.sin(angle*2):[.165,.245,.316,.376,.624,.69,.758,.835][i]+.023*Math.sin(angle*3+i)),
    size,face:Math.cos(angle)>0?1:-1,index:i};
 }
+const seaTime=(s:Sea,t:number)=>t-(s.frozenMs??0)+Math.max(0,(s.freezeUntil??0)-t);
 export function FishingTable({game,title,back,solo,balance,update,request}:Props){
  const [number,select]=useState(0),[counts,list]=useState<number[]>([]),[note,say]=useState(''),[busy,wait]=useState(false);
- const [seats,show]=useState<Seat[]>([]),[sound,mute]=useState(true);
+ const [seats,show]=useState<Seat[]>([]),[sound,mute]=useState(localStorage.getItem('orbit-mute')!=='yes');
  const audio=useRef<AudioContext|null>(null),canvas=useRef<HTMLCanvasElement>(null),sea=useRef<Sea|null>(null),clock=useRef(0),lock=useRef(false);
  const latest=useRef({request,update});latest.current={request,update};
  const kind=['reef','shark','marlin','koi'].indexOf(game);
  const pending=useRef<Shot|null>(null),lastFire=useRef(0);
  const stage=useRef<HTMLElement>(null),targetRef=useRef<{index:number;life:number}|null>(null);
+ const [reconnecting,offline]=useState(false),[cannon,skin]=useState('Classic');
+ const cannonRef=useRef(cannon);cannonRef.current=cannon;
+ const low=localStorage.getItem('orbit-graphics')==='low';
  const [bet,setBet]=useState(1),[locking,setLocking]=useState(false),[remaining,setRemaining]=useState(0);
  const shotsLeft=useRef(0),betRef=useRef(1),[expanded,expand]=useState(true);
  const [help,showHelp]=useState(false),[locked,markLocked]=useState(false);
@@ -78,7 +82,7 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
   }catch{}
  }
  async function join(n:number){
-  wait(true);say('');void full();record({spent:0,won:0});betRef.current=1;setBet(1);
+  wait(true);offline(false);say('');void full();record({spent:0,won:0});betRef.current=1;setBet(1);
   try{const result=await request({game,number:n,cmd:'join'});sea.current=null;sync(result.view);update(result);select(n)}
   catch(e){void restore();say((e as Error).message)}finally{wait(false)}
  }
@@ -90,40 +94,64 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
     const refresh=()=>void ask({cmd:'list',game}).then(r=>{if(live)list(r.counts)}).catch(e=>{if(live)say(e.message)});
     refresh();const timer=setInterval(refresh,12000);return ()=>{live=false;clearInterval(timer)};
    }
-   const stream=number===-1?null:new EventSource('/api/arcade/player/live/'+game+'-'+number);
-   if(stream)stream.onmessage=e=>{if(live){sync(JSON.parse(e.data));say(prev=>prev.startsWith('Reconnecting')?'':prev)}};
-   if(stream)stream.onerror=()=>{if(live){stop();say('Reconnecting to the table…')}};
-   const pulse=async()=>{
+   let stream:EventSource|undefined,retrying=false,retries=0;
+   let retry:ReturnType<typeof setTimeout>|undefined;
+   function listen(){
+    if(number===-1)return;
+    stream?.close();
+    stream=new EventSource('/api/arcade/player/live/'+game+'-'+number);
+    stream.onmessage=e=>{if(live)sync(JSON.parse(e.data))};
+    stream.onerror=()=>{if(live)reconnect()};
+   }
+   function reconnect(){
+    if(!live||retrying)return;
+    stop();clearTarget();offline(true);stream?.close();retrying=true;
+    say('Reconnecting · Auto stopped');
+    retry=setTimeout(()=>void pulse(true),Math.min(10000,700*2**retries));
+   }
+   async function pulse(rejoin=false){
+    if(!live||(!rejoin&&retrying))return;
     try{
-     const r=await ask({game,number,cmd:'pulse'});
-     if(live){sync(r.view);latest.current.update(r)}
-    }catch(e){if(live){leave();say((e as Error).message)}}
-   };
-   const timer=setInterval(pulse,8000);
-   return ()=>{live=false;clearInterval(timer);stream?.close();pending.current=null;void ask({game,number,cmd:'leave'}).catch(()=>{})};
+     const r=await ask({game,number,cmd:rejoin?'join':'pulse'});
+     if(!live)return;
+     sync(r.view);latest.current.update(r);
+     if(rejoin){retrying=false;retries=0;offline(false);listen();say('Connected · Tap to resume')}
+    }catch(e){
+     if(!live)return;
+     if(rejoin)retrying=false;
+     if((e as Error).message.includes('full')||++retries>6){leave();say('Could not restore your seat. Please rejoin.');return;}
+     reconnect();
+    }
+   }
+   function wake(){if(!document.hidden)void pulse()}
+   listen();window.addEventListener('online',wake);document.addEventListener('visibilitychange',wake);
+   const timer=setInterval(()=>void pulse(),8000);
+   return ()=>{live=false;clearInterval(timer);clearTimeout(retry);stream?.close();pending.current=null;window.removeEventListener('online',wake);document.removeEventListener('visibilitychange',wake);void ask({game,number,cmd:'leave'}).catch(()=>{})};
  },[number,game]);
  useEffect(()=>{
   const surface=canvas.current;
   if(!surface||!number)return;
   const ctx=surface.getContext('2d');if(!ctx)return;
   const image=new Image();image.src='/orbit-fish.png';
-  let frame=0;
+  const extra=new Image();extra.src='/orbit-sea.png';
+  let frame=0,lastDraw=0;
   function draw(){
     const c=ctx!,el=surface!,state=sea.current;frame=requestAnimationFrame(draw);
-    if(!state)return;
-    const w=el.clientWidth,h=el.clientHeight,dpr=Math.min(devicePixelRatio||1,2);
+    if(!state||low&&performance.now()-lastDraw<32)return;
+    lastDraw=performance.now();
+    const w=el.clientWidth,h=el.clientHeight,dpr=low?1:Math.min(devicePixelRatio||1,2);
     if(el.width!==Math.round(w*dpr)||el.height!==Math.round(h*dpr)){el.width=Math.round(w*dpr);el.height=Math.round(h*dpr)}
     c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
     const t=Date.now()+clock.current;
     const label=(text:string,x:number,y:number,color:string,size=12)=>{
       c.font='bold '+size+'px system-ui';c.textAlign='center';c.lineWidth=3;c.strokeStyle='#001b37';c.strokeText(text,x,y);c.fillStyle=color;c.fillText(text,x,y);
     };
-    for(let i=0;i<32;i++){
+    for(let i=0;i<(low?7:32);i++){
       c.strokeStyle='#aeffff70';c.lineWidth=1;c.beginPath();c.arc((i*137+Math.sin(t/890+i)*8)%w,h-((t*(.014+i%4*.007)+i*34)%h),1+i%3,0,Math.PI*2);c.stroke();
     }
     const shots=state.shots.slice();
     if(pending.current&&!shots.some(s=>s.id===pending.current?.id))shots.push(pending.current);
-    const fish=state.fish.map((f,i)=>path(i,t,w,h));
+    const fish=state.fish.map((f,i)=>path(i,seaTime(state,t),w,h));
     fish.forEach(({x,y,size,face},i)=>{
       const f=state.fish[i],boss=i===8;
       if(t<f.spawn){
@@ -132,10 +160,12 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
       }
       const sprite=boss?kind:(i+kind)%4;
       c.save();c.translate(x,y);c.scale(face,1);c.rotate(.08*Math.sin(t/340+i));
+      if(boss&&f.spawn&&t-f.spawn<1100){const zoom=.25+.75*Math.min(1,(t-f.spawn)/850);c.scale(zoom,zoom)}
       if(boss){c.shadowColor='#ffbd3e';c.shadowBlur=18}
-      if(image.naturalWidth){
-        const sw=image.naturalWidth/2,sh=image.naturalHeight/2;
-        c.drawImage(image,sprite%2*sw,Math.floor(sprite/2)*sh,sw,sh,-size/2,-size/2,size,size);
+      const source=!boss&&i>=4&&extra.naturalWidth?extra:image;
+      if(source.naturalWidth){
+        const sw=source.naturalWidth/2,sh=source.naturalHeight/2;
+        c.drawImage(source,sprite%2*sw,Math.floor(sprite/2)*sh,sw,sh,-size/2,-size/2,size,size);
       }
       c.restore();
       if(boss){
@@ -148,6 +178,7 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
     for(let slot=0;slot<4;slot++){
       const seat=state.seats.find(s=>s.slot===slot);
       const {x,y}=position(slot,w,h),color=seat?colors[slot]:'#a7bcc5';
+      const style=seat?.mine?cannonRef.current:'Classic';
       const last=shots.filter(s=>s.slot===slot).pop();
       const aim=seat?.mine&&targetRef.current?fish[targetRef.current.index]:last&&t-last.when<1800?fish[last.index]:{x:w/2,y:h*.5};
       c.save();c.translate(x,y);c.rotate(Math.atan2(aim.y-y,aim.x-x));
@@ -158,6 +189,8 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
       c.fillStyle=metal;c.fillRect(0,-6,40-recoil,12);c.fillRect(32-recoil,-9,8,18);
       c.fillStyle='#102441';c.fillRect(26-recoil,-6,3,12);
       if(recoil){c.fillStyle='#fff894';c.beginPath();c.arc(40,0,7,0,Math.PI*2);c.fill()}
+      if(style==='Lightning'){c.fillStyle='#b48aff';c.fillRect(12,-11,20,4);c.fillRect(12,7,20,4)}
+      if(style==='Laser'){c.fillStyle='#f04f81';c.fillRect(13,-3,33,6)}
       c.fillStyle='#091930';c.beginPath();c.arc(0,0,15,0,Math.PI*2);c.fill();c.strokeStyle=color;c.lineWidth=3;c.stroke();
       c.fillStyle=metal;c.beginPath();c.arc(0,0,10,0,Math.PI*2);c.fill();c.restore();
       label(seat?.mine?'YOU':seat?.name.slice(0,12)??'Open',x,Math.max(13,Math.min(h-3,y+(slot<2?-19:27))),color);
@@ -167,6 +200,15 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
       const a=position(s.slot,w,h),f=fish[s.index],k=Math.min(1,age/220);
       const x=a.x+(f.x-a.x)*k,y=a.y+(f.y-a.y)*k;
       c.save();c.strokeStyle=colors[s.slot];c.shadowColor=colors[s.slot];c.shadowBlur=9;
+      if(state.seats.some(seat=>seat.mine&&seat.slot===s.slot)&&age<300&&cannonRef.current!=='Classic'){
+        const lightning=cannonRef.current==='Lightning';
+        c.strokeStyle=lightning?'#dfa4ff':'#ff6593';c.lineWidth=3;c.beginPath();c.moveTo(a.x,a.y);
+        for(let i=1;i<14;i++)c.lineTo(a.x+(f.x-a.x)*i/14,a.y+(f.y-a.y)*i/14+(lightning?Math.sin(i*42+t*.02)*12:0));
+        c.lineTo(f.x,f.y);c.stroke();
+      }
+      if(s.index===8&&s.win&&age<1200){
+        for(let n=0;n<26;n++){const radius=age*.13;c.fillStyle=n%2?'#ffcf52':'white';c.beginPath();c.arc(f.x+Math.cos(n)*radius,f.y+Math.sin(n)*radius,3,0,7);c.fill()}
+      }
       if(k<1){
         c.lineWidth=4;c.beginPath();c.moveTo(x-(f.x-a.x)*.14,y-(f.y-a.y)*.14);c.lineTo(x,y);c.stroke();
         c.fillStyle='white';c.beginPath();c.arc(x,y,5,0,Math.PI*2);c.fill();
@@ -176,21 +218,24 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
       c.restore();
       if(s.win&&age>220)label(s.name.slice(0,9)+' +'+s.win,x,y-age*.035,'#ffdf66',16);
     });
+    if((state.freezeUntil??0)>t){c.fillStyle='#82edff35';c.fillRect(0,0,w,h);label('❄ FROZEN',w/2,22,'white',16)}
+    if(state.message&&t-state.message.at<3500)label(state.message.name.slice(0,14)+' · '+state.message.text,w/2,43,'#fff5cb',15);
   }
   draw();return ()=>cancelAnimationFrame(frame);
  },[number,kind]);
  function aim(x:number,y:number){
    const el=canvas.current,state=sea.current;if(!el||!state)return;
    const now=Date.now()+clock.current;
-   const f=state.fish.map((_,i)=>path(i,now,el.clientWidth,el.clientHeight)).filter(t=>state.fish[t.index].spawn<=now)
+   const f=state.fish.map((_,i)=>path(i,seaTime(state,now),el.clientWidth,el.clientHeight)).filter(t=>state.fish[t.index].spawn<=now)
     .map(t=>({...t,dist:Math.hypot((x-t.x)/Math.max(23,t.size*.53),(y-t.y)/Math.max(22,t.size*.34))})).sort((a,b)=>a.dist-b.dist)[0];
-   if(!f||f.dist>1.15){say('Tap a fish to aim. No coin used.');return}
+   if(!f||f.dist>(cannon==='Laser'?1.55:1.15)){say('Tap a fish to aim. No coin used.');return}
    if(locking){
      targetRef.current={index:f.index,life:state.fish[f.index].life};markLocked(true);say('Locked · Tap Fire or Auto');return;
    }
    if(!shotsLeft.current)void shoot(f.index);
  }
  function auto(){
+   if(reconnecting)return;
    if(shotsLeft.current){stop();return}
    if(locking&&!targetRef.current){say('Tap a fish to lock first.');return}
    shotsLeft.current=10;setRemaining(10);shootRef.current();
@@ -199,13 +244,13 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
    if(!shotsLeft.current||lock.current)return;
    if(document.hidden||help||!number){stop();return}
    const state=sea.current;if(!state){stop();return}
-   const index=targetRef.current?.index??state.fish.findIndex(f=>f.spawn<=Date.now()+clock.current);
+   const index=targetRef.current?.index??(cannon==='Lightning'?state.fish.map((_,i)=>(i+10-shotsLeft.current)%9).find(i=>state.fish[i].spawn<=Date.now()+clock.current)??-1:state.fish.findIndex(f=>f.spawn<=Date.now()+clock.current));
    if(index<0||locking&&!targetRef.current){stop();return}
    void shoot(index,true);
  };
  async function shoot(index:number,automatic=false){
    const state=sea.current;
-   if(lock.current||!state||document.hidden||help||!number)return;
+   if(reconnecting||lock.current||!state||document.hidden||help||!number)return;
    const cost=betRef.current;
    if(balance<cost){stop();say('Insufficient coins. Lower the cannon bet.');return}
    const me=state.seats.find(s=>s.mine);if(!me){stop();return}
@@ -225,8 +270,13 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
     if(r.win){soundFx(true);if(targetRef.current?.index===index){stop();clearTarget()}}
     if(r.balance<cost)stop();
     say(r.win?'Catch! +'+r.win+' · Bet '+cost:index===8?'Boss hit · −'+cost:'Escaped · −'+cost);
-   }catch{stop();say('Shot unconfirmed. Check your balance before firing again.')}
+   }catch(e){stop();say((e as Error).message||'Check balance before firing again.')}
    finally{pending.current=null;lock.current=false}
+ }
+ async function special(text:string){
+   stop();
+   try{const result=await request({game,number,cmd:text==='freeze'?'freeze':'signal',text});sync(result.view);update(result)}
+   catch(e){say((e as Error).message)}
  }
  return <section ref={stage} className={number?'ft-stage '+(expanded?'ft-full':'ft-window'):'mx-auto max-w-4xl py-3'}>
   <style>{`
@@ -251,9 +301,12 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
  {number?<div className="ft-inner">
   <div className="ft-bar">
    <button onClick={leave}>‹ Tables</button>
-   <strong>{title} · {number===-1?'Solo':'T'+number+' · '+seats.length+'/4'}</strong>
+   <strong>{reconnecting?'Connecting…':title} · {number===-1?'Solo':'T'+number+' · '+seats.length+'/4'}</strong>
    <strong className="text-amber-300">{balance} coins</strong>
    <button aria-label="Toggle sound" onClick={()=>mute(!sound)}>{sound?<Volume2 size={18}/>:<VolumeX size={18}/>}</button>
+   <select aria-label="Table tools" value="" onChange={e=>{const v=e.target.value;if(['Classic','Laser','Lightning'].includes(v)){skin(v);say(v+' cannon')}else if(v)void special(v)}}>
+   <option value="" disabled>Tools</option><optgroup label="Cannon style"><option>Classic</option><option>Laser</option><option>Lightning</option></optgroup><option value="freeze">Freeze · 3s</option>
+   {number>0&&<optgroup label="Quick chat">{['Nice catch!','Hello!','Boss!','Help!','Thanks!','👍','🔥','🎉'].map(t=><option key={t}>{t}</option>)}</optgroup>}</select>
    <button onClick={()=>{stop();showHelp(true)}}>Help</button>
    <button onClick={()=>{stop();if(expanded){expand(false);void restore()}else void full()}}>{expanded?'Window':'Fullscreen'}</button>
   </div>
@@ -275,6 +328,7 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
   {help&&<div className="ft-help"><div><strong>Cannon controls</strong>
    <p>Tap a fish to fire once. Lock fish, tap a target, then use Fire or Auto. Auto fires up to 10 shots at the selected bet. Without a lock it picks available fish. Stop cancels future shots.</p>
    <p>Each catch pays its multiplier × your bet. The boss takes 16 hits. The finishing shot wins all bets spent on that boss.</p>
+   <p>Tools changes cannon appearance, sends quick messages or freezes all fish for three seconds. Freeze recharges after 30 seconds. Laser widens the targeting area. Lightning cycles through available fish during unlocked Auto. Payouts are unchanged.</p>
    <p>Spent {ledger.spent} · Won {ledger.won} · Net {ledger.won-ledger.spent}</p>
    <button onClick={()=>showHelp(false)}>Resume</button></div></div>}
  </div>:<>
