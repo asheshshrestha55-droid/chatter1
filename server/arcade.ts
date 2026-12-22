@@ -91,9 +91,19 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
           const pick=b.pick;
           let values:number[]=[],mult=0;
           const valid=(n:number)=>Number.isInteger(pick)&&pick>=0&&pick<n;
-          if(game==='reef'&&valid(3)){
-            const payout=[2,4,8][pick];
+          if(['reef','shark','marlin','koi'].includes(game)&&valid(3)){
+            const payout=(game==='shark'?[3,6,12]:game==='marlin'?[2,5,10]:game==='koi'?[2,3,6]:[2,4,8])[pick];
             values=[roll(payout)];mult=values[0]===0?payout:0;
+          }else if(['tiger','anubis','lava','summit'].includes(game)){
+            values=Array.from({length:9},()=>roll(6));
+            const rows=[[0,1,2],[3,4,5],[6,7,8]],diagonals=[[0,4,8],[2,4,6]];
+            if(game==='lava'){
+              const count=values.filter(v=>v===0).length;
+              mult=count>=5?24:count===4?10:count===3?4:0;
+            }else{
+              const lines=game==='tiger'?rows:game==='anubis'?diagonals:rows.concat(diagonals);
+              mult=lines.filter(([a,b,c])=>values[a]===values[b]&&values[b]===values[c]).length*(game==='tiger'?12:game==='anubis'?18:7);
+            }
           }else if(game==='wheel'){
             values=[roll(8)];mult=[0,2,0,1,0,4,0,1][values[0]];
           }else if(game==='dice'&&valid(3)){
