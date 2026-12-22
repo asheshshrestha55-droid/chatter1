@@ -1,7 +1,7 @@
 import {useCallBusy} from './callActivity';
 import { createContext, useEffect, useState, type ReactNode } from 'react';
 
-const fallback = {latest:'1.1.115', minimum:'0.5.0'};
+const fallback = {latest:'1.1.116', minimum:'0.5.0'};
 const valid = (v: unknown): v is string => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v);
 function older(a: string, b: string) {
   const left = a.split('.').map(Number), right = b.split('.').map(Number);
