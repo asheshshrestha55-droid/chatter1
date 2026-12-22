@@ -79,10 +79,19 @@ export async function sendFcmToUser(
     channelId?: string;
     dataOnly?: boolean;
   }
-): Promise<void> {
+): Promise<{accepted:number;failed:number}> {
   const account = getServiceAccount();
   const tokens = store.getFcmTokensForUser(userId);
-  if (!account || tokens.length === 0) return;
+  let accepted=0;
+  const finish=()=>{
+    const failed=tokens.length-accepted;
+    if(payload.data?.type!=='call_closed'){
+      store.recordHealth?.('fc_ok',accepted);
+      store.recordHealth?.('fc_failed',failed);
+    }
+    return {accepted,failed};
+  };
+  if (!account || !tokens.length) return finish();
   try {
     const accessToken = await getAccessToken(account);
     await Promise.allSettled(tokens.map(async ({ token,platform }) => {
@@ -114,15 +123,16 @@ export async function sendFcmToUser(
           },
         }),
       });
-      if (response.ok) return;
+      if (response.ok) { accepted++; return; }
       const detail = await response.text();
       if (detail.includes('UNREGISTERED') || detail.includes('registration-token-not-registered')) {
         store.removeFcmToken(token);
       } else {
-        console.warn('FCM send failed:', response.status, detail.slice(0, 500));
+        console.warn('FCM send failed:', response.status);
       }
     }));
   } catch (error) {
     console.warn('FCM notification dispatch failed:', error instanceof Error ? error.message : 'Unknown error');
   }
+  return finish();
 }

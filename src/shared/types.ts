@@ -152,6 +152,7 @@ export interface AdminProductionStatus {
 }
 
 export interface AdminOverview {
+  health?: Record<string,number>;
   activeSocketCount: number;
   pendingReportCount: number;
   verifiedUserCount: number;

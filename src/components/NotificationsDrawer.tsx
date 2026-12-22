@@ -13,6 +13,7 @@ import type { NotificationItem, UserProfile } from '../shared/types';
 import { Avatar } from './Avatar';
 
 interface NotificationsDrawerProps {
+  authToken:string|null;
   notifications: NotificationItem[];
   usersById: Record<string, UserProfile>;
   soundEnabled: boolean;
@@ -31,6 +32,7 @@ interface NotificationsDrawerProps {
 }
 
 export function NotificationsDrawer({
+  authToken,
   notifications,
   usersById,
   soundEnabled,
@@ -47,6 +49,23 @@ export function NotificationsDrawer({
   onSelectNotification,
   onClose,
 }: NotificationsDrawerProps) {
+  const [testing,setTesting]=useState(false);
+  const [result,setResult]=useState('');
+  async function testPush(){
+    setTesting(true);
+    setResult('');
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),15000);
+    try{
+      const response=await fetch('/api/push/test',{method:'POST',headers:{Authorization:'Bearer '+authToken},signal:controller.signal});
+      if(response.status===429){setResult('Wait a minute before testing again.');return;}
+      if(!response.ok)throw Error();
+      const {accepted,failed}=await response.json();
+      setResult(accepted+failed===0?'No devices registered. Turn on notifications first.':
+        'Accepted by providers '+accepted+' · Failed '+failed+'. Check your devices to confirm delivery.');
+    }catch{setResult('Could not confirm the test. Try again later.');}
+    finally{clearTimeout(timer);setTesting(false);}
+  }
   const [filter, setFilter] = useState<'all' | 'messages' | 'social' | 'reports'>('all');
   const unreadCount = notifications.filter((n) => !n.read).length;
   const visibleNotifications = useMemo(() => notifications.filter((item) => {
@@ -172,6 +191,8 @@ export function NotificationsDrawer({
           {!pushSupported && /Android/i.test(navigator.userAgent) && (
             <p className="mt-2 text-xs">For web notifications, open Chatter in Chrome, sign in and tap Enable push in Notifications.</p>
           )}
+          <button type="button" className="py-2 text-sm font-semibold text-blue-600 dark:text-blue-300" disabled={testing||!authToken} onClick={testPush}>{testing?'Sending…':'Test notifications on my devices'}</button>
+          <p role="status" className="text-sm">{result}</p>
           {pushError && (
             <p className="mt-1.5 text-[11px] font-medium text-red-600 dark:text-red-400">
               {pushError}

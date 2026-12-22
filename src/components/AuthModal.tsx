@@ -285,7 +285,7 @@ export function AuthModal({
             id="auth-modal-title"
             className="font-display text-lg font-bold text-[#050505] dark:text-[#E4E6EB]"
           >
-            Chatter Account
+            {/^\/admin\/?$/.test(window.location.pathname) ? 'Chatter Admin' : 'Chatter Account'}
           </h2>
           <button
             type="button"

@@ -730,6 +730,27 @@ async function startServer() {
     res.sendStatus(204);
   });
 
+  app.post('/api/diagnostics',(req,res)=>{
+    if(!authenticateRequest(req)){res.sendStatus(401);return;}
+    if(!enforceRateLimit(req,res,'health',60,60000))return;
+    const metric=req.body?.metric;
+    if(!['runtime','rejection','connected','recovered','failed','media'].includes(metric)){res.sendStatus(400);return;}
+    store.recordHealth(metric);
+    res.sendStatus(204);
+  });
+
+  app.post('/api/push/test',async(req,res)=>{
+    const claims=authenticateRequest(req);
+    if(!claims){res.sendStatus(401);return;}
+    if(!enforceRateLimit(req,res,'push-test',3,60000))return;
+    const alert={title:'Chatter test',body:'Your test notification arrived.'};
+    const [web,mobile]=await Promise.all([
+      dispatchWebPushNotification(store,claims.userId,alert),
+      sendFcmToUser(store,claims.userId,alert)
+    ]);
+    res.json({accepted:web.accepted+mobile.accepted,failed:web.failed+mobile.failed});
+  });
+
   app.post('/api/push/subscribe', async (req, res) => {
     const claims = authenticateRequest(req);
     if (!claims) {
@@ -2439,7 +2460,9 @@ async function startServer() {
           ? 'claimed'
           : 'unset',
     };
+    res.setHeader('Cache-Control','no-store');
     const overview: AdminOverview = {
+      health:await store.healthSummary().catch(()=>undefined),
       activeSocketCount: wss.clients.size,
       pendingReportCount: data.reports.filter((r) => r.status === 'pending').length,
       verifiedUserCount: data.users.filter((u) => Boolean(u.emailVerified)).length,

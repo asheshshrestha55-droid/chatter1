@@ -64,7 +64,7 @@ export function AdminDashboard({
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
 
-  const [subTab, setSubTab] = useState<AdminSubTab>('accounts');
+  const [subTab, setSubTab] = useState<AdminSubTab>(/^\/admin\/?$/.test(location.pathname)?'operations':'accounts');
   const [userSearch, setUserSearch] = useState('');
   const [auditSearch, setAuditSearch] = useState('');
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -119,7 +119,8 @@ export function AdminDashboard({
         setReports(data.reports);
         setAuditLogs(data.auditLogs);
       }
-    } finally {
+      else setOverview(null);
+    } catch { setOverview(null); } finally {
       setIsLoadingOverview(false);
     }
   }, [adminToken]);
@@ -133,6 +134,14 @@ export function AdminDashboard({
       setAuditLogs([]);
     }
   }, [adminToken, fetchOverview]);
+
+  useEffect(()=>{
+    if(!adminToken||subTab!=='operations')return;
+    const refresh=()=>{if(!document.hidden)void fetchOverview();};
+    const timer=setInterval(refresh,60000);
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
+  },[adminToken,subTab,fetchOverview]);
 
   const handleClaimOrUnlock = async (e: FormEvent) => {
     e.preventDefault();
@@ -996,6 +1005,22 @@ export function AdminDashboard({
         {/* TAB 4: Operations & Backup */}
         {subTab === 'operations' && (
           <div className="space-y-4">
+            <section className="rounded-2xl bg-slate-900 p-5 text-white">
+              <h2 className="text-lg font-bold">Service health</h2>
+              <p className="mb-4 text-xs text-slate-300">Current hour and previous 23 hours · Refreshes every minute</p>
+              {overview?.health ? <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {[
+                  ['Call devices',['connected','Connected'],['recovered','Recovered after retry']],
+                  ['Call issues',['failed','Connection failed'],['media','Camera or mic failed']],
+                  ['Push requests',['fc_ok','Firebase accepted'],['fc_failed','Firebase failed'],['push_ok','Web accepted'],['push_failed','Web failed']],
+                  ['App errors',['runtime','Script errors'],['rejection','Unhandled promises']]
+                ].map(([name,...rows])=><div key={String(name)} className="rounded-xl bg-white/10 p-4">
+                  <h3 className="mb-2 font-semibold text-sky-200">{name}</h3>
+                  {(rows as string[][]).map(([key,label])=><div key={key} className="flex justify-between gap-2 py-1 text-sm"><span>{label}</span><strong>{overview.health?.[key]??0}</strong></div>)}
+                </div>)}
+              </div> : <p>{isLoadingOverview?'Loading…':'Health data unavailable'}</p>}
+              <p className="mt-3 text-xs text-slate-300">Calls and errors count device reports. Push counts show provider responses. Delivery is unconfirmed.</p>
+            </section>
             <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-[#3A3B3C] dark:bg-[#242526]">
               <h2 className="font-display text-base font-bold text-[#050505] dark:text-[#E4E6EB]">
                 Server Operations &amp; Storage

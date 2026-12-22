@@ -139,6 +139,10 @@ export function CallOverlay({
   const [peerReady, setPeerReady] = useState(false);
   const signalQueue = useRef(Promise.resolve());
   const authRef=useRef(authToken);
+  const reportHealth=(metric:string)=>{
+    if(!authRef.current || typeof fetch!=='function')return;
+    void fetch('/api/diagnostics',{method:'POST',headers:{Authorization:'Bearer '+authRef.current,'Content-Type':'application/json'},body:JSON.stringify({metric})}).catch(()=>{});
+  };
   useLayoutEffect(()=>{authRef.current=authToken;},[authToken]);
   const sendRef = useRef(onSignal);
   useEffect(() => { sendRef.current = onSignal; }, [onSignal]);
@@ -263,7 +267,7 @@ export function CallOverlay({
           setConnectionState('Media unavailable');
           setMediaError('Check microphone' + (call.media === 'video' ? ' and camera' : '') +
             ' access in Settings → Apps → Chatter → Permissions. Close other calls and try again.');
-          setCaptureFailed(true);
+          {setCaptureFailed(true); reportHealth('media');}
         }, 20000);
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: true,
@@ -373,9 +377,11 @@ export function CallOverlay({
           }
         };
         let retries=0;
-        let established=false;
+        let established=false,reportedFailure=false;
         const failed = () => {
           if (cancelled || connected()) return;
+          if(!reportedFailure) reportHealth('failed');
+          reportedFailure=true;
           setConnectionState('Connection failed');
           setNetworkError(!peer.remoteDescription
             ? 'No call response. Keep Chatter open on both phones and call again.'
@@ -404,6 +410,9 @@ export function CallOverlay({
           if (connected()) {
             window.clearTimeout(timer);
             timer = undefined;
+            if(!established) reportHealth('connected');
+            else if(retries || reportedFailure) reportHealth('recovered');
+            reportedFailure=false;
             retries=0;
             established=true;
             setNetworkError('');
@@ -450,7 +459,7 @@ export function CallOverlay({
         window.clearTimeout(captureTimer);
         if (cancelled || expired) return;
         setConnectionState('Call setup failed');
-        if (!localStreamRef.current) setCaptureFailed(true);
+        if (!localStreamRef.current) {setCaptureFailed(true); reportHealth('media');}
         setMediaError(error instanceof Error ? error.message : 'Could not start the call.');
       }
     };

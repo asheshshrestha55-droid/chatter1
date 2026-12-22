@@ -76,6 +76,9 @@ function MobileBottomNavigation({
   );
 }
 
+const adminPage = /^\/admin\/?$/.test(window.location.pathname);
+if (adminPage) document.title = 'Chatter Admin';
+
 export default function App() {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -149,7 +152,24 @@ export default function App() {
     isBusy: pushBusy,
     error: pushError,
     togglePush,unregisterApp,remind,dismissReminder,enableFromReminder,appPush,permission:pushPermission,
-  } = usePushNotifications(authToken);
+  } = usePushNotifications(adminPage ? null : authToken);
+
+  useEffect(() => {
+    if (!authToken || adminPage) return;
+    let remaining = 8;
+    const report = (metric: string) => {
+      if (remaining-- <= 0) return;
+      void fetch('/api/diagnostics', {method:'POST',headers:{Authorization:'Bearer '+authToken,'Content-Type':'application/json'},body:JSON.stringify({metric})}).catch(()=>{});
+    };
+    const error = () => report('runtime');
+    const rejection = () => report('rejection');
+    window.addEventListener('error',error);
+    window.addEventListener('unhandledrejection',rejection);
+    return () => {
+      window.removeEventListener('error',error);
+      window.removeEventListener('unhandledrejection',rejection);
+    };
+  },[authToken]);
 
   // Show the Android bubble setup once after registration or the first signed-in app open.
   useEffect(() => {
@@ -792,7 +812,7 @@ export default function App() {
     return ()=>clearTimeout(timeout);
   },[gameInvite]);
   const { sendEvent,connectionState } = useMessengerSocket({
-    authToken,
+    authToken: adminPage ? null : authToken,
     onServerEvent: handleServerEvent,
     onReconnectSync: ()=>void fetchBootstrap(true),
   });
@@ -1593,6 +1613,35 @@ export default function App() {
     );
   }
 
+  if (adminPage) return (
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-slate-50 dark:bg-[#18191A] dark:text-white">
+      <header className="flex items-center justify-between border-b border-slate-200 px-5 py-3 dark:border-slate-700">
+        <strong>Chatter Admin</strong>
+        <a className="text-sm font-semibold text-blue-600 dark:text-blue-300" href="/">Back to Chatter</a>
+      </header>
+      <AdminDashboard
+            authToken={authToken}
+            adminToken={adminToken}
+            onAdminAuthenticated={(token) => setAdminToken(token)}
+            onLockAdmin={() => setAdminToken(null)}
+            users={users}
+            usersById={usersById}
+            onlineUserIds={onlineUserIds}
+            messages={messages}
+            feedPosts={feedPosts}
+            currentUser={currentUser}
+            onUserUpdated={(updated) =>
+              setUsers((prev) =>
+                prev.map((u) => (u.id === updated.id ? updated : u))
+              )
+            }
+            onPostDeleted={(postId) =>
+              setFeedPosts((prev) => prev.filter((p) => p.id !== postId))
+            }
+          />
+    </div>
+  );
+
   const modalProfileUser = profileModalUserId
     ? usersById[profileModalUserId] ?? null
     : null;
@@ -1893,7 +1942,7 @@ export default function App() {
 
       {/* Notifications Drawer */}
       {showNotificationsDrawer && (
-        <NotificationsDrawer
+        <NotificationsDrawer authToken={authToken}
           notifications={notifications}
           usersById={usersById}
           soundEnabled={soundAlertsEnabled}

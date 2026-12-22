@@ -113,11 +113,20 @@ export async function dispatchWebPushNotification(
     url?: string;
     ttl?: number;
   }
-): Promise<void> {
+): Promise<{accepted:number;failed:number}> {
   const subs = store.getPushSubscriptionsForUser(userId);
-  if (subs.length === 0) return;
+  let accepted=0;
+  const finish=()=>{
+    const failed=subs.length-accepted;
+    {
+      store.recordHealth?.('push_ok',accepted);
+      store.recordHealth?.('push_failed',failed);
+    }
+    return {accepted,failed};
+  };
+  if (!subs.length) return finish();
 
-  getVapidConfig();
+  try { getVapidConfig(); } catch { return finish(); }
 
   const encoded = JSON.stringify({
     title: payload.title.slice(0, 80),
@@ -140,6 +149,7 @@ export async function dispatchWebPushNotification(
           encoded,
           { TTL: payload.ttl ?? 3600, urgency: payload.ttl ? 'high' : 'normal' }
         );
+        accepted++;
       } catch (err) {
         const statusCode =
           typeof err === 'object' && err !== null && 'statusCode' in err
@@ -151,4 +161,5 @@ export async function dispatchWebPushNotification(
       }
     })
   );
+  return finish();
 }

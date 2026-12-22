@@ -224,6 +224,10 @@ export class MessengerStore {
         auth: row.auth,
         createdAt: Number(row.created_at),
       }));
+      await pool.query(`CREATE TABLE IF NOT EXISTS chatter_health (
+        bucket timestamptz NOT NULL, metric text NOT NULL, hits bigint NOT NULL,
+        PRIMARY KEY(bucket,metric))`);
+      await pool.query("DELETE FROM chatter_health WHERE bucket < now() - interval '30 days'");
       await pool.query(`CREATE TABLE IF NOT EXISTS chatter_slots (
         player text PRIMARY KEY, delta bigint NOT NULL DEFAULT 0, revision bigint NOT NULL DEFAULT 0,
         last_id text, last_spin jsonb)`);
@@ -246,6 +250,20 @@ export class MessengerStore {
     await this.pool.query(
       'INSERT INTO chatter_game_results(event_id,game,player,score) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
       [event,game,player,score]);
+  }
+
+  public recordHealth(metric:string, count=1) {
+    if (count <= 0) return;
+    void this.pool.query(`INSERT INTO chatter_health(bucket,metric,hits)
+      VALUES(date_trunc('hour',now()),$1,$2)
+      ON CONFLICT(bucket,metric) DO UPDATE SET hits=chatter_health.hits+EXCLUDED.hits`,
+      [metric,count]).catch(()=>{});
+  }
+
+  public async healthSummary():Promise<Record<string,number>> {
+    const result=await this.pool.query(`SELECT metric,sum(hits) AS hits FROM chatter_health
+      WHERE bucket >= date_trunc('hour',now()) - interval '23 hours' GROUP BY metric`);
+    return Object.fromEntries(result.rows.map(row=>[row.metric,Number(row.hits)]));
   }
 
   public async spinWallet(player:string,earned:number,request?:{id:string;revision:number;bet:number;grid:number[][];win:number}) {
