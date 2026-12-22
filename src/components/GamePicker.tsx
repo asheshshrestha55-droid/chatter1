@@ -5,7 +5,7 @@ import { beginRun } from './gameResults';
 
 const games = [
   { id: 'lake', name: 'Drift Lake', description: 'Solo · Aim your cast, collect 8 species and battle Crownfin', Icon: Fish, color: 'bg-teal-300 text-teal-950' },
-  { id: 'orbit', name: 'Orbit Slots', description: 'Solo · Bet points · Auto spin · Practice', Icon: Orbit, color: 'bg-fuchsia-300 text-purple-950' },
+  { id: 'orbit', name: 'Orbit Slots', description: 'Store player login required', Icon: Orbit, color: 'bg-fuchsia-300 text-purple-950' },
   { id: 'rush', name: 'Chatter Rush', description: 'Solo · Dodge traffic on the streets of Kathmandu', Icon: Zap, color: 'bg-lime-300 text-indigo-950' },
   { id: 'ludo', name: 'Ludo', description: 'Play solo or with friends', Icon: Dices, color: 'bg-indigo-600 text-white' },
 ] as const;
@@ -33,8 +33,8 @@ export function GamePicker({ game, select, children, token }: {
         const target=frame.current.contentWindow;
         const {nonce,request}=e.data;
         const reply=(wallet:unknown)=>target?.postMessage({type:'wallet',nonce,wallet},location.origin);
-        void fetch(location.pathname.replace(/\/$/,'')==='/slots/play'?'/api/arcade/player/spin':'/api/games/slots',{method:'POST',headers:{...(token?{Authorization:'Bearer '+token}:{'X-Slots-Admin':'1'}),'Content-Type':'application/json'},body:JSON.stringify(request),signal:AbortSignal.timeout(11000)})
-          .then(r=>r.ok?r.json():null).then(reply).catch(()=>reply(null));
+        void fetch('/api/arcade/player/spin',{method:'POST',headers:{'X-Slots-Admin':'1','Content-Type':'application/json'},body:JSON.stringify(request),signal:AbortSignal.timeout(11000)})
+          .then(r=>{if(r.status===401||r.status===403)select(null);return r.ok?r.json():null}).then(reply).catch(()=>reply(null));
         return;
       }
       if(game!=='lake'||e.origin!==location.origin||e.source!==frame.current?.contentWindow)return;
@@ -65,13 +65,14 @@ export function GamePicker({ game, select, children, token }: {
     <div className="flex min-h-0 flex-1 flex-col bg-white dark:bg-[#18191A]">
       <div className="flex shrink-0 items-center gap-4 border-b border-slate-200 px-3 py-1 dark:border-white/10">
         <button type="button" onClick={() => select(null)} className="flex min-h-10 items-center gap-1 font-semibold text-blue-600 dark:text-blue-400">
-          <ArrowLeft size={18} /> Games
+          <ArrowLeft size={18} /> {game==='orbit'?'Player lobby':'Games'}
         </button>
         <strong className="text-slate-900 dark:text-white">{games.find(g => g.id === game)?.name}</strong>
       </div>
       {game === 'ludo' ? children : (
-        <iframe ref={frame} title={games.find(g => g.id === game)?.name} src={game === 'orbit' ? '/games/orbit-slots.html' : game === 'lake' ? '/games/drift-lake.html' : '/games/chatter-rush.html'} className="min-h-0 w-full flex-1 border-0 bg-slate-950"
+        <iframe ref={frame} title={games.find(g => g.id === game)?.name} src={game === 'orbit' ? '/api/arcade/player/game' : game === 'lake' ? '/games/drift-lake.html' : '/games/chatter-rush.html'} className="min-h-0 w-full flex-1 border-0 bg-slate-950"
           onLoad={event => {
+            if(game==='orbit'&&!event.currentTarget.contentDocument?.querySelector('canvas')){select(null);return;}
             event.currentTarget.contentWindow?.focus();
             if(game==='rush'&&event.currentTarget.contentDocument)watchRush(event.currentTarget.contentDocument);
           }} />

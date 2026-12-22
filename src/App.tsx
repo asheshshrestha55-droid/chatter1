@@ -1789,7 +1789,10 @@ function ChatterApp() {
 
       {activeTab === 'games' && (
         <div className="flex h-full min-w-0 flex-1 flex-col">
-          <GamePicker token={authToken ?? ''} game={game} select={setGame}>
+          {game==='orbit'?<div className="flex min-h-0 flex-1 flex-col">
+            <button className="self-start px-4 py-3 font-semibold text-blue-600" onClick={()=>setGame(null)}>← Games</button>
+            <Arcade role="player" embedded/>
+          </div>:<GamePicker token={authToken ?? ''} game={game} select={setGame}>
           <LudoGame
             currentUser={currentUser}
             friends={users.filter((user) => friendRequests.some((request) =>
@@ -1802,7 +1805,7 @@ function ChatterApp() {
             token={authToken ?? ''} online={connectionState==='connected'}
             events={ludoEvents}
           />
-          </GamePicker>
+          </GamePicker>}
           <MobileBottomNavigation activeTab={activeTab} onSelectTab={selectTab} />
         </div>
       )}

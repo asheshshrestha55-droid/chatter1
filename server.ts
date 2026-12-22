@@ -671,24 +671,17 @@ async function startServer() {
 
   mountArcade(app,store.arcadePool(),hashSecret,verifySecret,(req,res,key,max)=>enforceRateLimit(req,res,key,max,60000));
 
-  app.post('/api/games/slots',async(req,res)=>{
-    const claims=authenticateRequest(req);
-    if(!claims)return res.sendStatus(401);
-    if(!enforceRateLimit(req,res,'games:slots',100,60000))return;
-    const {id,bet,revision}=req.body??{};
-    if(id!==undefined&&(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||![1,2,5,10,25].includes(bet)||!Number.isSafeInteger(revision)||revision<0))return res.sendStatus(400);
+  app.post('/api/games/slots',(_req,res)=>res.status(403).json({error:'Orbit Slots player sign-in required.'}));
+  app.get('/games/orbit-slots.html',(_req,res)=>res.redirect('/slots/play'));
+  app.get('/api/arcade/player/game',async(req,res)=>{
+    res.setHeader('Cache-Control','private, no-store');
+    const key=req.headers.cookie?.match(/(?:^|;\s*)__Secure-orbit_player=([a-f0-9]{64})(?:;|$)/)?.[1];
+    if(!key)return res.sendStatus(401);
     try{
-      const rows=await store.gameStandings();
-      const {earned}=standings(rows,startOfWeek(new Date()),claims.userId,new Map());
-      res.setHeader('Cache-Control','no-store');
-      if(id===undefined)return res.json(await store.spinWallet(claims.userId,earned));
-      const grid=Array.from({length:3},()=>Array.from({length:3},()=>crypto.randomInt(6)));
-      let win=0;
-      for(const [a,b,c] of [[0,0,0],[1,1,1],[2,2,2],[0,1,2],[2,1,0]]){
-        const symbol=grid[0][a];
-        if(grid[1][b]===symbol&&grid[2][c]===symbol)win+=bet*[2,3,5,7,10,14][symbol];
-      }
-      return res.json(await store.spinWallet(claims.userId,earned,{id,revision,bet,grid,win}));
+      const result=await store.arcadePool().query(`SELECT 1 FROM arcade_accounts p JOIN arcade_accounts s ON s.id=p.parent
+        WHERE p.role='player' AND p.enabled AND s.enabled AND p.expires>now() AND p.session_digest=$1`,[crypto.createHash('sha256').update(key).digest('hex')]);
+      if(!result.rows.length)return res.sendStatus(401);
+      res.sendFile(path.resolve(process.cwd(),process.env.NODE_ENV==='production'?'dist':'public','games/orbit-slots.html'));
     }catch{return res.sendStatus(503);}
   });
 

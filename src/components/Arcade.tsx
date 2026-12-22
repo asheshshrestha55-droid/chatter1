@@ -7,7 +7,7 @@ const btn="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-bl
 const input="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900";
 const cell="whitespace-nowrap px-4 py-3 text-left";
 const labels:Record<string,string>={create:'Create',generate:'Generate coins',recharge:'Recharge',redeem:'Redeem',password:'Reset password',disable:'Disable',enable:'Enable',spin:'Spin'};
-export function Arcade({role,exit}:{role:'super'|'store'|'player';exit?:()=>void}){
+export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super'|'store'|'player';exit?:()=>void}){
  const owner=role==='super',player=role==='player',child=owner?'store':'player';
  const [data,set]=useState<Data|null>(null);
  const [busy,wait]=useState(true),[msg,say]=useState(''),[play,start]=useState(false);
@@ -18,7 +18,7 @@ export function Arcade({role,exit}:{role:'super'|'store'|'player';exit?:()=>void
  async function call(op:string,body:object){
    const r=await fetch(path+op,{method:'POST',headers:{'X-Slots-Admin':'1','Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
    if(!r.ok){
-    if(r.status===401||r.status===403){set(null);open(null);if(owner)exit?.();}
+    if(r.status===401||r.status===403){start(false);set(null);open(null);if(owner)exit?.();}
     throw Error((await r.json().catch(()=>null))?.error??(r.status===429?'Wait a minute before retrying.':op==='login'?'Check your username, password and account status.':'Please sign in again.'));
    }
    return r.status===204?null:r.json();
@@ -33,21 +33,22 @@ export function Arcade({role,exit}:{role:'super'|'store'|'player';exit?:()=>void
    }catch(e){if(op!=='login'&&body.action!=='read')open(null);say(e instanceof Error?e.message:'Refresh and check records before retrying.');}
    finally{wait(false);}
  }
- useEffect(()=>{document.title=title+' · Orbit Slots';void run()},[]);
- if(!data)return <main className="flex min-h-[100dvh] items-center justify-center bg-slate-950 p-5 text-slate-900">
+ useEffect(()=>{if(!embedded)document.title=title+' · Orbit Slots';void run()},[]);
+ const size=embedded?'min-h-0 flex-1 overflow-auto':'h-[100dvh]';
+ if(!data)return <main className={'flex items-center justify-center bg-slate-950 p-5 text-slate-900 '+size}>
  <form className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-7" onSubmit={e=>{e.preventDefault();void run('login',Object.fromEntries(new FormData(e.currentTarget)) as Record<string,unknown>)}}>
- <p className="text-xs font-bold uppercase tracking-widest text-blue-700">Orbit Slots</p><h1 className="text-2xl font-bold">{title} sign in</h1>
+ <p className="text-xs font-bold uppercase tracking-widest text-blue-700">Orbit Slots</p><h1 className="text-2xl font-bold">{title} sign in</h1>{player&&<p className="text-sm text-slate-600">Use the username and password your store gave you.</p>}
  {owner?<button type="button" className={btn} onClick={()=>run()}>Reload</button>:<>
  <label className="block">Username<input className={input+' mt-1 w-full'} autoComplete="username" name="username" required/></label>
  <label className="block">Password<input className={input+' mt-1 w-full'} name="password" type="password" autoComplete="current-password" required/></label>
  <button disabled={busy} className={btn+' w-full'}>Sign in</button></>}
  {msg!=='Sign in again'&&<p role="alert">{msg}</p>}</form></main>;
- if(play&&player)return <div className="flex h-[100dvh] flex-col"><GamePicker token="" game="orbit" select={()=>{start(false);void run()}}>{null}</GamePicker></div>;
+ if(play&&player)return <div className={'flex flex-col '+size}><GamePicker token="" game="orbit" select={()=>{start(false);void run()}}>{null}</GamePicker></div>;
  const list=data.accounts.filter(x=>(x.username+' '+x.id).includes(search.toLowerCase())).sort((a,b)=>sort==='Balance'?b.balance-a.balance:sort==='Username'?a.username.localeCompare(b.username):b.id-a.id);
  const actions=dialog?.action??'';
  const tabs=player?['History','Spins']:['Accounts','History','Recharges','Redemptions','Spins',...(owner?['Generated']:[])];
  const filter:Record<string,string>={Recharges:'recharge',Redemptions:'redeem',Spins:'spin',Generated:'generate'};
- return <main className="flex h-[100dvh] flex-col overflow-auto bg-slate-100 text-sm text-slate-900">
+ return <main className={'flex flex-col overflow-auto bg-slate-100 text-sm text-slate-900 '+size}>
  <header className="flex flex-wrap items-center gap-4 bg-slate-950 px-5 py-4 text-white"><strong className="mr-auto text-lg">Orbit Slots</strong><span>{data.username} · {title}</span><strong className="text-amber-300">{data.balance.toLocaleString()} coins</strong><button disabled={busy} onClick={()=>exit?exit():run('logout',{})}>Sign out</button></header>
  <div className="flex flex-1 flex-col md:flex-row">
  <nav className="flex gap-1 overflow-auto bg-slate-800 p-3 md:w-48 md:flex-col">{tabs.map(t=><button key={t} className={'whitespace-nowrap rounded-lg px-4 py-3 text-left text-white '+(tab===t?'bg-blue-600':'hover:bg-slate-700')} onClick={()=>{change(t);find('');go(0)}}>{t==='Accounts'?(owner?'Stores':'Players'):t}</button>)}</nav>
