@@ -1,3 +1,4 @@
+import {FishingTable,type Reply} from './FishingTable';
 import {useEffect,useRef,useState} from 'react';
 import {ArrowLeft,Coins,History,LogOut,Volume2,VolumeX,Play} from 'lucide-react';
 const games=[
@@ -46,7 +47,7 @@ function Water({game,disabled,cast,hook}:{game:string;disabled:boolean;cast:(n:n
 export const gameName=(id?:string)=>games.find(g=>g[0]===(id||'orbit'))?.[1]??'Orbit Slots';
 type Wallet={balance:number;revision:number};
 type Round=Wallet & {spin:null|{id:string;values:number[];win:number;bet:number}};
-type Props={user:string;wallet:Wallet;orbit:()=>void;history:()=>void;logout:()=>void;refresh:()=>void;send:(body:object)=>Promise<Round>;size:string};
+type Props={table:(body:object)=>Promise<Reply>;user:string;wallet:Wallet;orbit:()=>void;history:()=>void;logout:()=>void;refresh:()=>void;send:(body:object)=>Promise<Round>;size:string};
 const css=`
 .orb-shell{background:radial-gradient(ellipse at top left,#24214d,transparent 50%),#090c1d;color:white;color-scheme:dark;isolation:isolate}
 .orb-shell button{cursor:pointer;transition:transform .18s,background-color .2s}
@@ -110,6 +111,7 @@ export function OrbitLobby(p:Props){
  const [filter,choose]=useState('All'),[game,select]=useState('');
  const [wallet,setWallet]=useState(p.wallet);
  useEffect(()=>setWallet(p.wallet),[p.wallet.revision,p.wallet.balance]);
+ const [solo,setSolo]=useState(false);
  const active=games.find(x=>x[0]===game);
  return <div className={'orb-shell overflow-y-auto '+p.size}><style>{css}</style>
  <div className="mx-auto max-w-6xl px-4 pb-8 sm:px-7">
@@ -118,14 +120,14 @@ export function OrbitLobby(p:Props){
  <button className="orb-chip flex items-center gap-2 text-amber-300" onClick={p.refresh} aria-label={'Refresh balance, '+wallet.balance+' coins'}><Coins size={17}/>{wallet.balance.toLocaleString()}</button>
  {!active&&<><button aria-label="History" className="p-2" onClick={p.history}><History size={20}/></button><button aria-label="Sign out" className="p-2" onClick={p.logout}><LogOut size={20}/></button></>}
  </header>
- {active?<RoundGame info={active} wallet={wallet} send={p.send} update={setWallet} back={()=>{select('');p.refresh()}}/>:<>
+ {active&&waters.includes(game)&&!solo?<FishingTable game={game} title={active[1]} balance={wallet.balance} back={()=>{select('');p.refresh()}} solo={()=>setSolo(true)} update={r=>setWallet(old=>r.revision>=old.revision?r:old)} request={body=>p.table({...body,revision:wallet.revision})}/>:active?<RoundGame info={active} wallet={wallet} send={p.send} update={setWallet} back={()=>{setSolo(false);select('');p.refresh()}}/>:<>
  <h1 className="mt-6 text-3xl font-bold tracking-tight">Game lobby <small className="text-sm font-medium text-amber-200">16 games</small></h1>
  <div className="flex gap-2 overflow-x-auto py-4">{['All',...new Set(games.map(g=>g[2]))].map(c=><button className="orb-chip" aria-pressed={c===filter} key={c} onClick={()=>choose(c)}>{c}</button>)}</div>
  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{order.map(i=>games[i]).filter(g=>filter==='All'||g[2]===filter).map(([id,title,category],i)=>
  <button key={id} className="orb-tile" onClick={()=>id==='orbit'?p.orbit():select(id)} style={{animationDelay:-i*.6+'s'}}>
  <span className="orb-illustration" aria-hidden style={{...picture(games.findIndex(g=>g[0]===id)),animationDelay:-i*.7+'s'}}/>
  {games.findIndex(g=>g[0]===id)>8&&<span className="orb-new">NEW</span>}
- <span className="orb-caption"><span><small>{category}</small><strong>{title}</strong></span><Play size={14} fill="currentColor"/></span></button>)}</div>
+ <span className="orb-caption"><span><small>{category==='Fishing'?'Fishing · 4P':category}</small><strong>{title}</strong></span><Play size={14} fill="currentColor"/></span></button>)}</div>
  <p className="mt-5 text-xs text-slate-400">Game coins only · No cash value</p></>}
  </div></div>
 }

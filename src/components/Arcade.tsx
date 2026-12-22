@@ -2,7 +2,7 @@ import {OrbitLobby,gameName} from './OrbitLobby';
 import {useState,useEffect} from 'react';
 import {GamePicker} from './GamePicker';
 type Account={id:number;username:string;balance:number;revision:number;enabled:boolean;created:string};
-type Entry={id:string;account:string;operator:string;kind:string;created:string;amount:number;balance:number;actor_balance:number;actor:number;spin?:{game?:string;bet:number;win:number}};
+type Entry={id:string;account:string;operator:string;kind:string;created:string;amount:number;balance:number;actor_balance:number;actor:number;spin?:{room?:string;boss?:boolean;game?:string;bet:number;win:number}};
 type Data=Account & {accounts:Account[];events:Entry[];more:boolean};
 const btn="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-40";
 const input="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900";
@@ -45,7 +45,7 @@ export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super
  <button disabled={busy} className={btn+' w-full'}>Sign in</button></>}
  {msg!=='Sign in again'&&<p role="alert">{msg}</p>}</form></main>;
  if(play&&player)return <div className={'flex flex-col '+size}><GamePicker token="" game="orbit" select={()=>{start(false);void run()}}>{null}</GamePicker></div>;
- if(player&&tab==='Lobby')return <OrbitLobby user={data.username} size={size} wallet={data} orbit={()=>start(true)} history={()=>{change('History');void run()}} logout={()=>void run('logout',{})} refresh={()=>void run()} send={body=>call('spin',body)}/>;
+ if(player&&tab==='Lobby')return <OrbitLobby table={body=>call('table',body)} user={data.username} size={size} wallet={data} orbit={()=>start(true)} history={()=>{change('History');void run()}} logout={()=>void run('logout',{})} refresh={()=>void run()} send={body=>call('spin',body)}/>;
  const list=data.accounts.filter(x=>(x.username+' '+x.id).includes(search.toLowerCase())).sort((a,b)=>sort==='Balance'?b.balance-a.balance:sort==='Username'?a.username.localeCompare(b.username):b.id-a.id);
  const actions=dialog?.action??'';
  const tabs=player?['Lobby','History','Spins']:['Accounts','History','Recharges','Redemptions','Spins',...(owner?['Generated']:[])];
@@ -74,7 +74,7 @@ export function Arcade({role,exit,embedded=false}:{embedded?:boolean;role:'super
  <div className="flex items-center justify-end gap-3">{list.length} accounts<button className={input} disabled={!page} onClick={()=>go(page-1)}>Previous</button>{page+1}<button className={input} disabled={list.length<=(page+1)*20} onClick={()=>go(page+1)}>Next</button></div>
  </>:<>
  <div className="overflow-auto rounded-xl bg-white"><table className="w-full"><thead><tr>{['Date','By','Account','Action','Change','Account balance','Details'].map(t=><th className={cell} key={t}>{t}</th>)}</tr></thead>
- <tbody>{data.events.filter(x=>!filter[tab]||x.kind===filter[tab]).map(x=><tr className="border-t border-slate-100" key={x.id}>{[new Date(x.created).toLocaleString(),x.operator,x.account,labels[x.kind],x.amount,x.balance,x.spin?gameName(x.spin.game)+' · Bet '+x.spin.bet+' · Won '+x.spin.win:''].map((v,i)=><td key={i} className={cell}>{v}</td>)}</tr>)}</tbody></table>
+ <tbody>{data.events.filter(x=>!filter[tab]||x.kind===filter[tab]).map(x=><tr className="border-t border-slate-100" key={x.id}>{[new Date(x.created).toLocaleString(),x.operator,x.account,labels[x.kind],x.amount,x.balance,x.spin?gameName(x.spin.game)+(x.spin.room?' · '+x.spin.room+(x.spin.boss?' · Boss':''):'')+' · Bet '+x.spin.bet+' · Won '+x.spin.win:''].map((v,i)=><td key={i} className={cell}>{v}</td>)}</tr>)}</tbody></table>
  <p className="p-4 text-slate-500">{data.events.length} recent records loaded</p></div>
  {data.more&&<button disabled={busy} className={btn} onClick={()=>run('console',{action:'read',before:data.events.at(-1)?.id})}>Load older records</button>}</>}
  </section></div>

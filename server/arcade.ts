@@ -16,12 +16,55 @@ export async function initArcade(pool:Pool){
       kind text NOT NULL, amount int NOT NULL, balance int NOT NULL, actor_balance int NOT NULL,
       created timestamptz DEFAULT now(), spin jsonb);
     CREATE INDEX IF NOT EXISTS arcade_target ON arcade_events(target,id DESC);
+    CREATE TABLE IF NOT EXISTS arcade_tables(room text PRIMARY KEY,state jsonb NOT NULL);
     CREATE INDEX IF NOT EXISTS arcade_actor ON arcade_events(actor,id DESC)`);
 }
 const digest=(s:string)=>crypto.createHash('sha256').update(s).digest('hex');
 const fields='id,username,role,parent,balance,revision,enabled,created';
 class Invalid extends Error {}
 export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify:(s:string,h:string)=>boolean,limit:(req:Request,res:Response,key:string,n:number)=>boolean){
+  const tables=['reef','shark','marlin','koi'];
+  type Seat={id:number;name:string;slot:number;seen:number;last:number};
+  type Sea={seats:Seat[];version:number;fish:{life:number;hp:number;spawn:number}[];shots:{id:string;name:string;slot:number;when:number;index:number;win:number}[]};
+  const life=()=>({life:0,hp:1,spawn:0});
+  const fresh=():Sea=>({version:0,seats:[],fish:Array.from({length:9},(_,i)=>({...life(),hp:i===8?16:1})),shots:[]});
+  const viewers=new Map<string,Set<(sea:Sea)=>void>>();
+  const snapshot=(sea:Sea,id:number)=>({now:Date.now(),version:sea.version,fish:sea.fish,shots:sea.shots,
+    seats:sea.seats.filter(s=>Date.now()-s.seen<24000).map(s=>({slot:s.slot,name:s.name,mine:s.id===id}))});
+  app.get('/api/arcade/player/live/:room',async(req,res)=>{
+    const room=req.params.room;
+    const secret=req.headers.cookie?.match(/(?:^|;\s*)__Secure-orbit_player=([a-f0-9]{64})(?:;|$)/)?.[1];
+    if(!secret||!/^(reef|shark|marlin|koi)-[123]$/.test(room))return res.sendStatus(403);
+    let id=-1,checking=false,closed=false;
+    const watchers=viewers.get(room)??new Set<(sea:Sea)=>void>();
+    viewers.set(room,watchers);
+    const push=(state:Sea)=>{
+      if(closed)return;
+      const view=snapshot(state,id);
+      if(!view.seats.some(s=>s.mine)){res.end();return;}
+      res.write('data: '+JSON.stringify(view)+'\n\n');
+    };
+    async function check(){
+      if(checking||closed)return;
+      checking=true;
+      try{
+        const result=await pool.query(`SELECT p.id,t.state FROM arcade_accounts p JOIN arcade_accounts s ON p.parent=s.id
+          JOIN arcade_tables t ON t.room=$1 WHERE p.enabled AND s.enabled AND p.role='player' AND p.session_digest=$2 AND p.expires>now()`,[room,digest(secret!)]);
+        const row=result.rows[0];
+        if(closed)return;
+        if(!row||!snapshot(row.state,row.id).seats.some(s=>s.mine)){res.status(403).end();return;}
+        if(id<0){
+          id=row.id;
+          res.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform','X-Accel-Buffering':'no'});
+          res.flushHeaders();watchers.add(push);
+        }
+        push(row.state);
+      }catch{res.end()}finally{checking=false}
+    }
+    const timer=setInterval(check,7000);
+    res.on('close',()=>{closed=true;clearInterval(timer);watchers.delete(push)});
+    await check();
+  });
   // The existing /api/slots-admin middleware authenticates the owner before this route.
   app.post('/api/slots-admin/console',(req,res)=>run(req,res,'super','console'));
   app.post('/api/arcade/:role/:op',(req,res)=>{
@@ -58,9 +101,10 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
         await db.query('UPDATE arcade_accounts SET session_digest=NULL WHERE session_digest=$1 AND role=$2',[session,role]);
         res.clearCookie(name,opts);return res.sendStatus(204);
       }
-      if(op!=='console'&&!(op==='spin'&&role==='player'))return res.sendStatus(403);
-      const action=op==='spin'?'spin':b.action;
-      if(action!=='read'&&!limit(req,res,'arcade-'+role,role==='player'?120:60))return;
+      if(op!=='console'&&!(['spin','table'].includes(op)&&role==='player'))return res.sendStatus(403);
+      const action=op==='table'?'table':op==='spin'?'spin':b.action;
+      if(action==='table'&&!limit(req,res,'table',900))return;
+      if(action!=='read'&&action!=='table'&&!limit(req,res,'arcade-'+role,role==='player'?120:60))return;
       await db.query('BEGIN');
       const candidate=role==='super'?{id:0}:await one('SELECT id,parent FROM arcade_accounts WHERE role=$1 AND session_digest=$2 AND expires>now()',[role,session]);
       if(!candidate)throw new Invalid('Sign in again');
@@ -78,6 +122,55 @@ export function mountArcade(app:Express,pool:Pool,hash:(s:string)=>string,verify
         return await done({id:me.id,username:me.username,balance:me.balance,revision:me.revision,accounts,events:events.slice(0,50),more:events.length>50});
       }
       let target=me,amount=0,spin=null;
+      if(action==='table'){
+        if(role!=='player'||op!=='table'||!tables.includes(b.game))throw new Invalid('Access denied');
+        const {game,number,cmd}=b;
+        if(cmd==='list'){
+          const rows=(await db.query('SELECT room,state FROM arcade_tables WHERE room LIKE $1',[game+'-%'])).rows;
+          return await done({counts:[1,2,3].map(n=>{
+            const row=rows.find(r=>r.room===game+'-'+n);
+            return row?snapshot(row.state,me.id).seats.length:0;
+          })});
+        }
+        if(![1,2,3].includes(number)||!['join','leave','pulse','fire'].includes(cmd))throw new Invalid('Invalid table');
+        const room=game+'-'+number;
+        await db.query('INSERT INTO arcade_tables(room,state) VALUES($1,$2) ON CONFLICT DO NOTHING',[room,fresh()]);
+        const sea:Sea=(await one('SELECT state FROM arcade_tables WHERE room=$1 FOR UPDATE',[room])).state;
+        const now=Date.now();
+        sea.seats=sea.seats.filter(s=>now-s.seen<24000);
+        let seat=sea.seats.find(s=>s.id===me.id);
+        if(cmd==='join'&&!seat){
+          const slot=[0,1,2,3].find(i=>!sea.seats.some(s=>s.slot===i));
+          if(slot===undefined)throw new Invalid('Table full. Choose another table.');
+          seat={slot,name:me.username,id:me.id,last:0,seen:now};sea.seats.push(seat);
+        }
+        if(cmd==='leave')sea.seats=sea.seats.filter(s=>s.id!==me.id);
+        else if(!seat)throw new Invalid('Seat expired. Rejoin the table.');
+        else seat.seen=now;
+        if(cmd==='fire'&&seat){
+          const {index,id,revision}=b;
+          if(!Number.isInteger(index)||index<0||index>8||typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id))throw new Invalid('Invalid target');
+          const fish=sea.fish[index];
+          if(me.last_spin?.id===id||me.revision!==revision||me.balance<1||fish.life!==b.life||fish.spawn>now||now-seat.last<360)
+            return await done({view:snapshot(sea,me.id),balance:me.balance,revision:me.revision,charged:false});
+          seat.last=now;
+          const boss=index===8,pay=boss?16:[2,3,4,6][index%4];
+          const caught=boss?--fish.hp===0:crypto.randomInt(pay)===0;
+          const win=caught?pay:0;
+          if(caught){fish.life++;fish.spawn=now+(boss?30000:2200);fish.hp=boss?16:1}
+          sea.shots=sea.shots.filter(s=>now-s.when<3500).slice(-39);
+          sea.shots.push({id,name:seat.name,slot:seat.slot,index,win,when:now});
+          spin={game,id,bet:1,revision,win,room,index,boss};
+          me.balance+=win-1;me.revision++;
+          await db.query('UPDATE arcade_accounts SET balance=$1,revision=revision+1,last_spin=$2 WHERE id=$3',[me.balance,spin,me.id]);
+          await db.query("INSERT INTO arcade_events(actor,target,kind,amount,balance,actor_balance,spin) VALUES($1,$1,'spin',$2,$3,$3,$4)",[me.id,win-1,me.balance,spin]);
+        }
+        sea.version++;
+        await db.query('UPDATE arcade_tables SET state=$1 WHERE room=$2',[sea,room]);
+        await db.query('COMMIT');
+        viewers.get(room)?.forEach(push=>push(sea));
+        return res.json({view:snapshot(sea,me.id),balance:me.balance,revision:me.revision,charged:cmd==='fire',win:spin?.win});
+      }
       if(action==='spin'){
         if(role!=='player'||op!=='spin')throw new Invalid('Access denied');
         const {id,bet,revision}=b;
