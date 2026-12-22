@@ -88,6 +88,14 @@ export function registerInstaller(app: Express) {
     'v1.1.115',
     'app-release.apk'
   );
+  // Latest build produced after fixing the update endpoint.
+  publish(
+    '1.1.116',
+    '06cfc09b9ad93627a7760eb0a7ce8ca1cd1632e30cc0255a988d5c4572ee16d9',
+    16302629,
+    'v1.1.116',
+    'app-release.apk'
+  );
   app.get('/api/android/version', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({latest, minimum: '0.5.0'});
