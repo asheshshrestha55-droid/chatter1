@@ -368,7 +368,7 @@ export function FishingTable({game,title,back,solo,balance,update,request}:Props
   <button className="flex gap-1 py-2" onClick={back}><ArrowLeft size={18}/> Lobby</button>
   <h2 className="my-4 text-2xl font-bold">{title} · Cannon tables</h2>
   <div className="grid gap-3 sm:grid-cols-3">{[1,2,3].map(n=><button key={n} disabled={busy} onClick={()=>join(n)} style={{background:'linear-gradient(transparent,#00102c),url(/reef27.jpg) center/cover'}} className="rounded-2xl border border-sky-300/50 p-5 text-left">
-  <strong className="block text-xl">Table {n}</strong><span>{counts[n-1]??'…'} / 4 players</span><span className="mt-4 block font-bold text-yellow-200">Join →</span></button>)}</div>
+  <strong className="block text-xl">Table {n}</strong><span>{counts[n-1]??'…'} / 6 players</span><span className="mt-4 block font-bold text-yellow-200">Join →</span></button>)}</div>
   <div className="my-3 flex flex-wrap gap-2">{[1,2,3].map(n=><button className="orb-chip" key={n} disabled={busy} onClick={()=>join(n,true)}>Watch {n}</button>)}</div>
   <div className="flex flex-wrap gap-2"><button className="orb-chip" disabled={busy} onClick={()=>join(crypto.randomUUID().replaceAll('-','').slice(0,12))}>Create private table</button>
   <input className="w-44 rounded-lg bg-slate-800 px-3" placeholder="Private code" aria-label="Private table code" value={code} onChange={e=>enterCode(e.target.value.trim().toLowerCase())}/>

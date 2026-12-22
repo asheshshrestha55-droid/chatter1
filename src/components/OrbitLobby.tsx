@@ -205,7 +205,7 @@ export function OrbitLobby(p:Props){
  <div key={id} className="relative"><button className="orb-tile w-full" onClick={()=>openGame(id)} style={{animationDelay:-i*.6+'s'}}>
  <span className="orb-illustration" aria-hidden style={{...picture(games.findIndex(g=>g[0]===id)),animationDelay:-i*.7+'s'}}/>
  {games.findIndex(g=>g[0]===id)>8&&<span className="orb-new">NEW</span>}
- <span className="orb-caption"><span><small>{category==='Fishing'?'Fishing · 4P':category}</small><strong>{title}</strong></span><Play size={14} fill="currentColor"/></span></button><button aria-label={'Favorite '+title} aria-pressed={favorites.includes(id)} onClick={()=>favorite(id)} className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-1 text-xl text-yellow-200">{favorites.includes(id)?'★':'☆'}</button></div>)}</div>
+ <span className="orb-caption"><span><small>{category==='Fishing'?'Fishing · 6P':category}</small><strong>{title}</strong></span><Play size={14} fill="currentColor"/></span></button><button aria-label={'Favorite '+title} aria-pressed={favorites.includes(id)} onClick={()=>favorite(id)} className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-1 text-xl text-yellow-200">{favorites.includes(id)?'★':'☆'}</button></div>)}</div>
  {filter==='Favorites'&&!favorites.length&&<p>Tap a star on any game to save it here.</p>}
  {filter==='Recent'&&!recent.length&&<p>Your last eight games will appear here.</p>}
  <p className="mt-5 text-xs text-slate-400">Game coins only · No cash value</p></>}
