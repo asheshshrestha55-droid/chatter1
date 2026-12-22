@@ -856,8 +856,10 @@ export default function App() {
     const {callId:id,status,media}=activeCall;
     if(status!=='incoming'&&status!=='accepted')return;
     const post=(value:string)=>bridge.postMessage(JSON.stringify({type:'callNotice',id,status:value,name:noticeName,video:media==='video'}));
-    if(status==='accepted')post('accepted');
-    return ()=>post('closed');
+    post(status);
+    const ready=()=>post(status);
+    window.addEventListener('chatter-push-ready',ready);
+    return ()=>{window.removeEventListener('chatter-push-ready',ready);post('closed');};
   },[activeCall?.callId,activeCall?.status,noticeName]);
   useEffect(()=>{
     const bridge=(window as Window & {ReactNativeWebView?:{postMessage:(msg:string)=>void}}).ReactNativeWebView;

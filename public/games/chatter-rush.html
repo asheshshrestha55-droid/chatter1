@@ -176,6 +176,90 @@ for(let block of [city,far])block.traverse(m=>{if(m.isMesh)m.castShadow=m.receiv
 
 
 const ball=new T.SphereGeometry(.5,16,12), drum=new T.CylinderGeometry(.5,.5,1,20)
+// Reuse the street stalls as the player travels through the market.
+const vendors=[]
+const crafts=['चिया • CHIYA','माला • FLOWERS','मोमो • MOMO','माटो • POTTERY']
+for(let i=0;i<10;i++){
+ const a=i%5===2?-1:i%5===0?1:i%2?1:-1,job=i%4
+ const stall=group(S,4.56*a,0,0)
+ stall.rotation.y=-a*1.07
+ const skin=[0xb86c44,0xd89764,0x955034][i%3],cloth=[0x117f83,0xb2244b,0x393885,0xe36a32][job]
+ const body=group(stall,0,.23,0)
+ const shape=(p,col,x,y,z,w,h,d)=>box(p,col,x,y,z,w,h,d,ball)
+ for(let d of [-1,1]){
+   box(body,ink,d*.128,.39,0,.19,.72,.205)
+   shape(body,wood,d*.128,.065,.052,.22,.13,.34)
+ }
+ shape(body,cloth,0,.99,0,.56,.79,.39)
+ shape(body,skin,0,1.53,0,.357,.42,.34)
+ shape(body,ink,0,1.65,-.039,.38,.26,.347)
+ if(job%2)shape(body,ink,0,1.6,-.19,.24,.23,.23)
+ else {
+   box(body,0x752b40,0,1.766,0,.36,.18,.32,drum).rotation.z=.08
+   box(body,0xf0b09b,0,1.74,0,.37,.056,.33,drum)
+ }
+ const arms=[]
+ for(let d of [-1,1]){
+   shape(body,ink,d*.071,1.56,.154,.035,.036,.028)
+   const arm=group(body,d*.249,1.24,.02)
+   shape(arm,cloth,0,-.178,0,.157,.42,.166)
+   shape(arm,skin,0,-.36,.133,.116,.132,.346)
+   arms.push(arm)
+ }
+ box(stall,wood,0,.61,.52,1.21,.82,.49)
+ box(stall,0xf6bc73,0,1.05,.52,1.29,.092,.61)
+ box(stall,ink,0,2.38,0,2.15,.44,.12)
+ routeSign(stall,crafts[job],2.38,2.08)
+ for(let d of [-1,1])box(stall,wood,d*.59,1.34,.25,.044,2.29,.044)
+ if(job===1){
+   for(let d of [-1,1])for(let n=0;n<8;n++)
+     shape(stall,n%3?0xff8e11:0xfcd637,d*.59,2.09-n*.109,.36,.122,.126,.122)
+ }
+ const wares=group(stall,0,1.11,.55)
+ for(let j=-1;j<=1;j++){
+   box(wares,[0xb4c9c8,0xb75429,0xd49c52,0xb8522a][job],j*.35,.082,0,.28,.16,.28,drum)
+   shape(wares,[0xf3ddbc,0xffac09,0xffeed4,0xba5221][job],j*.35,.164,0,.28,job===3?.24:.105,.28)
+ }
+ const steam=[]
+ if(job===0||job===2)for(let j=0;j<3;j++)steam.push(shape(wares,0xfff3ce,j*.076,.22,0,.05,.11,.05))
+ vendors.push({stall,arms,wares,steam,z:6-i*10,job})
+}
+const kites=[],lamps=[]
+for(let j=0;j<6;j++){
+ const kite=group(S)
+ box(kite,[gold,red,mint][j%3],0,0,0,1.24,1.24,.04).rotation.z=Math.PI/4
+ box(kite,white,0,0,.035,.045,1.72,.02)
+ for(let n=0;n<4;n++)box(kite,n%2?red:white,.08*Math.sin(n*2),-.9-n*.24,0,.17,.25,.05)
+ kites.push(kite)
+}
+const flameMat=new T.MeshBasicMaterial({color:0xffdf72})
+for(let j=0;j<18;j++){
+ let lamp=group(S,j%2?3.79:-3.79,.37,0)
+ box(lamp,tile,0,0,0,.34,.14,.34,drum)
+ const flame=box(lamp,gold,0,.17,0,.11,.26,.11,ball)
+ flame.material=flameMat
+ lamps.push(lamp)
+}
+function market(){
+ const time=phase*.21+idleTime
+ kites.forEach((kite,i)=>{
+   kite.visible=festival%3===1
+   kite.position.set(3.5*Math.sin(i*7+time*.6),7.1+Math.sin(i+time),-15-i*7)
+   kite.rotation.z=Math.sin(time*2+i)*.32
+ })
+ lamps.forEach((lamp,i)=>{lamp.visible=festival%3===2;lamp.position.z=(dist+3.1*i)%55.8-48;lamp.children[1].scale.y=.27+.06*Math.sin(time*14+i)})
+ vendors.forEach(({stall,arms,wares,steam,z,job},i)=>{
+   stall.position.z=(dist+z+100+89)%100-89
+   stall.visible=stall.position.z>-37&&stall.position.z<7
+   if(!stall.visible)return
+   const wave=Math.sin(time*2.8+i)
+   arms[0].rotation.x=-.58+.38*wave
+   arms[1].rotation.x=-.65-.27*wave
+   arms[1].rotation.z=-.19+.16*wave
+   if(job===3)wares.rotation.y=time
+   steam.forEach((p,j)=>{let n=(time+j/3)%1;p.position.y=.23+n*.52;p.position.x=.07*Math.sin(n*5+i);p.scale.x=.068*(1-n)})
+ })
+}
 function person(side){
  const cop=!!side,root=group(),pivot=group(root,0,1),b=group(pivot,0,-1),limbs=[]
  const jacket=cop?0x2656a2:0xff304a,pants=cop?0x102147:0x432473,skin=side===1?0x985532:0xd88552
@@ -463,7 +547,21 @@ function fill(){
  next+=n<3?32:29+Math.random()*5
  }}
 
-function reset(){impact=0;dive=false;nextPower=2;powerIndex=0;perks.forEach(o=>S.remove(o.g));perks=[];paths=[];timers.fill(0);landing=false;styleStep=0;items.forEach(o=>S.remove(o.g));items=[];speed=10;gap=2.22;stumble=0;row=route=ground=buffer=camX=camY=0;jumping=false;next=19;dash=phase=dist=lane=v=slide=count=0;hero.position.set(0,0,0);fill()}
+let launchTime=0,festival=-1,festivalBase=0,festivalClear=false,leaps=0,completed=0
+const banner=document.createElement('div')
+banner.style.cssText='position:fixed;z-index:4;left:50%;transform:translateX(-50%);bottom:16%;border:1px solid #ffdb823f;background:#181934e8;color:#fff6c4;font:800 13px system-ui;border-radius:20px;padding:8px 14px;white-space:nowrap;pointer-events:none'
+document.body.appendChild(banner)
+const events=[['Asan bazaar','coins',6,0],['Kite festival','jumps',3,1],['Tihar lights','lane changes',5,2]]
+function festivalTick(){
+ const sector=Math.floor(dist/160),kind=sector%3
+ const [name,unit,goal,reward]=events[kind],value=[count,leaps,styleStep][kind]
+ if(festival!==sector){festival=sector;festivalBase=value;festivalClear=false}
+ const earned=value-festivalBase
+ if(earned>=goal&&!festivalClear){festivalClear=true;completed++;grant(reward)}
+ const msg=festivalClear?'★ '+name+' complete  ·  '+names[reward]:name+'  ·  '+earned+'/'+goal+' '+unit+'  ·  '+Math.ceil(160-dist%160)+'m'
+ if(banner.textContent!==msg)banner.textContent=msg
+}
+function reset(){festival=-1;leaps=completed=0;impact=0;dive=false;nextPower=2;powerIndex=0;perks.forEach(o=>S.remove(o.g));perks=[];paths=[];timers.fill(0);landing=false;styleStep=0;items.forEach(o=>S.remove(o.g));items=[];speed=10;gap=2.22;stumble=0;row=route=ground=buffer=camX=camY=0;jumping=false;next=19;dash=phase=dist=lane=v=slide=count=0;hero.position.set(0,0,0);fill()}
 reset()
 
 let audio,master,wind,engine,siren,osc,noise,muted=false,beat=-1
@@ -512,15 +610,15 @@ function mix(){
 }
 sound.onclick=()=>{muted=!muted;sound.textContent=muted?'🔇':'🔊';sound.setAttribute('aria-label',muted?'Enable sound':'Mute sound');if(!muted)openSound();if(master)master.gain.setTargetAtTime(muted?0:.52,audio.currentTime,.015);sound.blur()}
 function mode(s){if(s==='over'&&state!=='over'){fx(220,29,.53,.43,'triangle');fx(2300,80,.43,.4,'noise')}state=s;document.body.dataset.view=s;if(s!=='run')mix();menu.hidden=s==='run';pause.hidden=!menu.hidden
-if(s==='over'){best=Math.max(best,Math.floor(dist));try{localStorage.chatterBest=best}catch{}hint.textContent=Math.floor(dist)+' m · '+count+' coins · Best '+best+' m'}
+if(s==='over'){best=Math.max(best,Math.floor(dist));try{localStorage.chatterBest=best}catch{}hint.textContent=Math.floor(dist)+' m · '+count+' coins · '+completed+' events · Best '+best+' m'}
 if(!menu.hidden){title.innerHTML=s==='over'?'RUN<br><em>OVER</em>':'PAUSED';go.textContent=s==='over'?'RETRY ↻':'RESUME ▶'}}
-go.onclick=()=>{openSound();if(state==='over')reset();mode('run');go.blur()}
+go.onclick=()=>{openSound();const fresh=state==='ready'||state==='over';if(state==='over')reset();launchTime=fresh?2.1:0;mode('run');go.blur()}
 pause.onclick=()=>mode('paused')
 document.onvisibilitychange=()=>{if(document.hidden&&state==='run')mode('paused')}
-function act(i){if(state!=='run')return
+function act(i){if(state!=='run'||launchTime>0)return
 if(i===0||i===3){let n=T.MathUtils.clamp(lane+(i?1:-1),-1,1);if(n!==lane){dir=n-lane;styleStep++;dash=.34;fx(1100,280,.17,.12,"noise");lane=n}}
 if(timers[2]||landing)return
-if(i===1){if(slide>.13)return;buffer=.14;if(!slide&&hero.position.y<=ground+.04){impact=0;dive=false;lead=Math.sin(phase*.88)>0?1:-1;launch=timers[1]?16:11;v=launch;slide=buffer=0;jumping=true;fx(440,3000,.33,.18,"noise")}}
+if(i===1){if(slide>.13)return;buffer=.14;if(!slide&&hero.position.y<=ground+.04){impact=0;dive=false;lead=Math.sin(phase*.88)>0?1:-1;launch=timers[1]?16:11;v=launch;slide=buffer=0;jumping=true;leaps++;fx(440,3000,.33,.18,"noise")}}
 if(i===2&&!slide&&!dive){
  buffer=impact=0;jumping=false
  dive=hero.position.y>ground+.06
@@ -542,6 +640,12 @@ function startRoll(){
 function step(dt){
 let p=hero.position
 if(state==='run'){
+if(launchTime>0){
+ const prev=Math.ceil(launchTime/.7);launchTime=Math.max(0,launchTime-dt)
+ if(Math.ceil(launchTime/.7)!==prev)fx(launchTime?450:880,launchTime?520:1320,.15,.2)
+ return
+}
+festivalTick()
 stumble=Math.max(0,stumble-dt)
 speed=Math.min(25,speed+dt*(speed<10?1.6:.52))
 gap=stumble>0?Math.max(1.65,gap-6*dt):Math.min(8,gap+Math.max(0,speed-10)*.43*dt)
@@ -610,7 +714,15 @@ if(type===2&&!landing&&!timers[2]&&p.y<2.92&&(!slide||p.y>.12))mode('over')}
 if(dist-d>.6&&type)g.scale.y=Math.max(.001,1-(dist-d-.6)*1.6);if(dist-d>1.3){S.remove(g);return false}return true})
 meters.textContent=Math.floor(dist)+' m';coins.textContent='● '+count}
 }
-function draw(){let p=hero.position;asphalt.offset.y=-dist*14/110;mix()
+function draw(){
+ market()
+ banner.hidden=state!=='run'
+ banner.style.bottom=launchTime?'46%':'16%'
+ banner.style.fontSize=launchTime?'28px':'13px'
+ if(launchTime)banner.textContent=launchTime>1.4?'READY':launchTime>.7?'SET':'GO!'
+ hero.scale.setScalar(state==='ready'?1:.84)
+ player.head.scale.setScalar(.84)
+ let p=hero.position;asphalt.offset.y=-dist*14/110;mix()
 pace.hidden=state!=='run'
 pace.textContent=(speed*(timers[2]?1.32:1)).toFixed(1)+' m/s'
 alertBar.hidden=state!=='run'||stumble<=0
@@ -626,7 +738,7 @@ for(let {root,pivot,limbs,shade,side} of [player,...cops]){
  if(cop){
  let behind=gap+side*.15+.12*run,climb=items.find(o=>o.type===5&&Math.abs(o.g.position.x-p.x)<1.13&&dist-o.d>=-6&&dist-o.d<=9.3);let lift=climb?2.8*T.MathUtils.clamp((dist-climb.d-behind+6)/6,0,1):0;root.position.set(climb?p.x+side*.44:p.x*.48+side*1.36,lift,behind)
  root.rotation.y=-.14*(p.x-root.position.x)
- root.scale.setScalar(.91);root.visible=shade.visible=gap<6.8
+ root.scale.setScalar(.80);root.visible=shade.visible=gap<6.8
  }
  let fly=!cop&&timers[2]>0,air=!cop&&jumping&&!slide,flip=air?Math.min(1,(launch-v)/(2*launch)):0,tuck=Math.sin(Math.PI*flip)
  let roll=cop?0:1-slide/.72

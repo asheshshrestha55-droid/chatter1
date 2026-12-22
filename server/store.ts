@@ -224,6 +224,9 @@ export class MessengerStore {
         auth: row.auth,
         createdAt: Number(row.created_at),
       }));
+      await pool.query(`CREATE TABLE IF NOT EXISTS chatter_slots (
+        player text PRIMARY KEY, delta bigint NOT NULL DEFAULT 0, revision bigint NOT NULL DEFAULT 0,
+        last_id text, last_spin jsonb)`);
       const fcmResult = await pool.query<{ token: string; user_id: string; platform: string; created_at: string; updated_at: string }>('SELECT token, user_id, platform, created_at, updated_at FROM chatter_fcm_tokens');
       const fcmTokens: StoredFcmToken[] = fcmResult.rows.map((row) => ({ token: row.token, userId: row.user_id, platform: row.platform==='android-calls'?'android-calls':'android', createdAt: Number(row.created_at), updatedAt: Number(row.updated_at) }));
       const cleaned = removeBundledDemoRecords(data);
@@ -243,6 +246,22 @@ export class MessengerStore {
     await this.pool.query(
       'INSERT INTO chatter_game_results(event_id,game,player,score) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
       [event,game,player,score]);
+  }
+
+  public async spinWallet(player:string,earned:number,request?:{id:string;revision:number;bet:number;grid:number[][];win:number}) {
+    if(request){
+      await this.pool.query('INSERT INTO chatter_slots(player) VALUES($1) ON CONFLICT DO NOTHING',[player]);
+      // Compare the wallet revision and debit the full stake in the same statement.
+      const update=await this.pool.query(
+        `UPDATE chatter_slots SET delta=delta+$2::bigint, revision=revision+1, last_id=$3,last_spin=$4
+         WHERE player=$1 AND revision=$5 AND delta+$6::bigint >= $7 AND last_id IS DISTINCT FROM $3
+         RETURNING delta,revision,last_spin`,
+        [player,request.win-request.bet,request.id,JSON.stringify(request),request.revision,earned,request.bet]);
+      const row=update.rows[0];
+      if(row)return {balance:earned+Number(row.delta),revision:Number(row.revision),spin:row.last_spin};
+    }
+    const row=(await this.pool.query('SELECT delta,revision,last_id,last_spin FROM chatter_slots WHERE player=$1',[player])).rows[0];
+    return {balance:earned+Number(row?.delta??0),revision:Number(row?.revision??0),spin:request&&row?.last_id===request.id?row.last_spin:null};
   }
 
   public async gameStandings() {

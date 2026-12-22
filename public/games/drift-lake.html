@@ -12,7 +12,12 @@ button:active{transform:translateY(2px)}button:focus-visible{outline:3px solid w
 #play:active{box-shadow:0 0.6cqw #af482b}#play:disabled{filter:saturate(.45);cursor:default}
 #note{position:absolute;bottom:16.6%;width:100%;text-align:center;font-size:3.7cqw;line-height:1.3;text-shadow:0 2px 4px #102243}
 dialog{background:#151e40;color:#fff;width:min(90vw,370px);border:1px solid #fff4;border-radius:24px;padding:22px;line-height:1.55;font-weight:500}dialog::backdrop{background:#060824bc}dialog h2{margin:0;color:#ffda78}dialog button{width:100%;border-radius:14px;height:46px;font-size:16px;background:#394a84}
-</style><main><canvas aria-label="Drift Lake"></canvas><header><span id="score"></span><button id="book" aria-label="Catch journal" style="font-size:3.3cqw;width:14cqw;border-radius:18px"></button><button id="audio" aria-label="Toggle sound">♫</button><button id="help" aria-label="Game instructions">?</button></header><div id="note" role="status"></div><button id="play">CAST LINE</button></main>
+#lures{position:absolute;top:42%;left:6%;width:88%;display:flex;gap:1.7cqw;padding:1.6cqw;border-radius:20px;background:#05213ca8}
+#boost[hidden],#lures[hidden]{display:none}#lures button{width:33%;height:11cqw;font-weight:800;font-size:3.4cqw;border-radius:16px}
+#lures [aria-pressed=true]{background:#ffdb73;color:#182947}
+#boost{position:absolute;right:4%;top:23%;width:24%;border-radius:15px;background:#054656;font-weight:800;font-size:3.1cqw}
+#boost:enabled{background:#ffdb73;color:#11244b}
+</style><main><canvas aria-label="Drift Lake"></canvas><header><span id="score"></span><button id="book" aria-label="Catch journal" style="font-size:3.3cqw;width:14cqw;border-radius:18px"></button><button id="audio" aria-label="Toggle sound">♫</button><button id="help" aria-label="Game instructions">?</button></header><div id="lures"><button>Worm</button><button>Spinner</button><button>Fly</button></div><button id="boost" hidden>BURST</button><div id="note" role="status"></div><button id="play">CAST LINE</button></main>
 <dialog><div id="pages"></div><button id="back">Back to game</button></dialog>
 <script>
 'use strict'
@@ -37,10 +42,25 @@ function wake(){if(muted&&ac){bus.gain.value=0;return}try{if(!ac){ac=new (window
 function tone(hz,d=.12,v=.18,type='sine',delay=0,end=hz){if(!ac||muted||ac.state!=='running')return;let o=ac.createOscillator(),g=ac.createGain(),s=ac.currentTime+delay;o.type=type;o.frequency.setValueAtTime(hz,s);o.frequency.exponentialRampToValueAtTime(end,s+d);g.gain.setValueAtTime(.0001,s);g.gain.exponentialRampToValueAtTime(v,s+.009);g.gain.exponentialRampToValueAtTime(.0001,s+d);o.connect(g);g.connect(bus);o.start(s);o.stop(s+d+.02)}
 function chime(notes){notes.forEach((n,i)=>tone(n,.48,.34,'triangle',.095*i))}
 $('audio').onclick=()=>{muted=!muted;save('arcadeMute',+muted);wake();soundUI();tone(660)}
+let lure=0,energy=0,boostEnd=0,chain=0,castNumber=read('lakeCasts'),weather=castNumber%3
+const baitHelp=['Worm • Slower tension rise','Spinner • Bigger fish, stronger pull','Fly • Quick bites and easier gold casts']
+const baitButtons=[...$('lures').children]
+function pickBait(i){
+ lure=i
+ baitButtons.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)))
+ note.textContent=baitHelp[i];tone(420+i*95)
+}
+baitButtons.forEach((b,i)=>b.onclick=()=>pickBait(i))
+pickBait(0)
+$('boost').onclick=()=>{
+ if(state!=='fight'||energy<1)return
+ energy=0;boostEnd=age+1.2;tension*=.28
+ burst(hook.x,hook.y,26,['#80fff3','#ffc947']);chime([494,659,988])
+}
 function journal(book){
  release()
  $('pages').innerHTML=book?'<h2>Catch journal</h2><p>Personal bests on this device</p>'+kinds.map((name,i)=>'<div style="display:flex;justify-content:space-between;padding:9px 0;border-top:1px solid #ffffff21;color:'+colors[i]+'"><b>'+name+'</b><span>'+(records[i]?(records[i]/10).toFixed(1)+' kg':'—')+'</span></div>').join('')+'<p>Land three fish to summon the Crownfin. It stays until you beat it.</p>':
- '<h2>Drift Lake</h2><p>Start your cast, then tap again to stop the marker. The shallow bank has calmer fish. Aim for the deep water for heavier fish, or hit the gold zone for a weight bonus.</p><p>Tap when the float dives. A quick hook gives you a head start. Hold to reel and release to cool the line. Let go before a red rush and stay off until it ends to gain distance.</p><p>Marlin rush often. Rays make long dives. Land three fish to summon the Crownfin. Tap the journal counter to see your records. Space also controls the rod.</p>'
+ '<h2>Drift Lake</h2><p>Start your cast, then tap again to stop the marker. The shallow bank has calmer fish. Aim for the deep water for heavier fish, or hit the gold zone for a weight bonus.</p><p>Tap when the float dives. A quick hook gives you a head start. Hold to reel and release to cool the line. Let go before a red rush and stay off until it ends to gain distance.</p><p>Choose a lure before casting. A quick hook gives half a charge. Dodge a rush to fill it, then tap Burst to cool the line and reel faster. Rain makes bites faster. At night the gold zone moves.</p><p>Marlin rush often. Rays make long dives. Land three fish to summon the Crownfin. Tap the journal counter to see your records. Space also controls the rod.</p>'
  help.showModal();ac?.suspend()
 }
 $('help').onclick=()=>journal(false)
@@ -63,25 +83,29 @@ let rushAt=0,rushEnd=0,warning=false,rushing=false,dodge=false,bonus=0,won=false
 const aim=()=>.5-.5*cos(age*3.25)
 const boss=()=>progress===3
 function hud(){$('book').textContent=records.filter(Boolean).length+'/8';score.textContent='Caught '+landed+'   ·   Best '+(best/10).toFixed(1)+' kg'}
-hud();note.textContent='Start a cast, then tap to aim'
-function stage(next,title,msg){state=next;age=0;play.textContent=title;note.textContent=msg}
+hud();note.textContent=baitHelp[0]
+function stage(next,title,msg){
+ $('lures').hidden=next!=='ready'&&next!=='end'
+ $('boost').hidden=next!=='fight'
+ if(next==='end'&&!won)chain=0
+ state=next;age=0;play.textContent=title;note.textContent=msg}
 function tap(){
  if(help.open)return
  wake()
  if(state==='ready'||state==='end'){
- won=false;spot=rand(.23,.88);stage('aim','CAST HERE','Stop on gold for a heavier catch');tone(440)
+ weather=castNumber++%3;save("lakeCasts",castNumber);won=false;spot=rand(.23,.88);stage('aim','CAST HERE','Stop on gold for a heavier catch');tone(440)
  }else if(state==='aim'){
  const power=aim()
- zone=min(2,floor(power*3));perfect=abs(power-spot)<.064
+ zone=min(2,floor(power*3));perfect=abs(power-spot)<(lure===2?.091:.064)
  castX=184+power*148
  target=boss()?7:[[0,1,2],[2,3,4,5],[3,4,5,6]][zone][floor(random()*(zone?4:3))]
- kg=min(56,floor(rand(6,23))+[0,4,8,13,19,22,26,28][target]+(perfect?7:0)+(boss()?5:0))
- bite=rand(1.55,3.25);tension=0
+ kg=min(56,floor(rand(6,23))+[0,4,8,13,19,22,26,28][target]+(lure===1?4:0)+(perfect?7:0)+(boss()?5:0))
+ bite=max(1.25,rand(1.8,3.35)-(weather===1?.35:0)-(lure===2?.48:0));tension=0
  if(parent!==window)parent.postMessage({type:'cast'},location.origin)
  stage('cast','CASTING…',perfect?'Golden cast! Weight boost':['Shallow bank','Reed beds','Deep water'][zone])
  tone(680,.44,.25,'sine',0,130);if(perfect){burst(195,350,25,['#ffe184','#fff']);chime([660,880,1320])}
  }else if(state==='bite'){
- quick=age<.42;warning=rushing=false;bonus=0;rushAt=1.85+random()*.6
+ quick=age<.42;energy=quick?.5:0;boostEnd=0;warning=rushing=false;bonus=0;rushAt=1.85+random()*.6
  stage('fight','HOLD TO REEL','Release to cool the line');depth=quick?.86:1;tension=.18;chime([392,588]);hold=true
  }else if(state==='fight')hold=true
  else if(state==='wait')note.textContent='Wait until the float dips!'
@@ -109,16 +133,21 @@ function fight(dt){
  if(rushing&&hold)dodge=false
  if(rushing&&age>=rushEnd){
    rushing=false;rushAt=age+[3.2,1.95,2.8,3,2.4,3.1,1.7,1.9+random()*.65][target]
-   if(dodge){depth-=.12;bonus=age+.75;chime([698,1047]);burst(hook.x,hook.y,10,['#fff196'])}
+   if(dodge){energy=1;depth-=.12;bonus=age+.75;chime([698,1047]);burst(hook.x,hook.y,10,['#fff196'])}
  }
+ const boosted=age<boostEnd
+ if(hold&&boosted&&!rushing)depth-=dt*.135
  depth=clamp(depth+dt*(rushing?(target===5?.108:.075):hold?-.338+.09*style+.045*pull:.035*pull))
- tension=clamp(tension+dt*(hold?(rushing?1.55:.30+.22*style+.21*pull):-.70))
+ tension=clamp(tension+dt*(hold?(rushing?1.55:(lure===0?.26:lure===1?.37:.30)+.22*style+.21*pull):-.70))
+ if(boosted)tension=max(0,tension-.17*dt)
+ $('boost').disabled=energy<1
+ $('boost').textContent=boosted?'BOOST!':energy===1?'BURST ⚡':'⚡ '+floor(energy*100)+'%'
  if(hold&&soundAt<t){soundAt=t+.088;tone(140+280*(1-depth),.066,.16,'triangle',0,640)}
  if(warning||rushing){note.textContent=rushing?'Let the fish run!':'Rush coming! Let go now';play.textContent='RELEASE!'}
  else if(tension>.78){note.textContent='Too tight! Release now';play.textContent='RELEASE!'}
  else{note.textContent='Reel in  •  '+floor((1-depth)*100)+'%';play.textContent=hold?'REELING…':'HOLD TO REEL'}
  if(tension>=1||age>21){stage('end','CAST AGAIN',tension>=1?'Line snapped! Release sooner':'The fish escaped');tone(360,.34,.3,'triangle',0,80);release()}
- else if(depth<=0){if(parent!==window)parent.postMessage({type:'land',weight:kg},location.origin);won=true;record=kg>records[target];records[target]=max(kg,records[target]);save('driftRecord'+target,records[target])
+ else if(depth<=0){if(parent!==window)parent.postMessage({type:'land',weight:kg},location.origin);won=true;chain++;record=kg>records[target];records[target]=max(kg,records[target]);save('driftRecord'+target,records[target])
  progress=boss()?0:progress+1;save('driftQuest',progress)
  landed++;best=max(best,kg);save('lakeCatch',landed);save('lakeBest',best);hud();release();stage('land','LANDED!',(record?'New best!  ':'')+kinds[target]+'  •  '+(kg/10).toFixed(1)+' kg');splash();chime([392,494,587,784,988])}
 }
@@ -166,6 +195,15 @@ function draw(dt){
  if(state==='fight')fight(dt)
  if(state==='land'&&age>1.3)stage('end','CAST AGAIN',note.textContent)
  landscape()
+ if(weather===1){
+   box(0,0,390,479,0,grad(0,479,'#31537477','#123e5d00'))
+   for(let j=0;j<67;j++){let x=(j*137+420-t*87%420)%420,y=(j*41+t*320)%280;path([[x,y],[x-3,y+11]],'#c6edff8a',1)}
+ }else if(weather===2){
+   box(0,0,390,500,0,grad(0,500,'#160b57ca','#19085366','#04153f00'))
+   oval(278,124,29,29,'#fff4ce');oval(290,116,27,27,'#513367')
+   for(let i=0;i<36;i++)oval((i*89)%390,245+sin(i+t*.67)*95,1.5+sin(i+3*t),1.6,'#feee94')
+   if(state==='aim')spot=.52+.28*sin(age*1.6)
+ }
  if((boss()||target===7&&won)&&state!=='land'){
    box(0,0,390,510,0,grad(0,510,'#201052aa','#64306844','#13084b99'))
    for(let i=0;i<28;i++)oval((17+i*79)%390,75+(31*i)%71,1.2+sin(t*3+i),1.2,'#fffbd5')
@@ -188,7 +226,8 @@ function draw(dt){
      box(41+103*i,337,101,23,6,['#71e5c7','#3ca6e7','#8364ed'][i])
      label(['BANK','REEDS','DEEP'][i],91+103*i,386,12)
    }
-   box(41+307*(spot-.064),334,39,29,6,'#ffd554')
+   const goldWidth=lure===2?56:39
+   box(41+307*spot-goldWidth/2,334,goldWidth,29,6,'#ffd554')
    let x=41+aim()*307
    path([[x-8,325],[x+8,325],[x,335]],'white');box(x-2,332,4,34,2,'white')
    for(let i=1;i<=20;i++){let f=i/20;oval(172+(184+148*aim()-172)*f,154+60*f-84*sin(pi*f),2,2,'white')}
@@ -220,7 +259,7 @@ function draw(dt){
  box(65,95,260,17,9,'#142748');box(69,99,252*tension,9,5,tension>.78?'#ff513d':'#9cffad');box(269,94,3,19,1,'white')}
  }
  if(won&&(state==='land'||state==='end')){
- label(target===7?'★  BOSS LANDED  ★':record?'PERSONAL BEST':'CATCH OF THE DAY',195,254,18,'#fff5cc');glow(195,361,117,'#fff8bd85');fish(195,359+sin(t*3)*6,target,2.85,1,t*5);label(kinds[target],195,449,24)
+ label(chain+' in a row',195,409,14,'#fff9ae');label(target===7?'★  BOSS LANDED  ★':record?'PERSONAL BEST':'CATCH OF THE DAY',195,254,18,'#fff5cc');glow(195,361,117,'#fff8bd85');fish(195,366+sin(t*3)*6,target,2.32,1,t*5);label(kinds[target],195,449,24)
  }
 }
 requestAnimationFrame(frame)

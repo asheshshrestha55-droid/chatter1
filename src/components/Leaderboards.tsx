@@ -4,7 +4,7 @@ import type { RankedGame } from './gameResults';
 
 const games={ludo:'Ludo',rush:'Chatter Rush',lake:'Drift Lake'};
 type Data={
-  earned:number;week:string;
+  balance:number;earned:number;week:string;
   leaders:{game:RankedGame;name:string;mine:boolean;place:number;score:number;award:number}[];
   history:{week:string;game:RankedGame;place:number;award:number}[];
 };
@@ -44,7 +44,7 @@ export function Leaderboards({token,back}:{token:string;back:()=>void}) {
       </div>
       <div className="rounded-3xl bg-gradient-to-br from-indigo-950 to-indigo-700 p-5 text-white">
         <div className="flex items-center justify-between"><span className="text-xs font-bold uppercase tracking-widest text-indigo-100">Weekly leaderboards</span><Trophy className="text-amber-300"/></div>
-        <p className="mt-2 text-3xl font-black">{data?.earned??'—'} <span className="text-base font-medium">points earned</span></p>
+        <p className="mt-2 text-3xl font-black">{data?.earned??'—'} <span className="text-base font-medium">weekly points earned</span></p><p className="text-sm">Available to play · {data?.balance??"—"} pts</p>
         <div className="mt-4 flex gap-2">{['🥇 100','🥈 50','🥉 25'].map(prize=><span key={prize} className="flex-1 rounded-xl bg-white/15 py-2 text-center text-sm font-bold">{prize} pts</span>)}</div>
         <p className="mt-3 text-xs leading-5 text-indigo-100">Each game awards points Monday at 00:00 UTC. Weekly scores reset. Your points stay.</p>
       </div>

@@ -5,7 +5,7 @@ import { beginRun } from './gameResults';
 
 const games = [
   { id: 'lake', name: 'Drift Lake', description: 'Solo · Aim your cast, collect 8 species and battle Crownfin', Icon: Fish, color: 'bg-teal-300 text-teal-950' },
-  { id: 'orbit', name: 'Orbit Slots', description: 'Solo · Free spins for points only', Icon: Orbit, color: 'bg-fuchsia-300 text-purple-950' },
+  { id: 'orbit', name: 'Orbit Slots', description: 'Solo · Bet points · Auto spin · Practice', Icon: Orbit, color: 'bg-fuchsia-300 text-purple-950' },
   { id: 'rush', name: 'Chatter Rush', description: 'Solo · Dodge traffic on the streets of Kathmandu', Icon: Zap, color: 'bg-lime-300 text-indigo-950' },
   { id: 'ludo', name: 'Ludo', description: 'Play solo or with friends', Icon: Dices, color: 'bg-indigo-600 text-white' },
 ] as const;
@@ -29,6 +29,14 @@ export function GamePicker({ game, select, children, token }: {
   useEffect(()=>{
     let finish:ReturnType<typeof beginRun>|undefined;
     function onCatch(e:MessageEvent){
+      if(game==='orbit'&&e.source===frame.current?.contentWindow&&e.origin===location.origin&&e.data?.type==='orbit'){
+        const target=frame.current.contentWindow;
+        const {nonce,request}=e.data;
+        const reply=(wallet:unknown)=>target?.postMessage({type:'wallet',nonce,wallet},location.origin);
+        void fetch('/api/games/slots',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(request),signal:AbortSignal.timeout(11000)})
+          .then(r=>r.ok?r.json():null).then(reply).catch(()=>reply(null));
+        return;
+      }
       if(game!=='lake'||e.origin!==location.origin||e.source!==frame.current?.contentWindow)return;
       if(e.data?.type==='cast')finish=beginRun('lake',token);
       if(e.data?.type==='land')void finish?.(e.data.weight);

@@ -12,8 +12,12 @@ button:active{transform:translateY(2px)}button:focus-visible{outline:3px solid w
 #play:active{box-shadow:0 0.6cqw #af482b}#play:disabled{filter:saturate(.45);cursor:default}
 #note{position:absolute;bottom:16.6%;width:100%;text-align:center;font-size:3.7cqw;line-height:1.3;text-shadow:0 2px 4px #102243}
 dialog{background:#151e40;color:#fff;width:min(90vw,370px);border:1px solid #fff4;border-radius:24px;padding:22px;line-height:1.55;font-weight:500}dialog::backdrop{background:#060824bc}dialog h2{margin:0;color:#ffda78}dialog button{width:100%;border-radius:14px;height:46px;font-size:16px;background:#394a84}
-</style><main><canvas aria-label="Orbit Slots"></canvas><header><span id="score"></span><button id="audio" aria-label="Toggle sound">♫</button><button id="help" aria-label="Game instructions">?</button></header><div id="note" role="status"></div><button id="play">SPIN</button></main>
-<dialog><h2>Orbit Slots</h2><p>Spin as often as you like. Match three symbols in a row or on either diagonal. Each matching line scores separately.</p><p>Star 60 · Gem 90 · Heart 100 · Planet 130 · Alien 160 · Crown 250</p><p>Points stay on this device and have no cash value. No purchases or bets.</p><button id="back">Back to game</button></dialog>
+#options{position:absolute;top:74%;left:4%;width:92%;display:flex;gap:2cqw;height:6.8%}
+#options select,#options button{background:#281145;color:white;font:800 3.5cqw system-ui;border-radius:12px;border:1px solid #d78cff;flex:1;min-width:0;text-align:center}
+#options button{height:100%;width:auto;background:#582482}
+#note{bottom:15%;font-size:3.5cqw}
+</style><main><canvas aria-label="Orbit Slots"></canvas><header><span id="score"></span><button id="audio" aria-label="Toggle sound">♫</button><button id="help" aria-label="Game instructions">?</button></header><div id="options"><select aria-label="Bet amount" id="bet"><option value="0">Practice</option><option value="1">Bet 1 pt</option><option value="2">Bet 2 pts</option><option value="5">Bet 5 pts</option><option value="10">Bet 10 pts</option><option value="25">Bet 25 pts</option></select><select id="batch" aria-label="Number of automatic spins"><option value="5">5 spins</option><option value="10">10 spins</option><option value="20">20 spins</option></select><button id="auto">AUTO</button></div><div id="note" role="status"></div><button id="play">SPIN</button></main>
+<dialog><h2>Orbit Slots</h2><p>Weekly prizes and paid spin winnings share one balance. Choose a stake for all five lines. Three matching symbols in any row or diagonal pay the following multiples of your stake.</p><p>Star 2× · Gem 3× · Heart 5× · Planet 7× · Alien 10× · Crown 14×</p><p>Each spin costs the selected bet. Stop ends auto play after the current spin. Practice uses a separate device score. Points have no cash value.</p><button id="back">Back to game</button></dialog>
 <script>
 'use strict'
 const $=id=>document.getElementById(id),cv=document.querySelector('canvas'),c=cv.getContext('2d'),play=$('play'),note=$('note'),score=$('score'),help=document.querySelector('dialog')
@@ -64,19 +68,73 @@ function icon(i,x,y,s){
 let total=read('orbitPoints'),spins=0,elapsed=0,rolling=false,win=0,wins=[],highlight=0
 const lines=[[0,0,0],[1,1,1],[2,2,2],[0,1,2],[2,1,0]],points=[60,90,100,130,160,250]
 const reels=[0,1,2].map(i=>({pos:0,strip:[i+2,i,5-i],end:0}))
-function hud(){score.textContent='✦  '+total.toLocaleString()+' pts'}
-hud();note.textContent='Match three across or diagonally'
-function spin(){
- if(rolling||help.open)return
- wake();tone(180,.35,.38,'triangle',0,810);spins++;rolling=true;elapsed=0;wins=[];win=0;play.disabled=true;play.textContent='SPINNING';note.textContent='Three reels  •  Five lines'
- reels.forEach((r,i)=>{let n=14+5*i;r.strip=[...r.strip.slice(-3),...Array.from({length:n},()=>floor(random()*6))];r.end=n;r.pos=0;r.done=false})
+const bet=$('bet'),batch=$('batch'),auto=$('auto')
+let balance=null,revision=0,remaining=0,waiting=false,autoTimer,stake=0,paid=null,nonce=0,pending
+function hud(){
+ score.textContent=(balance===null?'—':balance.toLocaleString())+' pts'+(+bet.value?' available':'  ·  Practice '+total)
+ bet.disabled=batch.disabled=waiting||rolling||remaining>0
+ auto.disabled=!remaining&&(waiting||rolling)
+ auto.textContent=remaining?'STOP '+remaining:'AUTO'
+ play.disabled=waiting||rolling||remaining>0
+ play.textContent=waiting?'CHECKING…':rolling?'SPINNING':+bet.value?'SPIN  •  '+bet.value+' pts':'PRACTICE'
 }
-play.onclick=spin
+function stop(){remaining=0;clearTimeout(autoTimer);hud()}
+function ask(request){
+ return new Promise(resolve=>{
+   const key=++nonce
+   const timer=setTimeout(()=>{if(key===nonce){pending=null;resolve(null)}},12500)
+   pending=w=>{clearTimeout(timer);pending=null;resolve(w)}
+   parent.postMessage({type:'orbit',request,nonce:key},location.origin)
+ })
+}
+addEventListener('message',e=>{
+ if(e.source===parent&&e.origin===location.origin&&e.data?.type==='wallet'&&e.data.nonce===nonce)pending?.(e.data.wallet)
+})
+function applyWallet(w){balance=w.balance;revision=w.revision}
+async function refresh(){
+ if(parent===window){bet.disabled=true;return}
+ waiting=true;hud()
+ const w=await ask({})
+ if(w){applyWallet(w);if(balance>=1)bet.value='1'}
+ waiting=false;hud()
+ note.textContent=w&&balance?'Choose a bet or practice for free':'Weekly prizes unlock point bets'
+}
+bet.onchange=()=>{hud();note.textContent=+bet.value?'Five lines • One bet per spin':'Practice score stays on this device'}
+hud();note.textContent='Select a bet or play free practice';refresh()
+async function spin(){
+ if(rolling||waiting||help.open||document.hidden)return
+ if(parent===window&&+bet.value){stop();note.textContent="Open in Chatter to use points";return}
+ wake();stake=Number(bet.value);paid=null
+ if(stake){
+   if(balance!==null&&balance<stake){stop();note.textContent='Not enough points • Lower your bet or practice';return}
+   waiting=true;hud()
+   const request={id:crypto.randomUUID(),revision,bet:stake}
+   const w=await ask(request)
+   waiting=false
+   if(w)applyWallet(w)
+   if(!w?.spin){
+     stop();note.textContent=w?'Balance updated • Check your bet':'Connection lost • Reopen to check balance'
+     return
+   }
+   paid=w.spin
+ }
+ tone(180,.35,.38,'triangle',0,810);spins++;rolling=true;elapsed=0;wins=[];win=0;hud()
+ note.textContent=stake?'Bet '+stake+'  •  Five lines':'Practice  •  Five lines'
+ reels.forEach((r,i)=>{let n=14+5*i;r.strip=[...r.strip.slice(-3),...Array.from({length:n-3},()=>floor(random()*6)),...(paid?paid.grid[i]:Array.from({length:3},()=>floor(random()*6)))];r.end=n;r.pos=0;r.done=false})
+}
+play.onclick=()=>spin()
+auto.onclick=()=>{if(remaining){stop();return}remaining=+batch.value;spin()}
+addEventListener('pagehide',stop)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
+$('help').addEventListener('click',stop)
 function settle(){
- wins=[];win=0;rolling=false;play.disabled=false;play.textContent='SPIN AGAIN'
+ wins=[];win=0;rolling=false
  for(let line of lines){let a=line.map((row,i)=>reels[i].strip[reels[i].end+row]);if(a.every(x=>x===a[0])){wins.push(line);win+=points[a[0]]}}
- if(win){total+=win;save('orbitPoints',total);highlight=t;hud();chime([523,659,784,1047,1319]);burst(195,375,88,['#ffdd56','#ff67b2','#78f9ff','#fff']);note.textContent='+'+win+' points  •  '+wins.length+' winning '+(wins.length===1?'line':'lines')}
- else{note.textContent='No match  •  Free spins unlimited';tone(270,.32,.18,'sine',0,170)}
+ if(paid)win=paid.win
+ if(win){if(!stake){total+=win;save('orbitPoints',total)}highlight=t;chime([523,659,784,1047,1319]);burst(195,375,88,['#ffdd56','#ff67b2','#78f9ff','#fff']);note.textContent='Won '+win+(stake?' pts • Net +'+(win-stake):' practice points')}
+ else{note.textContent=stake?'No match  •  −'+stake+' pts':'No match  •  Practice';tone(270,.32,.18,'sine',0,170)}
+ if(remaining&&--remaining)autoTimer=setTimeout(spin,1050)
+ hud()
 }
 function draw(dt){
  box(0,0,390,640,0,grad(0,640,'#120d36','#46116a','#120833'))
@@ -105,7 +163,7 @@ function draw(dt){
  })
  if(rolling&&reels.every(r=>r.done))settle()
  for(const line of wins){c.save();c.shadowBlur=12;c.shadowColor='#ffda51';path(line.map((j,i)=>[87+i*108,261+j*92]),'#ffdd67',3);c.restore()}
- label('FREE PLAY   /   '+spins+' SPINS',195,506,11,'#dfbeff')
+ 
 }
 requestAnimationFrame(frame)
 </script></html>

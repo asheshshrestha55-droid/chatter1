@@ -626,6 +626,27 @@ async function startServer() {
       return res.sendStatus(204);
     } catch {return res.sendStatus(503);}
   });
+  app.post('/api/games/slots',async(req,res)=>{
+    const claims=authenticateRequest(req);
+    if(!claims)return res.sendStatus(401);
+    if(!enforceRateLimit(req,res,'games:slots',100,60000))return;
+    const {id,bet,revision}=req.body??{};
+    if(id!==undefined&&(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||![1,2,5,10,25].includes(bet)||!Number.isSafeInteger(revision)||revision<0))return res.sendStatus(400);
+    try{
+      const rows=await store.gameStandings();
+      const {earned}=standings(rows,startOfWeek(new Date()),claims.userId,new Map());
+      res.setHeader('Cache-Control','no-store');
+      if(id===undefined)return res.json(await store.spinWallet(claims.userId,earned));
+      const grid=Array.from({length:3},()=>Array.from({length:3},()=>crypto.randomInt(6)));
+      let win=0;
+      for(const [a,b,c] of [[0,0,0],[1,1,1],[2,2,2],[0,1,2],[2,1,0]]){
+        const symbol=grid[0][a];
+        if(grid[1][b]===symbol&&grid[2][c]===symbol)win+=bet*[2,3,5,7,10,14][symbol];
+      }
+      return res.json(await store.spinWallet(claims.userId,earned,{id,revision,bet,grid,win}));
+    }catch{return res.sendStatus(503);}
+  });
+
   app.get('/api/games/standings',async(req,res)=>{
     const claims=authenticateRequest(req);
     if(!claims) return res.sendStatus(401);
@@ -633,7 +654,9 @@ async function startServer() {
       const rows=await store.gameStandings();
       const players=new Map(store.getSnapshot().users.filter(u=>!u.isSuspended).map(u=>[u.id,u.name] as const));
       res.setHeader('Cache-Control','no-store');
-      return res.json(standings(rows,startOfWeek(new Date()),claims.userId,players));
+      const board=standings(rows,startOfWeek(new Date()),claims.userId,players);
+      const {balance}=await store.spinWallet(claims.userId,board.earned);
+      return res.json({...board,balance});
     } catch { return res.sendStatus(503); }
   });
 
