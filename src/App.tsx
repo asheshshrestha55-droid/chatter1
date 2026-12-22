@@ -76,8 +76,8 @@ function MobileBottomNavigation({
   );
 }
 
-const adminPage = /^\/admin\/?$/.test(window.location.pathname);
-if (adminPage) document.title = 'Chatter Admin';
+const adminPage = /^\/admin(?:\/slots)?\/?$/.test(window.location.pathname);
+if (adminPage) document.title = location.pathname.includes('/slots') ? 'Slots Admin · Chatter' : 'Chatter Admin';
 
 export default function App() {
   const [users, setUsers] = useState<UserProfile[]>([]);

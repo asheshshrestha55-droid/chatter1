@@ -631,6 +631,30 @@ async function startServer() {
       return res.sendStatus(204);
     } catch {return res.sendStatus(503);}
   });
+  app.post('/api/admin/slots/:id',async(req,res)=>{
+    res.setHeader('Cache-Control','no-store');
+    const claims=authenticateRequest(req);
+    if(!claims?.admin)return res.sendStatus(403);
+    const target=store.getSnapshot().users.find(u=>u.id===req.params.id);
+    if(!target)return res.sendStatus(404);
+    const {action,amount,note,revision,before=Number.MAX_SAFE_INTEGER,spins=false}=req.body??{};
+    if(!['read','credit','redeem'].includes(action)||!Number.isSafeInteger(before)||before<1||typeof spins!=='boolean')return res.sendStatus(400);
+    if(action!=='read'){
+      if(!enforceRateLimit(req,res,'admin:slots',30,60000))return;
+      if(!Number.isSafeInteger(amount)||amount<1||!Number.isSafeInteger(revision)||revision<0||
+        typeof note!=='string'||!note.trim()||note.length>160)return res.sendStatus(400);
+    }
+    try{
+      const board=standings(await store.gameStandings(),startOfWeek(new Date()),target.id,new Map(),Infinity);
+      if(action!=='read'){
+        const ok=await store.adjustSlots(target.id,board.earned,revision,action==='credit'?amount:-amount,claims.userId,note.trim());
+        return res.sendStatus(ok?204:409);
+      }
+      const wallet=await store.spinWallet(target.id,board.earned);
+      return res.json({...wallet,earned:board.earned,awards:board.history,...await store.slotRecords(target.id,before,spins)});
+    }catch{return res.sendStatus(503);}
+  });
+
   app.post('/api/games/slots',async(req,res)=>{
     const claims=authenticateRequest(req);
     if(!claims)return res.sendStatus(401);

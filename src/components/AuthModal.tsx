@@ -285,7 +285,7 @@ export function AuthModal({
             id="auth-modal-title"
             className="font-display text-lg font-bold text-[#050505] dark:text-[#E4E6EB]"
           >
-            {/^\/admin\/?$/.test(window.location.pathname) ? 'Chatter Admin' : 'Chatter Account'}
+            {/^\/admin(?:\/slots)?\/?$/.test(window.location.pathname) ? (location.pathname.includes('/slots')?'Slots Admin':'Chatter Admin') : 'Chatter Account'}
           </h2>
           <button
             type="button"

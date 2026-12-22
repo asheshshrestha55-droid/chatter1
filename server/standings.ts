@@ -1,5 +1,5 @@
 export type Entry = {game:string;player:string;week:string;score:number};
-export function standings(rows:Entry[],week:string,viewer:string,users:Map<string,string>) {
+export function standings(rows:Entry[],week:string,viewer:string,users:Map<string,string>,historyLimit=6) {
   const rank = new Map<string,number>();
   const points=[100,50,25];
   let earned=0;
@@ -14,7 +14,7 @@ export function standings(rows:Entry[],week:string,viewer:string,users:Map<strin
     if(row.week<week) {
       if(mine && award) {
         earned+=award;
-        if(history.length<6) history.push({week:row.week,game:row.game,place,award});
+        if(history.length<historyLimit) history.push({week:row.week,game:row.game,place,award});
       }
     } else if(row.week===week && (place<=10 || mine)) {
       leaders.push({game:row.game,score:row.score,place,award,mine,name:users.get(row.player)??'Former player'});

@@ -1,3 +1,4 @@
+import { SlotsAdmin } from './SlotsAdmin';
 import {
   Activity,
   CheckCircle2,
@@ -423,6 +424,8 @@ export function AdminDashboard({
       </main>
     );
   }
+
+  if (/^\/admin\/slots\/?$/.test(location.pathname)) return <SlotsAdmin users={users} token={adminToken} lock={onLockAdmin}/>;
 
   return (
     <main
@@ -1006,7 +1009,7 @@ export function AdminDashboard({
         {subTab === 'operations' && (
           <div className="space-y-4">
             <section className="rounded-2xl bg-slate-900 p-5 text-white">
-              <h2 className="text-lg font-bold">Service health</h2>
+              <a href="/admin/slots" className="float-right rounded-lg bg-sky-200 px-3 py-2 text-sm font-semibold text-slate-900">Slots admin →</a><h2 className="text-lg font-bold">Service health</h2>
               <p className="mb-4 text-xs text-slate-300">Current hour and previous 23 hours · Refreshes every minute</p>
               {overview?.health ? <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {[
