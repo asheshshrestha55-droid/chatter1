@@ -1,0 +1,18 @@
+name: Publish Chatter Android 0.12.0
+on:
+  push:
+    branches: [publish-chatter-expo-0120]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify and publish the signed build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl --fail --location --retry 3 'https://expo.dev/artifacts/eas/5tB8hseWRsAgdgerezWJn65FZAdgooOrJF4LjrS2yqI.apk' -o Chatter-0.12.0.apk
+          echo 'b0794683f85608ba93b50a91fedd9c46a2859a60757136f5ec2f60b615f5dbbc  Chatter-0.12.0.apk' | sha256sum --check
+          gh release create expo-v0.12.0 Chatter-0.12.0.apk --repo "$GITHUB_REPOSITORY" --target '34c51799e277f8ece98af33737ac0bec7cd8d586' --title 'Chatter Android 0.12.0' --notes 'Live incoming and ongoing calls, verified update installation and new Chatter game features. Install over the previous Chatter Expo APK.' --latest=false
