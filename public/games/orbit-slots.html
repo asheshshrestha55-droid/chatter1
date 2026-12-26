@@ -16,8 +16,10 @@ dialog{background:#151e40;color:#fff;width:min(90vw,370px);border:1px solid #fff
 #options select,#options button{background:#281145;color:white;font:800 3.5cqw system-ui;border-radius:12px;border:1px solid #d78cff;flex:1;min-width:0;text-align:center}
 #options button{height:100%;width:auto;background:#582482}
 #note{bottom:15%;font-size:3.5cqw}
-</style><main><canvas aria-label="Orbit Slots"></canvas><header><span id="score"></span><button id="audio" aria-label="Toggle sound">♫</button><button id="help" aria-label="Game instructions">?</button></header><div id="options"><select aria-label="Bet amount" id="bet"><option value="0">Practice</option><option value="1">Bet 1 pt</option><option value="2">Bet 2 pts</option><option value="5">Bet 5 pts</option><option value="10">Bet 10 pts</option><option value="25">Bet 25 pts</option></select><select id="batch" aria-label="Number of automatic spins"><option value="5">5 spins</option><option value="10">10 spins</option><option value="20">20 spins</option></select><button id="auto">AUTO</button></div><div id="note" role="status"></div><button id="play">SPIN</button></main>
+.orbit-webgl{z-index:0;pointer-events:none}.orbit-webgl[hidden]{display:none}header,#options,#play,#note{z-index:2}#graphics{width:10cqw;height:10cqw;font-size:3.1cqw;border-radius:3cqw}header{gap:1.3cqw}header button{width:10cqw;height:10cqw}#score{min-width:0;font-size:3.6cqw}
+</style><main><canvas aria-label="Orbit Slots"></canvas><header><span id="score"></span><button id="graphics" aria-label="Switch 3D or 2D graphics" aria-pressed="true">3D</button><button id="audio" aria-label="Toggle sound">♫</button><button id="help" aria-label="Game instructions">?</button></header><div id="options"><select aria-label="Bet amount" id="bet"><option value="0">Practice</option><option value="1">Bet 1 pt</option><option value="2">Bet 2 pts</option><option value="5">Bet 5 pts</option><option value="10">Bet 10 pts</option><option value="25">Bet 25 pts</option></select><select id="batch" aria-label="Number of automatic spins"><option value="5">5 spins</option><option value="10">10 spins</option><option value="20">20 spins</option></select><button id="auto">AUTO</button></div><div id="note" role="status"></div><button id="play">SPIN</button></main>
 <dialog><h2>Orbit Slots</h2><p>Store credits and spin winnings share your player balance. Choose a stake for all five lines. Three matching symbols in any row or diagonal pay the following multiples of your stake.</p><p>Star 2× · Gem 3× · Heart 5× · Planet 7× · Alien 10× · Crown 14×</p><p>Each spin costs the selected bet. Stop ends auto play after the current spin. Practice uses a separate device score. Points have no cash value.</p><button id="back">Back to game</button></dialog>
+<script src="/games/three-r160.js"></script>
 <script>
 if(parent===window)location.replace('/slots/play')
 'use strict'
@@ -48,7 +50,7 @@ help.onclose=()=>{if(ac)wake()}
 document.onvisibilitychange=()=>{if(document.hidden)ac?.suspend();else if(ac&&!help.open)wake()}
 function burst(x,y,n,colors){for(let i=0;i<n;i++)particles.push({x,y,vx:rand(-144,144),vy:rand(-260,-65),life:rand(.6,1.6),col:colors[i%colors.length],r:rand(1.5,4)})}
 function frame(now){let dt=min(.045,(now-last)/1000);last=now;if(!help.open&&!document.hidden){t+=dt;if(t>=beat&&ac?.state==='running'){beat=t+tempo;let f=music[index++%music.length];if(f)tone(f,.55,.075,'sine');if(index%4===1)tone(music[0]/2,1,.09,'triangle')}
-draw(dt);for(let p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=370*dt;p.life-=dt;c.globalAlpha=clamp(p.life*3);at(p.x,p.y,p.x/14,()=>box(-p.r,-p.r/2,p.r*2,p.r,1,p.col))}c.globalAlpha=1;particles=particles.filter(p=>p.life>0)}
+draw(dt);if(graphicsEnabled&&orbit3d){try{orbit3d.render(reels,wins,t,highlight)}catch{disable3D()}}for(let p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=370*dt;p.life-=dt;c.globalAlpha=clamp(p.life*3);at(p.x,p.y,p.x/14,()=>box(-p.r,-p.r/2,p.r*2,p.r,1,p.col))}c.globalAlpha=1;particles=particles.filter(p=>p.life>0)}
 requestAnimationFrame(frame)}
 const tempo=.29,music=[220,330,440,554,659,0,554,440,196,294,392,494,587,0,494,330]
 const stars=Array.from({length:108},()=>[random()*390,random()*640,rand(.4,1.7)])
@@ -158,13 +160,90 @@ function draw(dt){
  for(let j=floor(r.pos);j<=floor(r.pos)+3&&j<r.strip.length;j++){
  let y=225+(j-r.pos)*92,won=wins.some(line=>line[i]===j-r.end)
  if(won){box(x-48,y-43,96,86,14,'#ffbd4444');glow(x,y,60,'#ffd34c77')}
- icon(r.strip[j],x,y,won?1.14+.09*sin((t-highlight)*9):1.03)
+ if(!graphicsEnabled||!orbit3d)icon(r.strip[j],x,y,won?1.14+.09*sin((t-highlight)*9):1.03)
  }
  box(x-51,177,102,280,0,grad(177,280,'#080420aa','#0000','#0000','#0000','#080420aa'));c.restore()
  })
  if(rolling&&reels.every(r=>r.done))settle()
- for(const line of wins){c.save();c.shadowBlur=12;c.shadowColor='#ffda51';path(line.map((j,i)=>[87+i*108,261+j*92]),'#ffdd67',3);c.restore()}
+ if(!graphicsEnabled||!orbit3d)for(const line of wins){c.save();c.shadowBlur=12;c.shadowColor='#ffda51';path(line.map((j,i)=>[87+i*108,261+j*92]),'#ffdd67',3);c.restore()}
  
 }
+// Rendering only: the authoritative grid, positions and win information are supplied
+// by the existing game. No wallet access, RNG, stakes, or spin timing here.
+class OrbitRenderer {
+ constructor(){
+  const T=window.THREE;if(!T)throw Error('Three.js unavailable');
+  this.T=T;this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});
+  this.renderer.setClearColor(0x000000,0);this.renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));this.renderer.setSize(390,640,false);
+  this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.35;
+  this.canvas=this.renderer.domElement;this.canvas.className='orbit-webgl';this.canvas.setAttribute('aria-hidden','true');
+  this.scene=new T.Scene();this.camera=new T.OrthographicCamera(-195,195,320,-320,.1,1500);this.camera.position.set(0,0,800);this.camera.lookAt(0,0,0);
+  this.scene.add(new T.HemisphereLight(0xf1eaff,0x31183c,2.1));
+  const light=(col,power,x,y,z)=>{let l=new T.DirectionalLight(col,power);l.position.set(x,y,z);this.scene.add(l)};
+  light(0xffedc7,3,-160,280,300);light(0xff8dbd,1.25,260,-180,240);light(0xa7dfff,1.65,180,150,100);
+  const material=(color,metalness=.25,roughness=.28)=>new T.MeshStandardMaterial({color,metalness,roughness});
+  const gold=material(0xffc35d,.65,.24),goldLight=material(0xfff0af,.4,.24),pink=material(0xf94485,.17,.32),gem=material(0x3fbbf5,.48,.20),purple=material(0x9c6ff5,.32,.30),mint=material(0x6fe9ba,.22,.32),dark=material(0x183540,.12,.35);
+  const add=(p,geometry,mat,x=0,y=0,z=0)=>{let m=new T.Mesh(geometry,mat);m.position.set(x,y,z);p.add(m);return m};
+  const sphere=new T.SphereGeometry(1,24,16),ring=new T.TorusGeometry(1,.065,10,48);
+  const ball=(p,mat,x,y,z,sx,sy,sz)=>{let o=add(p,sphere,mat,x,y,z);o.scale.set(sx,sy,sz);return o};
+  const extrude=(shape,mat,depth=8,bevel=2)=>{let g=new T.Group();add(g,new T.ExtrudeGeometry(shape,{depth,bevelEnabled:true,bevelThickness:bevel,bevelSize:bevel,bevelSegments:2,steps:1,curveSegments:12}),mat,0,0,-depth/2);return g};
+  const polygon=pts=>{const s=new T.Shape();pts.forEach(([x,y],i)=>i?s.lineTo(x,y):s.moveTo(x,y));s.closePath();return s};
+  const star=Array.from({length:10},(_,j)=>{let a=j*Math.PI/5,r=j%2?13:27;return [Math.sin(a)*r,Math.cos(a)*r]});
+  const starModel=extrude(polygon(star),gold,9,2.7);ball(starModel,goldLight,0,2,6,6,8,2);
+  const gemModel=new T.Group();let crystal=add(gemModel,new T.OctahedronGeometry(29,0),gem);crystal.scale.set(1,.98,.66);crystal.rotation.y=.18;
+  const heart=new T.Shape();heart.moveTo(0,-25);heart.bezierCurveTo(-38,0,-31,31,-11,23);heart.bezierCurveTo(-4,22,0,14,0,14);heart.bezierCurveTo(0,14,4,22,11,23);heart.bezierCurveTo(31,31,38,0,0,-25);const heartModel=extrude(heart,pink,9,3);
+  const planet=new T.Group();ball(planet,purple,0,0,0,19,19,19);let orbitRing=add(planet,ring,gold);orbitRing.scale.set(30,30,30);orbitRing.rotation.x=1.05;orbitRing.rotation.z=.42;ball(planet,goldLight,-9,8,15,4,4,1.8);
+  const alien=new T.Group();ball(alien,mint,0,0,0,25,23,12);ball(alien,mint,-20,11,-1,6,8,4);ball(alien,mint,20,11,-1,6,8,4);ball(alien,dark,-9,4,11,5.5,8,2.5).rotation.z=-.22;ball(alien,dark,9,4,11,5.5,8,2.5).rotation.z=.22;ball(alien,dark,0,-10,10.3,5,1.5,1.5);ball(alien,goldLight,-10,7,13,1.4,1.7,1);
+  const crown=extrude(polygon([[-26,-13],[-30,16],[-14,5],[0,24],[14,5],[30,16],[26,-13]]),gold,8,2.5);add(crown,new T.BoxGeometry(48,7,12),goldLight,0,-15,0);for(let x of [-17,0,17])ball(crown,x===0?gem:pink,x,-4,7,4,5,2.4);
+  this.models=[starModel,gemModel,heartModel,planet,alien,crown];
+  this.reels=[];this.radius=92/Math.sin(.61);this.step=.61;
+  const drumMat=material(0x29204f,.26,.35),edgeMat=material(0x8871c2,.56,.32);
+  const drumGeometry=new T.CylinderGeometry(this.radius,this.radius,96,48,1,false);drumGeometry.rotateZ(Math.PI/2);
+  const rimGeometry=new T.TorusGeometry(this.radius,2.1,8,56);rimGeometry.rotateY(Math.PI/2);
+  const panelMat=material(0x43326e,.22,.38),winMat=new T.MeshStandardMaterial({color:0xffbf48,emissive:0xad4506,emissiveIntensity:.6,metalness:.32,roughness:.3});
+  const panelGeo=new T.BoxGeometry(91,77,3);
+  for(let i=0;i<3;i++){
+   const wheel=new T.Group();wheel.position.set(87+i*108-195,3,0);this.scene.add(wheel);const drum=add(wheel,drumGeometry,drumMat);
+   add(wheel,rimGeometry,edgeMat,-47);add(wheel,rimGeometry,edgeMat,47);
+   let cells=[];for(let j=0;j<5;j++){let slot=new T.Group();wheel.add(slot);let plate=add(slot,panelGeo,panelMat,0,0,-1);let models=this.models.map(m=>{let n=m.clone(true);n.position.z=12;slot.add(n);n.visible=false;return n});cells.push({slot,plate,models,index:-1})}
+   this.reels.push({wheel,drum,cells,panelMat,winMat});
+  }
+  // Five fixed payline indicators in front of the actual 3D reel meshes.
+  const lineMaterial=new T.MeshBasicMaterial({color:0xffdd70,transparent:true,opacity:.9,depthTest:false,depthWrite:false});
+  this.paylines=lines.map(rows=>{let g=new T.Group();g.renderOrder=20;this.scene.add(g);
+   for(let i=0;i<2;i++){let a=new T.Vector3(87+i*108-195,320-(225+rows[i]*92),260),b=new T.Vector3(87+(i+1)*108-195,320-(225+rows[i+1]*92),260),d=b.clone().sub(a);let rod=add(g,new T.CylinderGeometry(1.3,1.3,d.length(),6),lineMaterial);rod.position.copy(a).add(b).multiplyScalar(.5);rod.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());rod.renderOrder=20}g.visible=false;return g});
+  const coinGeom=new T.CylinderGeometry(8.5,8.5,2.6,28);coinGeom.rotateX(Math.PI/2);
+  const coinRim=new T.TorusGeometry(7.1,.7,6,24);this.coins=Array.from({length:8},(_,i)=>{let g=new T.Group();add(g,coinGeom,gold);add(g,coinRim,goldLight,0,0,1.4);this.scene.add(g);g.visible=false;return g});
+  document.querySelector('main').append(this.canvas);
+ }
+ render(reels,wins,now,highlight){
+  const {renderer,scene,camera}=this;
+  for(let i=0;i<3;i++){let r=reels[i],item=this.reels[i],base=Math.floor(r.pos)-1;
+   item.drum.rotation.x=-r.pos*this.step;
+   for(let k=0;k<5;k++){let j=base+k,cell=item.cells[k],relative=j-r.pos-1,angle=relative*this.step,n=r.strip[j];
+    cell.slot.visible=Number.isInteger(n)&&Math.abs(relative)<2.07; if(!cell.slot.visible)continue;
+    cell.slot.position.set(0,-this.radius*Math.sin(angle),this.radius*Math.cos(angle)+3);
+    cell.slot.rotation.x=angle;
+    let won=wins.some(row=>row[i]===j-r.end);
+    cell.plate.material=won?item.winMat:item.panelMat;
+    if(cell.index!==n){cell.models.forEach((m,index)=>m.visible=index===n);cell.index=n}
+    let model=cell.models[n];model.scale.setScalar(won?1.03+.035*Math.sin((now-highlight)*8):1);
+    model.rotation.y=.13*Math.sin(angle)+ (won?.14*Math.sin((now-highlight)*6):0);
+   }
+  }
+  this.paylines.forEach((g,i)=>g.visible=wins.includes(lines[i]));
+  let age=now-highlight;this.coins.forEach((g,i)=>{g.visible=wins.length>0&&age>0&&age<.92;if(g.visible){let a=i*2.399;g.position.set(Math.cos(a)*(35+age*151),-49+Math.sin(a)*22+age*200-age*age*270,250);g.rotation.set(age*7+i,age*9+i*.4,a)}});
+  renderer.setScissorTest(false);renderer.clear();renderer.setScissor(32,183,326,280);renderer.setScissorTest(true);renderer.render(scene,camera);renderer.setScissorTest(false);
+ }
+}
+let orbit3d=null,graphicsFailed=false,graphicsEnabled=true;
+try{graphicsEnabled=localStorage.getItem('orbit-3d')!=='0'}catch{}
+const graphics=$('graphics');
+function graphicsUI(){graphics.textContent=graphicsEnabled&&!graphicsFailed?'3D':'2D';graphics.setAttribute('aria-pressed',String(graphicsEnabled&&!graphicsFailed));graphics.disabled=graphicsFailed;graphics.title=graphicsFailed?'WebGL unavailable; using 2D':'Switch graphics mode'}
+function disable3D(){graphicsFailed=true;graphicsEnabled=false;if(orbit3d)orbit3d.canvas.hidden=true;graphicsUI()}
+function enable3D(){if(graphicsFailed)return;try{if(!orbit3d){orbit3d=new OrbitRenderer();orbit3d.canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();disable3D()})}orbit3d.canvas.hidden=false;graphicsEnabled=true;graphicsUI()}catch{disable3D()}}
+graphics.onclick=()=>{if(graphicsFailed)return;if(graphicsEnabled){graphicsEnabled=false;if(orbit3d)orbit3d.canvas.hidden=true;graphicsUI()}else enable3D();try{localStorage.setItem('orbit-3d',graphicsEnabled?'1':'0')}catch{}};
+if(graphicsEnabled)enable3D();else graphicsUI();
+
 requestAnimationFrame(frame)
 </script></html>
