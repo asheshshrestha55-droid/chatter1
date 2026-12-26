@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {ChessBoard3D} from './ChessBoard3D';
+import {ChessSolo} from './ChessSolo';
 import {useChessVoice,type ChessSignal} from './useChessVoice';
 import {colorOf,initialPosition,inCheck,legalMoves,other,squareName,type Color,type Position,type Result,type Move,type Promotion} from '../shared/chessRules';
 
@@ -11,6 +12,7 @@ const reasons:Record<Result['reason'],string>={checkmate:'Checkmate',stalemate:'
 const btn='rounded-xl border border-slate-600 bg-slate-800 px-3 py-2 font-semibold text-sm hover:bg-slate-700 disabled:opacity-45';
 const primary='rounded-xl bg-emerald-300 px-5 py-3 font-bold text-emerald-950 disabled:opacity-45';
 export function ChessGame({token}:{token:string}){
+ const [solo,setSolo]=useState(false);
  const [view,setView]=useState<View|null>(null),[joinCode,setJoinCode]=useState(''),[notice,say]=useState(''),[busy,setBusy]=useState(false),[selected,select]=useState<number|null>(null),[promotion,setPromotion]=useState<Move|null>(null),[three,setThree]=useState(true),[message,setMessage]=useState(''),[chatVisible,showChat]=useState(true);
  const room=useRef<string|null>(null),current=useRef<View|null>(null),epoch=useRef(0),polling=useRef(false),active=useRef(true),receiver=useRef<(s:ChessSignal)=>void>(()=>{}),chatList=useRef<HTMLDivElement>(null),voiceActive=useRef(false);
  const viewCode=view?.code;
@@ -53,8 +55,10 @@ export function ChessGame({token}:{token:string}){
  async function promote(p:Promotion){if(!view||!promotion)return;const m=promotion;setPromotion(null);select(null);await action({cmd:'move',...m,promotion:p,ply:view.ply})}
  async function chat(){if(!message.trim()||busy)return;const text=message.trim();setBusy(true);say('');try{await request({cmd:'chat',text});setMessage('')}catch(e){say((e as Error).message)}finally{setBusy(false)}}
  async function copy(){if(!view)return;try{await navigator.clipboard.writeText(view.code);say('Room code copied. Share it with your opponent.')}catch{say('Share this code: '+view.code)}}
- if(!view)return <section className="min-h-0 flex-1 overflow-y-auto bg-[#101b25] px-5 py-8 text-slate-100"><div className="mx-auto max-w-md space-y-5"><div className="rounded-3xl border border-amber-200/25 bg-gradient-to-br from-[#203d3a] to-[#151b28] p-6 shadow-xl"><div className="mb-3 text-center text-7xl text-amber-100">♔ ♞</div><h2 className="text-3xl font-bold">Chatter Chess</h2><p className="mt-2 text-sm text-slate-300">Play private, two-player matches with your regular Chatter account. No coins or wagers.</p></div>
- <button className={primary+' w-full'} disabled={busy} onClick={()=>void enter(true)}>Create a match</button>
+ if(solo)return <ChessSolo back={()=>setSolo(false)}/>;
+ if(!view)return <section className="min-h-0 flex-1 overflow-y-auto bg-[#101b25] px-5 py-8 text-slate-100"><div className="mx-auto max-w-md space-y-5"><div className="rounded-3xl border border-amber-200/25 bg-gradient-to-br from-[#203d3a] to-[#151b28] p-6 shadow-xl"><div className="mb-3 text-center text-7xl text-amber-100">♔ ♞</div><h2 className="text-3xl font-bold">Chatter Chess</h2><p className="mt-2 text-sm text-slate-300">Play against AI or join a private two-player match. No coins or wagers.</p></div>
+ <button className={primary+' w-full'} disabled={busy} onClick={()=>setSolo(true)}>Play vs AI</button>
+ <button className={btn+' w-full'} disabled={busy} onClick={()=>void enter(true)}>Create multiplayer match</button>
  <form className="space-y-2" onSubmit={e=>{e.preventDefault();void enter(false)}}><label htmlFor="chess-room-code" className="block text-sm font-semibold">Room code</label><input id="chess-room-code" className="w-full rounded-xl border border-slate-600 bg-slate-900 px-4 py-3 font-mono" value={joinCode} autoComplete="off" maxLength={12} onChange={e=>setJoinCode(e.target.value.trim().toLowerCase())} placeholder="12-character code"/><button className={btn+' w-full'} disabled={busy||!/^[a-f0-9]{12}$/.test(joinCode)}>Join or resume match</button></form>
  <p role="status" className="text-sm text-amber-100">{notice}</p></div></section>;
  const mine=view.players.find(p=>p.color===view.me),opponent=view.players.find(p=>p.color!==view.me);
