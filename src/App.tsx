@@ -15,7 +15,7 @@ import { NavRail, type NavTab } from './components/NavRail';
 import { NewConversationModal } from './components/NewConversationModal';
 import { NewsFeed } from './components/NewsFeed';
 import { LivePage } from './components/LivePage';
-import { GamePicker } from './components/GamePicker';
+import { GamePicker, type Game } from './components/GamePicker';
 import { LudoGame } from './components/LudoGame';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { OfflineBanner } from './components/OfflineBanner';
@@ -125,7 +125,7 @@ function ChatterApp({openOrbit}:{openOrbit:()=>void}) {
     }
   });
 
-  const [game, setGame] = useState<'ludo' | 'rush' | 'lake' | 'orbit' | null>(null);
+  const [game, setGame] = useState<Game>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('chats');
   useEffect(() => {
     if (activeTab !== 'games' || !authToken) setGame(null);

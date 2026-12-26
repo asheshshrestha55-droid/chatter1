@@ -1,5 +1,5 @@
 import {orbitHeaders,installed} from './orbitNative';
-import { ArrowLeft, ChevronRight, Dices, Zap, Fish, Orbit, Trophy } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Dices, Zap, Fish, Orbit, Trophy, Crosshair, Target } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Leaderboards } from './Leaderboards';
 import { beginRun } from './gameResults';
@@ -8,9 +8,11 @@ const games = [
   { id: 'lake', name: 'Drift Lake', description: 'Solo · Aim your cast, collect 8 species and battle Crownfin', Icon: Fish, color: 'bg-teal-300 text-teal-950' },
   { id: 'orbit', name: 'Orbit Slots', description: 'Store player login required', Icon: Orbit, color: 'bg-fuchsia-300 text-purple-950' },
   { id: 'rush', name: 'Chatter Rush', description: 'Solo · Dodge traffic on the streets of Kathmandu', Icon: Zap, color: 'bg-lime-300 text-indigo-950' },
+  { id: 'defense', name: 'Frontline Assault', description: 'Solo · 3D combat missions · Three waves', Icon: Crosshair, color: 'bg-cyan-200 text-cyan-950' },
+  { id: 'range', name: 'Last Survivor', description: 'Solo · Shrinking battlefield · AI opponents', Icon: Target, color: 'bg-emerald-200 text-emerald-950' },
   { id: 'ludo', name: 'Ludo', description: 'Play solo or with friends', Icon: Dices, color: 'bg-indigo-600 text-white' },
 ] as const;
-type Game = typeof games[number]['id'] | null;
+export type Game = typeof games[number]['id'] | null;
 
 export function GamePicker({ game, select, children, token }: {
   token:string;
@@ -71,7 +73,7 @@ export function GamePicker({ game, select, children, token }: {
         <strong className="text-slate-900 dark:text-white">{games.find(g => g.id === game)?.name}</strong>
       </div>
       {game === 'ludo' ? children : (
-        <iframe ref={frame} title={games.find(g => g.id === game)?.name} src={game === 'orbit' ? (installed?'/games/orbit-slots.html':'/api/arcade/player/game') : game === 'lake' ? '/games/drift-lake.html' : '/games/chatter-rush.html'} className="min-h-0 w-full flex-1 border-0 bg-slate-950"
+        <iframe key={game} ref={frame} title={games.find(g => g.id === game)?.name} src={game === 'orbit' ? (installed?'/games/orbit-slots.html':'/api/arcade/player/game') : game === 'lake' ? '/games/drift-lake.html' : game === 'defense' ? '/games/chatter-frontline.html?mode=assault' : game === 'range' ? '/games/chatter-frontline.html?mode=survival' : '/games/chatter-rush.html'} className="min-h-0 w-full flex-1 border-0 bg-slate-950"
           onLoad={event => {
             if(game==='orbit'&&!event.currentTarget.contentDocument?.querySelector('canvas')){select(null);return;}
             event.currentTarget.contentWindow?.focus();
