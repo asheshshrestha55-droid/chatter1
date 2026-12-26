@@ -1,7 +1,8 @@
 import {orbitHeaders,installed} from './orbitNative';
-import { ArrowLeft, ChevronRight, Dices, Zap, Fish, Orbit, Trophy, Crosshair, Target } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Dices, Zap, Fish, Orbit, Trophy, Crosshair, Target, Crown } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Leaderboards } from './Leaderboards';
+import { ChessGame } from './ChessGame';
 import { beginRun } from './gameResults';
 
 const games = [
@@ -10,6 +11,7 @@ const games = [
   { id: 'rush', name: 'Chatter Rush', description: 'Solo · Dodge traffic on the streets of Kathmandu', Icon: Zap, color: 'bg-lime-300 text-indigo-950' },
   { id: 'defense', name: 'Frontline Assault', description: 'Solo · 3D combat missions · Three waves', Icon: Crosshair, color: 'bg-cyan-200 text-cyan-950' },
   { id: 'range', name: 'Last Survivor', description: 'Solo · Shrinking battlefield · AI opponents', Icon: Target, color: 'bg-emerald-200 text-emerald-950' },
+  { id: 'chess', name: 'Chatter Chess', description: 'Multiplayer · 3D board · Voice and chat', Icon: Crown, color: 'bg-amber-200 text-amber-950' },
   { id: 'ludo', name: 'Ludo', description: 'Play solo or with friends', Icon: Dices, color: 'bg-indigo-600 text-white' },
 ] as const;
 export type Game = typeof games[number]['id'] | null;
@@ -72,7 +74,7 @@ export function GamePicker({ game, select, children, token }: {
         </button>
         <strong className="text-slate-900 dark:text-white">{games.find(g => g.id === game)?.name}</strong>
       </div>
-      {game === 'ludo' ? children : (
+      {game === 'chess' ? <ChessGame token={token}/> : game === 'ludo' ? children : (
         <iframe key={game} ref={frame} title={games.find(g => g.id === game)?.name} src={game === 'orbit' ? (installed?'/games/orbit-slots.html':'/api/arcade/player/game') : game === 'lake' ? '/games/drift-lake.html' : game === 'defense' ? '/games/chatter-frontline.html?mode=assault' : game === 'range' ? '/games/chatter-frontline.html?mode=survival' : '/games/chatter-rush.html'} className="min-h-0 w-full flex-1 border-0 bg-slate-950"
           onLoad={event => {
             if(game==='orbit'&&!event.currentTarget.contentDocument?.querySelector('canvas')){select(null);return;}
@@ -106,3 +108,4 @@ export function GamePicker({ game, select, children, token }: {
     </section>
   );
 }
+
