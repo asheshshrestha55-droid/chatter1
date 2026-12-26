@@ -40,6 +40,7 @@ export async function mountChess(app:Express,pool:Pool,auth:(req:Request)=>{user
     room=row.state as Room;
    }
    if(!code)throw new ChessError('Room unavailable.');
+   const matchCode=code;
    let seat=room.players.find(p=>p.id===me.id);
    const candidate=room.players.find(p=>p.id!==me.id);
    if(candidate){const opponent=user(candidate.id);if(!opponent||!allowed(me,opponent))throw new ChessError('This match is unavailable.')}
@@ -71,7 +72,7 @@ export async function mountChess(app:Express,pool:Pool,auth:(req:Request)=>{user
    if(cmd==='draw'){if(room.players.length!==2||room.result)throw new ChessError('No active game.');if(room.draw===other(color)){room.result={winner:null,reason:'draw-agreed'};room.draw=null;}else room.draw=color;changed=true;}
    if(cmd==='chat'){
     if(room.players.length!==2)throw new ChessError('Wait for your opponent.');
-    const text=typeof b.text==='string'?b.text.trim():'';
+    const text:string=typeof b.text==='string'?b.text.trim():'';
     if(!text||text.length>240||Array.from(text).some(ch=>ch.charCodeAt(0)<32&&ch.charCodeAt(0)!==10))throw new ChessError('Enter up to 240 characters.');
     const last=room.chat.slice().reverse().find(m=>m.color===color);
     if(last&&now-last.at<900)throw new ChessError('Wait before sending another message.');
@@ -83,7 +84,7 @@ export async function mountChess(app:Express,pool:Pool,auth:(req:Request)=>{user
    presence.set(k,current);
    if(!current.voice)signals.delete(k);
    const incoming=cmd==='leave'?[]:(signals.get(k)??[]).filter(s=>s.expires>now).map(({from,desc})=>({from,desc}));signals.delete(k);
-   return res.json({code,me:color,version:room.version,ply:room.ply,position:{...room.position,history:{}},result:room.result,draw:room.draw,chat:room.chat,signals:incoming,players:room.players.map(p=>{const pr=presence.get(key(code,p.color));return {name:p.name,color:p.color,online:Boolean(pr&&now-pr.seen<18000),voice:Boolean(pr?.voice&&now-pr.seen<18000)}})});
+   return res.json({code,me:color,version:room.version,ply:room.ply,position:{...room.position,history:{}},result:room.result,draw:room.draw,chat:room.chat,signals:incoming,players:room.players.map(p=>{const pr=presence.get(key(matchCode,p.color));return {name:p.name,color:p.color,online:Boolean(pr&&now-pr.seen<18000),voice:Boolean(pr?.voice&&now-pr.seen<18000)}})});
   }catch(e){await db.query('ROLLBACK').catch(()=>{});return res.status(e instanceof ChessError?400:503).json({error:e instanceof ChessError?e.message:'Chess unavailable. Try again.'});}
   finally{db.release();}
  });
