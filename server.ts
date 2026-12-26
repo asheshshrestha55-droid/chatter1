@@ -1,3 +1,4 @@
+import { mountChess } from './server/chess.ts';
 import {loginSession,protect} from './server/orbitAccess.ts';
 import {mountArcade,checkpoint} from './server/arcade.ts';
 import { standings, startOfWeek } from './server/standings.ts';
@@ -600,6 +601,9 @@ async function startServer() {
     });
     return turnRefreshPromise;
   };
+
+  // Chess is a separate Chatter game, using normal account authentication and isolated match storage.
+  await mountChess(app,store.arcadePool(),authenticateRequest,id=>store.getSnapshot().users.find(u=>u.id===id),enforceRateLimit);
 
   // One active solo run per account and game. Never accept client-supplied points.
   const runs = new Map<string,{id:string; started:number}>();
