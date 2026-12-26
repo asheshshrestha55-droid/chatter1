@@ -1,3 +1,5 @@
+import {OrbitOutcomeVisuals} from './OrbitOutcomeVisuals';
+import {isOutcomeGame,outcomeDuration} from './orbitOutcomeGeometry';
 import {Club} from './OrbitClub';
 import {FreeArcade} from './FreeArcade';
 import {FishingTable,type Reply} from './FishingTable';
@@ -190,7 +192,7 @@ export function OrbitLobby(p:Props){
  <button className="orb-chip" aria-pressed={!muted} onClick={()=>{localStorage.setItem('orbit-mute',muted?'no':'yes');mute(!muted)}}>Effects {muted?'off':'on'}</button>
  <button className="orb-chip" onClick={()=>{localStorage.setItem('orbit-graphics',low?'high':'low');quality(!low)}}>Graphics · {low?'Low':'High'}</button>
  </div><p className="text-xs">Music runs during this lobby session. Orbit Slots has its own audio switch. Prizes are game coins only.</p></div></div>}
- {active&&waters.includes(game)&&!solo?<FishingTable game={game} title={active[1]} balance={wallet.balance} back={()=>{select('');p.refresh()}} solo={()=>setSolo(true)} update={r=>setWallet(old=>r.revision>=old.revision?r:old)} request={body=>p.table({...body,revision:wallet.revision})}/>:active?<RoundGame info={active} wallet={wallet} send={p.send} update={setWallet} back={()=>{setSolo(false);select('');p.refresh()}}/>:<>
+ {active&&waters.includes(game)&&!solo?<FishingTable game={game} title={active[1]} balance={wallet.balance} back={()=>{select('');p.refresh()}} solo={()=>setSolo(true)} update={r=>setWallet(old=>r.revision>=old.revision?r:old)} request={body=>p.table({...body,revision:wallet.revision})}/>:active?<RoundGame low={low} info={active} wallet={wallet} send={p.send} update={setWallet} back={()=>{setSolo(false);select('');p.refresh()}}/>:<>
  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300/30 bg-gradient-to-r from-violet-900 to-indigo-950 px-4 py-3">
  <div><strong className="text-amber-200">Daily wheel</strong><p className="text-xs text-white/80">{claimed?'Claimed · Resets at 00:00 UTC':p.available?'One free spin · Win 1–10 coins':'Paused until your store funds the wheel'}</p></div>
  <button className="orb-chip" aria-pressed={daily} onClick={()=>{openDaily(!daily);if(!daily)p.refresh()}}>{daily?'Close':'View wheel'}</button></div>
@@ -220,10 +222,11 @@ export function OrbitLobby(p:Props){
  <p className="mt-5 text-xs text-slate-400">Game coins only · No cash value</p></>}
  </div></div>
 }
-function RoundGame({info,wallet,send,update,back}:{info:string[];wallet:Wallet;send:Props['send'];update:(w:Wallet)=>void;back:()=>void}){
+function RoundGame({info,wallet,send,update,back,low}:{low:boolean;info:string[];wallet:Wallet;send:Props['send'];update:(w:Wallet)=>void;back:()=>void}){
  const [game,title,,art,tint,rules]=info;
  const [bet,stake]=useState(1),[pick,choose]=useState(0),[numbers,mark]=useState<number[]>([]),[busy,wait]=useState(false);
- const [values,reveal]=useState<number[]>([]),[msg,say]=useState(''),[sound,toggle]=useState(localStorage.getItem('orbit-mute')!=='yes'),[turn,rotate]=useState(0);
+ const [values,reveal]=useState<number[]>([]),[msg,say]=useState(''),[sound,toggle]=useState(localStorage.getItem('orbit-mute')!=='yes');
+ const [visualRound,setVisualRound]=useState<{id:string;values:number[]}|null>(null);
  const water=waters.includes(game),machine=Boolean(reels[game]);
  const [hook,setHook]=useState(-1);
  const lock=useRef(false),audio=useRef<AudioContext|null>(null);
@@ -260,16 +263,16 @@ function RoundGame({info,wallet,send,update,back}:{info:string[];wallet:Wallet;s
  const options:Record<string,string[]>={pearl:['Left','Center','Right'],tide:['Dolphin','Turtle'],cards:['Left','Right'],dice:['Under 7','Exactly 7','Over 7'],roulette:['Even','Odd','Zero']};
  async function play(choice=pick){
   if(lock.current||wallet.balance<bet)return;
-  lock.current=true;wait(true);say(water?'Casting…':machine?'Spinning…':'Playing…');setHook(choice);if(water||machine)effect();else tone(320);
+  lock.current=true;wait(true);if(isOutcomeGame(game)){setVisualRound(null);reveal([])}say(water?'Casting…':machine?'Spinning…':'Playing…');setHook(choice);if(water||machine)effect();else tone(320);
   try{
     const id=crypto.randomUUID();
     const r=await send({game,id,revision:wallet.revision,bet,pick:game==='keno'?numbers:choice});
     if(!r.spin||r.spin.id!==id){update(r);say('Balance updated. Check your stake.');return;}
     const s=r.spin;
-    if(game==='wheel')rotate(prev=>Math.ceil(prev/360)*360+1080-s.values[0]*45);
+    if(isOutcomeGame(game))setVisualRound({id:s.id,values:s.values});
     else if(machine)reveal(s.values);
     else reveal([]);
-    await new Promise(resolve=>setTimeout(resolve,game==='wheel'?1550:machine?1150:water?850:550));
+    await new Promise(resolve=>setTimeout(resolve,isOutcomeGame(game)?outcomeDuration(game,low||Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)):machine?1150:water?850:550));
     reveal(s.values);update(r);if(water||machine)effect(s.win>0);else tone(s.win?780:190);
     say((water?(s.win?'Caught! ':'Escaped. '):'')+'Bet '+bet+' · Won '+s.win+' · Net '+(s.win>=bet?'+':'')+(s.win-bet));
   }catch{say('Could not confirm the result. Check history before playing again.');}
@@ -280,7 +283,7 @@ function RoundGame({info,wallet,send,update,back}:{info:string[];wallet:Wallet;s
  <p className="text-sm leading-5 text-slate-300">{rules}</p>
  <div className="orb-stage" style={{backgroundColor:tint}}>
  {water?<Water game={game} cast={play} hook={hook} disabled={busy||wallet.balance<bet}/>:machine?<Machine game={game} busy={busy} values={values}/>:
- game==='wheel'?<><div className="absolute top-1 z-10 text-2xl text-lime-200">▼</div><div className="relative h-52 w-52 rounded-full border-4 border-amber-200" style={{background:'repeating-conic-gradient(from -22.5deg,#812d58 0deg 45deg,#301e5e 45deg 90deg)',transform:'rotate('+turn+'deg)',transition:'transform 1.5s cubic-bezier(.12,.72,.18,1)'}}>{[0,2,0,1,0,4,0,1].map((n,i)=><b key={i} className="absolute inset-0 pt-3 text-center" style={{transform:'rotate('+i*45+'deg)'}}>{n}×</b>)}<span className="absolute inset-0 grid place-items-center text-5xl">☀️</span></div></>:
+ isOutcomeGame(game)?<OrbitOutcomeVisuals game={game} round={visualRound} busy={busy} low={low}/>:
  game==='pearl'?<div className="flex gap-4 text-5xl">{[0,1,2].map(i=><span className={pick===i?'rounded-xl bg-white/30 p-1':'p-1'} key={i}>{values[0]===i?'💎':'🐚'}</span>)}</div>:
  game==='tide'?<div className="space-y-4">{[0,1].map(i=><div key={i} className="flex gap-2 text-3xl">{i?'🐢':'🐬'}{[0,1,2,3,4].map(j=><span key={j} className="orb-result" style={{animationDelay:j*.12+'s',animationFillMode:'both'}}>{values[j]===i?'●':'·'}</span>)}</div>)}</div>:
  game==='keno'?<div className="grid grid-cols-4 gap-2">{Array.from({length:16},(_,i)=>i+1).map(n=><button disabled={busy} key={n} aria-pressed={numbers.includes(n)} className={'h-11 w-11 rounded-xl border-2 font-bold '+(numbers.includes(n)?'border-yellow-300 ':'border-transparent ')+(values.includes(n)?'bg-lime-300 text-black':'bg-slate-900/60')} onClick={()=>{reveal([]);mark(numbers.includes(n)?numbers.filter(v=>v!==n):numbers.length<3?[...numbers,n]:numbers)}}>{n}</button>)}</div>:
@@ -294,3 +297,4 @@ function RoundGame({info,wallet,send,update,back}:{info:string[];wallet:Wallet;s
  {!water&&<button className="mb-4 w-full rounded-2xl bg-lime-300 py-4 font-bold text-slate-950" disabled={busy||wallet.balance<bet||(game==='keno'&&numbers.length!==3)} onClick={()=>play()}>{busy?'Playing…':'Play · '+bet+' coins'}</button>}
  </section>
 }
+
