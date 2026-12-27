@@ -93,7 +93,7 @@ class Canvas3D {
         const xy=poly.map(p=>[cx+p[0]*f/p[2],cy-p[1]*f/p[2]]);
         if(xy.every(p=>p[0]<0)||xy.every(p=>p[0]>W)||xy.every(p=>p[1]<0)||xy.every(p=>p[1]>H))continue;
         const area=Math.abs((xy[1][0]-xy[0][0])*(xy[2][1]-xy[0][1])-(xy[2][0]-xy[0][0])*(xy[1][1]-xy[0][1]));if(area<.32)continue;
-        const d=(az+bz+dz)/3,fog=clamp((d-38)/72,0,.85),shade=clamp(.58+.44*Math.max(0,(-nx*light.x-ny*light.y+nz*light.z)/normalLen),.48,1.1);
+        const d=(az+bz+dz)/3-(obj.userData.paintOverlay?.7:0),fog=clamp((d-38)/72,0,.85),shade=clamp(.58+.44*Math.max(0,(-nx*light.x-ny*light.y+nz*light.z)/normalLen),.48,1.1);
         let r=rgb[0],gr=rgb[1],bl=rgb[2];if(color&&mat.vertexColors){r*=color.getX(ia);gr*=color.getY(ia);bl*=color.getZ(ia)}const channel=(v,z)=>Math.round(clamp(v*shade*(1-fog)+z*fog,0,255));const fill='rgb('+channel(r,162)+','+channel(gr,179)+','+channel(bl,156)+')';
         faces.push({xy,d,fill});
       }
@@ -142,15 +142,18 @@ function textured(tex,proxy){const m=new T.MeshStandardMaterial({map:tex,color:0
 const trackMat=textured(trackTex,0x8b694c),borderMat=textured(soilTex,0x5f5139),rutMat=material(0x5c4736,.85),wetMat=material(0x574c38,.45);rutMat.side=wetMat.side=T.DoubleSide;
 const waterMat=material(0x3c827c,.22,.1);waterMat.side=T.DoubleSide;
 function strip(l0,l1,mat,h=0,start=0,end=length,heightFn=rampH){const pos=[],uv=[],idx=[];const n=Math.max(2,Math.ceil(N*(end-start)/length));for(let i=0;i<=n;i++){const s=start+i*(end-start)/n;for(const l of [l0,l1]){const p=point(s,l,heightFn(s,l)+h);pos.push(p.x,p.y,p.z);uv.push(l*.45,s*.33)}if(i<n){let a=i*2;idx.push(a,a+2,a+1,a+1,a+2,a+3)}}let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();let m=new T.Mesh(geo,mat);m.receiveShadow=true;scene.add(m);return m}
-strip(-5.7,5.7,borderMat,.003);strip(-5,5,trackMat,.035);strip(-2.15,-1.2,rutMat,.045);strip(1.2,2.15,rutMat,.045);
+// Non-overlapping strips share their boundaries, avoiding painter-order artifacts in CPU rendering.
+strip(-5.7,-5,borderMat,.035);strip(5,5.7,borderMat,.035);
+const lanes=[[-5,-2.15,trackMat],[-2.15,-1.2,rutMat],[-1.2,1.2,trackMat],[1.2,2.15,rutMat],[2.15,5,trackMat]];
+for(const [lo,hi,mat] of lanes){strip(lo,hi,mat,.035,0,river-8);strip(lo,hi,mat,.035,river+8,length)}
 function bankH(s,l){const d=Math.abs(l);let h=baseH(s);if(d<=5.7)return rampH(s);const t=clamp((d-5.7)/9,0,1);return h*(1-t)-1.35*t+Math.sin(s*.17+l*.64)*.38*Math.sin(t*Math.PI)+Math.max(0,Math.sin(s*.075+(l>0?1.8:0)))*2.7*Math.sin(t*Math.PI)}
 const bankMat=textured(grassTex,0x4d613d);for(const side of [-1,1]){const ls=[5.65,7.6,10.5,15.8];for(let i=0;i<ls.length-1;i++)strip(side*ls[i],side*ls[i+1],i===0?borderMat:bankMat,-.018,0,length,bankH)}
 // Mud puddles are on the same road surface; shallow turquoise ford slows the truck.
-for(let j=0;j<12;j++){let s=length*(.07+j*.077);if(riverDistance(s)<15)continue;let off=(rand()-.5)*3.4;strip(off-1.2,off+1.2,wetMat,.052,s,s+2.5+rand()*3)}
-strip(-5.02,5.02,waterMat,.06,river-8,river+8,(s)=>baseH(s));const rippleMat=material(0x80b9ac,.45);for(let j=0;j<23;j++){let s=river-7.8+j*.67,off=(rand()-.5)*7;let mm=box(scene,rippleMat,0,0,0,.8+rand()*1.7,.014,.06,false);oriented(mm,s,off,baseH(s)+.075)}
+for(let j=0;j<12;j++){let s=length*(.07+j*.077);if(riverDistance(s)<15)continue;let off=(rand()-.5)*3.4;strip(off-1.2,off+1.2,wetMat,.052,s,s+2.5+rand()*3).userData.skipSoftware=true}
+for(const [lo,hi] of lanes)strip(lo,hi,waterMat,.035,river-8,river+8,(s)=>baseH(s));const rippleMat=material(0x80b9ac,.45);for(let j=0;j<23;j++){let s=river-7.8+j*.67,off=(rand()-.5)*7;let mm=box(scene,rippleMat,0,0,0,.8+rand()*1.7,.014,.06,false);oriented(mm,s,off,baseH(s)+.075);mm.userData.paintOverlay=true}
 // Ramp markings, timber obstacles and start finish gate.
 for(const s of ramps){for(let k=0;k<6;k++){let d=s-6.8+k*1.1,h=rampRise(d);if(h>.2){let support=box(scene,wood,0,0,0,9.9,h,1.2);oriented(support,d,0,baseH(d)+h/2)}let p=box(scene,k%2?stripe:wood,0,0,0,8.7,.05,.3,false);oriented(p,d,0,rampH(d)+.077);p.rotation.x=-Math.atan2(rampH(d+.1)-rampH(d-.1),.2)}for(const sign of [-1,1]){let pole=box(scene,wood,0,0,0,.18,2.1,.18);oriented(pole,s-7,sign*5.7,baseH(s-7)+1.05);let flag=box(scene,stripe,0,0,0,.66,.38,.07);oriented(flag,s-7,sign*5.7,baseH(s-7)+2.0)}}
-for(let i=0;i<10;i++)for(let j=0;j<2;j++){let b=box(scene,(i+j)%2?black:cream,0,0,0,1,.025,.75,false);oriented(b,j*.75-1,i-4.5,rampH(j*.75-1)+.07)}
+for(let i=0;i<10;i++)for(let j=0;j<2;j++){let b=box(scene,(i+j)%2?black:cream,0,0,0,1,.025,.75,false);oriented(b,j*.75-1,i-4.5,rampH(j*.75-1)+.07);b.userData.paintOverlay=true}
 for(const l of [-6,6]){let pillar=box(scene,wood,0,0,0,.52,4.8,.7);oriented(pillar,0,l,baseH(0)+2.4)}let beam=box(scene,wood,0,0,0,13,.65,.58);oriented(beam,0,0,baseH(0)+4.55);
 const signboard=box(scene,material(0x264538),0,0,0,8.9,.95,.35);oriented(signboard,0,0,baseH(0)+4.12);
 const signCanvas=document.createElement('canvas');signCanvas.width=768;signCanvas.height=96;let ctx=signCanvas.getContext('2d');ctx.fillStyle='#264538';ctx.fillRect(0,0,768,96);ctx.fillStyle='#f1eacb';ctx.font='900 50px system-ui';ctx.textAlign='center';ctx.fillText('CHATTER  /  JUNGLE TRAIL',384,66);let signTex=new T.CanvasTexture(signCanvas);signTex.colorSpace=T.SRGBColorSpace;let signLabel=mesh(scene,new T.PlaneGeometry(8.85,.94),new T.MeshBasicMaterial({map:signTex,side:T.DoubleSide}),0,0,0,1,1,1,false);oriented(signLabel,-.2,0,baseH(0)+4.12);signLabel.rotation.y+=Math.PI;signLabel.userData.skipSoftware=true;
